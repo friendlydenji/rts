@@ -1,0 +1,78 @@
+# Game rules
+
+## Campaign setup and victory
+
+Players claim different founding sites. The host chooses a common starting population of 8–120, with 24 as the default. Founders are 20-year-old, untrained adults. Each brings one unit of seed. The town starts with empty stores for all other goods, and must gather food, water, timber, and stone.
+
+The square map is 384 cells wide for up to two players, 576 for up to four, or 768 for up to eight. One real minute advances one game year. Multiplayer campaigns last 80, 160, 180, or 200 minutes unless a realm wins earlier. Solo Dev Test has one seat, a manual clock advance, and an open-ended campaign without an AI opponent. [Campaign settings](../src/sim/state.ts) · [Clock and map options](../src/world/model.ts)
+
+| Mode | Victory condition | Ranking at the time limit |
+| --- | --- | --- |
+| Hold the Capital | Hold the capital for eight uninterrupted minutes. | Total time holding the capital. |
+| Territorial Control | Score one point for each controlled objective at the end of each local climate season. | Total objective points. |
+| Conquest | Capture settlements. A realm is eliminated when it loses its last town. | Number of settlements still owned. |
+
+Players can surrender. The last surviving realm wins a multiplayer campaign in any mode. A tie for first place at the time limit produces a draw. To besiege a town, a force on an engage order must hold it uncontested and overpower the defending garrison. An open town requires 20 seconds of control and a fortified town requires 45 seconds. [Capture and victory](../src/sim/systems/capture.ts)
+
+## Population, residence, and work
+
+The game derives age from the current year and the person's birth-year cohort. Founders start with staggered residence progress. At the annual census, each eligible adult who has accumulated 20 years of residence can have one child. The settlement needs two distinct adults at home, food and water reserves of at least six units each, and no ration strain. A child inherits a trait from one parent. Births, old age, shortages, and deployment all influence growth. [Births and aging](../src/sim/systems/demography.ts)
+
+Workers and formations count toward residence while physically inside a friendly town's residential area. Going outside pauses their progress. Their age continues to advance. The population register groups residents and deployed people by birth year. Assignment, recruitment, and splitting draw proportionally from eligible cohorts. [Age and allocation functions](../src/population.ts)
+
+| Age in years | Work and combat capacity | Share of an adult ration |
+| --- | --- | --- |
+| 0–19 | Cannot work or enlist | 50% |
+| 20–59 | Full capacity | 100% |
+| 60–79 | Falls by two percentage points per year from age 60 | Same decline |
+| 80–84 | 60%, with a five-year replacement warning | 60% |
+| 85 | Cohort members die wherever they are deployed | None |
+
+People start idle. A first occupation starts at 0.8 efficiency and switching from a trained trade starts at 0.5. Each 30 seconds of qualifying work or supported training adds 0.1 up to 1.0. The person then qualifies in that trade. Returning to a partly practiced job retains progress. Age, illness, and dexterity also affect output. [Efficiency](../src/sim/state.ts) · [Training and production](../src/sim/systems/economy.ts)
+
+## Food, industry, and expeditions
+
+Gatherers carry food, water, timber, or stone home. A granary expands storage for gathered goods. Farmers tend the oldest queued field and divide its harvest between food and seed. The smithy produces arms. The workshop produces guns or carts. A boatyard produces boats, and herdsmen use a stable to raise mounts and livestock.
+
+The barracks trains infantry, archers, cavalry, gunners, scouts, and divers. Recruits consume the appropriate equipment when training begins. Garrisons and field formations draw food and water from their respective stores. Rations scale with headcount and age. Repeated shortages cause losses. [Town economy](../src/sim/systems/economy.ts) · [Field movement and supplies](../src/sim/systems/march.ts)
+
+A town can dispatch an army, a civilian expedition, a convoy, or a vessel. **All adults** mobilizes the eligible adults present, including a stationary garrison. Each formation carries its own goods. Convoys can use carts to expand capacity. Cargo must physically reach its destination. Crewed vessels can carry troops to a neighboring shore. Travel time depends on the route, terrain, weather, and shortages. [Expedition orders](../src/sim/orders/expedition.ts) · [Military orders](../src/sim/orders/military.ts)
+
+Friendly land armies that share one group order merge when they meet. Armies traveling on separate orders may cross independently. A split detaches a stationary wing and divides goods proportionally. Civilians, convoys, and vessels remain distinct. A mixed group can have several outcomes from one order. A formation with no valid route keeps its previous order.
+
+## Settlements and fortifications
+
+Each town has local residents, stores, fields, construction, and a gate. Select its **Build** cards to preview a footprint. The server checks terrain, occupied ground, and builder access before it reserves the site. Builders spend timber and stone as work progresses. A boatyard needs access to navigable water. Housing adds residential space and the board depicts more houses as population grows.
+
+A wall uses a continuous sequence of edge-connected cells between its endpoints. Wall cost depends on occupied length. Existing walls, gates, and impassable cliffs can anchor the endpoints. A town becomes enclosed when walkers have no exit around the completed barriers. A surviving bridge or pass can keep the perimeter open. A breach reopens the route.
+
+To found a village, bring a stationary civilian expedition to open ground with the required adults and founding materials. The new town receives the people and the goods left after construction. Transport reserves between settlements by expedition or convoy.
+
+| Balance value | Authoritative definition |
+| --- | --- |
+| Minimum founding adults, cargo, and town spacing | `FOUNDING_PEOPLE`, `FOUNDING_COST`, and `TOWN_SPACING` in [settlement rules](../src/settlement.ts) |
+| District footprint, placement radius, wall reach, and segment cost | `footprint`, `BUILD_RADIUS`, `WALL_RADIUS`, and `buildingCost` in [settlement rules](../src/settlement.ts) |
+| Fixed building costs, in wood and stone | `COST` in the [world model](../src/world/model.ts) |
+| Passable land, gate ownership, and residential enclosure | [Territory system](../src/sim/systems/territory.ts) |
+| Food and water consumption, crop yield, and production rates | [Town economy](../src/sim/systems/economy.ts) and [field movement](../src/sim/systems/march.ts) |
+
+The fixed `COST.Walls` entry applies to construction without a segment endpoint. Map-placed wall segments use the per-cell formula in `buildingCost`.
+
+## Climate and terrain
+
+| Map | Climate | Geography |
+| --- | --- | --- |
+| River Basin | Temperate | River crossings, lakes, wooded hills |
+| Frost Valley | Temperate alpine | A valley floor between mountain ridges and steep rock |
+| Tidal Coast | Tropical | Beaches, shallows, river mouth, and coastal plain |
+| Trade Wind Isles | Tropical | Islands separated by navigable channels |
+
+Temperate maps have four 15-second seasons and winter snow. Tropical maps have 30-second wet and dry seasons with no snow. Weather varies by region. Rain helps crops, drought reduces water yield, and snow slows growth and overland travel. Wind direction and storms affect sea crossings. The travel estimate uses current route conditions. [Map templates](../src/maps.ts) · [Weather and travel rates](../src/world/weather.ts)
+
+## Visitors and scouting
+
+A town with a completed, open gate checks for natural visitors each year. Equal road and river access give equal arrival probabilities. Most natural arrivals seek settlement. Groups offer one or two people. All towns in the realm share a cap on people offered, determined by the initial population. Additional open gates provide additional rolls within that cap. Declining a group does not replenish it.
+
+One shared rare-event roll precedes the choice among rye seed, breeding ewes, a workshop design, a gifted settler, fever, or an informant. Inspection, trade, welcome, and refusal have different costs and outcomes. A player can send idle adults as covert visitors to another realm with a gate. Their identities stay hidden on arrival. A successful return brings one messenger and a report to the sender. Detection identifies the sender to the receiving realm. Covert groups use their sender's people and are independent of the natural arrival cap. [Arrival probabilities and cap](../src/world/model.ts) · [Visitor events](../src/sim/systems/visitors.ts)
+
+Your towns, watchtowers, and formations provide sight. An enemy formation appears as a contact with a last-seen position and time. A nearby tower can identify troop types. Active scouts can estimate strength within range. The owner's exact headcount and cargo remain private. [Realm views](../src/sim/view.ts)

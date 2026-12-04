@@ -1,11 +1,15 @@
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
+import { arch, cpus, platform, release } from "node:os";
+const hardware = process.env.GPU === "1";
 const browser = await chromium.launch({
+  headless: !hardware,
   executablePath: process.env.CHROME_BIN || "/opt/google/chrome/chrome",
   args: [
     "--no-sandbox",
-    "--enable-unsafe-swiftshader",
-    "--use-angle=swiftshader",
+    ...(hardware
+      ? []
+      : ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"]),
     "--disable-dev-shm-usage",
   ],
 });
@@ -45,6 +49,22 @@ try {
     .waitFor();
   await page.locator("#home").click();
   await page.waitForTimeout(450);
+  const renderer = await page.evaluate(() => {
+    const context = document.querySelector("canvas")?.getContext("webgl2");
+    if (!context) throw new Error("A WebGL2 context is required.");
+    const debug = context.getExtension("WEBGL_debug_renderer_info");
+    return debug ? context.getParameter(debug.UNMASKED_RENDERER_WEBGL) : null;
+  });
+  if (
+    hardware &&
+    (!renderer ||
+      /swiftshader|llvmpipe|softpipe|software|basic render|lavapipe|virtualbox/i.test(
+        renderer,
+      ))
+  )
+    throw new Error(
+      "Hardware renderer unavailable: " + (renderer ?? "unidentified renderer"),
+    );
   const result = await page.evaluate(async () => {
     const canvas = document.querySelector("canvas");
     const gl = canvas.getContext("webgl2");
@@ -102,7 +122,22 @@ try {
       medianDraws: calls[10],
     };
   });
-  console.log(JSON.stringify(result));
+  console.log(
+    JSON.stringify({
+      timestamp: new Date().toISOString(),
+      machine: {
+        os: platform(),
+        release: release(),
+        architecture: arch(),
+        cpu: cpus()[0]?.model,
+      },
+      browser: "Chromium " + browser.version(),
+      renderer,
+      mapSize: Number(side),
+      viewport: page.viewportSize(),
+      ...result,
+    }),
+  );
   assert.deepEqual(errors, []);
   if (!process.env.BASELINE) assert.equal(result.immediateFrames, 12);
 } finally {

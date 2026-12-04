@@ -74,3 +74,6 @@ for (const [idx, mode] of MODES.entries()) {
     await Promise.allSettled(rooms.map((r) => r.leave()));
   }
 }
+
+const { checkRoomIsolation } = await import("./room-isolation");
+await checkRoomIsolation();

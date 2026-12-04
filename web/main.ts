@@ -1,4 +1,5 @@
 import "./style.css";
+import { loadMap } from "./map-loader";
 import { Client, type Room } from "colyseus.js";
 import { Board } from "./board";
 import { MapCommands } from "./commands";
@@ -15,7 +16,6 @@ import {
   TEMPLATES,
   TROOPS,
   climate,
-  makeWorld,
   xy,
 } from "../src/world";
 import type { Snapshot, Action } from "../src/sim";
@@ -70,8 +70,8 @@ let room: Room | undefined,
   selected = -1,
   unit = "",
   land = -1;
-let world = makeWorld(76392, TEMPLATES[0]),
-  board: Board | undefined;
+let revision = 0;
+let world: import("../src/world").World, board: Board | undefined;
 let msgTimer: number,
   joining = false,
   connected = false;
@@ -79,12 +79,6 @@ function toast(t: string) {
   el("#toast").textContent = t;
   clearTimeout(msgTimer);
   msgTimer = window.setTimeout(() => (el("#toast").textContent = ""), 4800);
-}
-try {
-  board = new Board(el("#map"));
-  board.update(world);
-} catch {
-  toast("3D rendering is unavailable. Enable WebGL in your browser.");
 }
 function coords(at: number) {
   const { x, z } = xy(at);
@@ -103,29 +97,7 @@ function pick(at: number) {
   }
   render();
 }
-const commands = board
-  ? new MapCommands(
-      el("#rts-command"),
-      board,
-      send,
-      (at) => room?.send("town", at),
-      toast,
-      h,
-    )
-  : undefined;
-if (board) {
-  board.onLeft = (at, id, shift) => {
-    if (!commands?.left(at, id, shift)) pick(at);
-  };
-  board.onRight = (at, enemy) => {
-    const commander = s?.realm?.command;
-    if (commander && at !== undefined)
-      send({ op: "order", id: commander, mission: "Engage", at });
-    else commands?.right(at, enemy);
-  };
-  board.onBox = (ids, towns, shift) => commands?.box(ids, towns, shift);
-  board.onHover = (at) => commands?.hover(at);
-}
+let commands: MapCommands | undefined;
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !el<HTMLDialogElement>("#manual").open)
     commands?.cancel();
@@ -134,7 +106,8 @@ el("#overview").onclick = () => board?.overview();
 el("#guide").onclick = () => el<HTMLDialogElement>("#manual").showModal();
 el("#closeguide").onclick = () => el<HTMLDialogElement>("#manual").close();
 el("#home").onclick = () => {
-  let at = s?.realm?.town ?? world.capital;
+  if (!world) return;
+  const at = s?.realm?.town ?? world.capital;
   board?.focus(at);
 };
 function send(c: Action) {
@@ -148,15 +121,28 @@ function attach(r: Room) {
   room = r;
   connected = true;
   sessionStorage.setItem("march-token", r.reconnectionToken);
-  r.onMessage("view", (v: Snapshot) => {
-    s = v;
-    if (
-      world.seed !== v.opts.seed ||
-      world.template !== v.opts.template ||
-      world.size !== v.opts.mapSize
-    )
-      world = makeWorld(v.opts.seed, v.opts.template, v.opts.mapSize);
-    render();
+  let terrain: Promise<Awaited<ReturnType<typeof loadMap>>> | undefined;
+  r.onMessage("view", async (v: Snapshot) => {
+    const request = ++revision;
+    try {
+      terrain ??= loadMap(v.opts).then((local) =>
+        local.fingerprint === v.mapHash
+          ? local
+          : loadMap(v.opts, { id: r.roomId, hash: v.mapHash }),
+      );
+      const map = await terrain;
+      if (request !== revision || r !== room) return;
+      world = map.world;
+      s = v;
+      render();
+    } catch (error) {
+      if (request !== revision || r !== room) return;
+      await r.leave();
+      room = undefined;
+      s = undefined;
+      render();
+      toast(error instanceof Error ? error.message : "Could not load terrain.");
+    }
   });
   r.onMessage("notice", toast);
   r.onMessage("orderResult", (result) => commands?.result(result));
@@ -730,9 +716,21 @@ el("#panel").addEventListener("change", (e) => {
     render();
   }
   if (!s && t.id === "roomType") render();
-  if (!s && ["seed", "template", "mapSize"].includes(t.id)) {
-    world = makeWorld(num("seed"), val("template"), num("mapSize"));
-    render();
+  if (!room && ["seed", "template", "mapSize"].includes(t.id)) {
+    const request = ++revision;
+    void loadMap({
+      seed: num("seed"),
+      template: val("template"),
+      mapSize: num("mapSize"),
+    })
+      .then((map) => {
+        if (request !== revision || room) return;
+        world = map.world;
+        render();
+      })
+      .catch(() => {
+        if (request === revision) toast("Could not load this map.");
+      });
   }
 });
 el("#panel").addEventListener("click", async (e) => {
@@ -813,4 +811,45 @@ el("#panel").addEventListener("click", async (e) => {
   };
   send(actions[op] ?? { op, id: unit });
 });
-render();
+async function startClient() {
+  const map = await loadMap({
+    seed: 76392,
+    template: TEMPLATES[0],
+    mapSize: MAP_SIZES[0],
+  });
+  world = map.world;
+  try {
+    board = new Board(el("#map"));
+    board.update(world);
+  } catch {
+    toast("3D rendering is unavailable. Enable WebGL in your browser.");
+  }
+  commands = board
+    ? new MapCommands(
+        el("#rts-command"),
+        board,
+        send,
+        (at) => room?.send("town", at),
+        toast,
+        h,
+      )
+    : undefined;
+  if (board) {
+    board.onLeft = (at, id, shift) => {
+      if (!commands?.left(at, id, shift)) pick(at);
+    };
+    board.onRight = (at, enemy) => {
+      const commander = s?.realm?.command;
+      if (commander && at !== undefined)
+        send({ op: "order", id: commander, mission: "Engage", at });
+      else commands?.right(at, enemy);
+    };
+    board.onBox = (ids, towns, shift) => commands?.box(ids, towns, shift);
+    board.onHover = (at) => commands?.hover(at);
+  }
+  render();
+}
+void startClient().catch(() => {
+  el("#status").textContent =
+    "Could not load the starting map. Reload to try again.";
+});

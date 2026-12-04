@@ -1,19 +1,25 @@
-import { chromium } from "playwright-core";
+import { chromium, firefox, webkit } from "playwright-core";
 import { PerspectiveCamera, Vector3 } from "three";
 import { makeWorld, xy } from "../src/world";
 import { Landscape } from "../web/landscape";
 import assert from "node:assert/strict";
 const url = process.env.GAME_URL ?? "http://127.0.0.1:2574";
-const browser = await chromium.launch({
-  executablePath: process.env.CHROME_BIN ?? "/opt/google/chrome/chrome",
-  headless: true,
-  args: [
-    "--no-sandbox",
-    "--enable-unsafe-swiftshader",
-    "--use-angle=swiftshader",
-    "--disable-dev-shm-usage",
-  ],
-});
+const engine = process.env.BROWSER ?? "chromium";
+if (engine !== "chromium" && engine !== "firefox" && engine !== "webkit")
+  throw new Error("BROWSER must be chromium, firefox or webkit.");
+const browser = await { chromium, firefox, webkit }[engine].launch(
+  engine === "chromium"
+    ? {
+        executablePath: process.env.CHROME_BIN ?? "/opt/google/chrome/chrome",
+        args: [
+          "--no-sandbox",
+          "--enable-unsafe-swiftshader",
+          "--use-angle=swiftshader",
+          "--disable-dev-shm-usage",
+        ],
+      }
+    : {},
+);
 try {
   const a = await browser.newPage({ viewport: { width: 1320, height: 850 } }),
     b = await browser.newPage({ viewport: { width: 1100, height: 760 } });
@@ -176,7 +182,7 @@ try {
     "Solo Dev Test started with one player, advanced five years, and showed the updated cohort.",
   );
   console.log(
-    "Two isolated Chrome sessions rendered the map, founded settlements, assigned workers, previewed and placed a district, dispatched a civilian group and agreed on the winner.",
+    `Two isolated ${engine} ${browser.version()} sessions rendered the map, founded settlements, assigned workers, previewed and placed a district, dispatched a civilian group and agreed on the winner.`,
   );
 } finally {
   await browser.close();
