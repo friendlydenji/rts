@@ -1,0 +1,30 @@
+{
+  "name": "marchwater-rts",
+  "private": true,
+  "version": "8.0.0",
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && vite build web --outDir ../dist --emptyOutDir",
+    "start": "node --import tsx src/server.ts",
+    "test": "node --import tsx --test tests/*.test.ts",
+    "check:rooms": "node --import tsx tests/rooms.ts",
+    "check:browser": "node --import tsx tests/browser.ts",
+    "check:zoom": "node tests/zoom.mjs"
+  },
+  "dependencies": {
+    "@colyseus/core": "0.16.26",
+    "@colyseus/ws-transport": "0.16.x",
+    "colyseus.js": "0.16.x",
+    "three": "0.180.0",
+    "express": "4.21.2"
+  },
+  "devDependencies": {
+    "@types/express": "4.x",
+    "@types/node": "20.x",
+    "@types/three": "0.180.x",
+    "typescript": "5.9.x",
+    "tsx": "4.x",
+    "vite": "6.x",
+    "playwright-core": "1.62.1"
+  }
+}
