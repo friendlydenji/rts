@@ -1,0 +1,56 @@
+import { SIZE } from "../../world";
+import { type Action, GameState, need, range } from "../state";
+import { campaignOrders } from "./campaign";
+import { type OrderHandler, type OrderResult } from "./context";
+import { economyOrders } from "./economy";
+import { militaryOrders } from "./military";
+import { settlementOrders } from "./settlement";
+
+const handlers = new Map<string, OrderHandler>(
+  Object.entries({
+    ...militaryOrders,
+    ...settlementOrders,
+    ...economyOrders,
+    ...campaignOrders,
+  }),
+);
+export function action(
+  game: GameState,
+  id: string,
+  c: Action,
+  scheduleAdvance?: (seconds: number) => void,
+): OrderResult {
+  const realm = game.getRealm(id);
+  const p =
+    game.active && typeof c.town === "number"
+      ? game.villages.get(c.town)
+      : realm;
+  need(p && p.id === id, "Select your own town.");
+  if (c.op === "claim") {
+    need(!game.active, "Match already started.");
+    const s = range(c.site, 0, 7);
+    need(
+      ![...game.players.values()].some((q) => q !== p && q.site === s),
+      "Land already claimed.",
+    );
+    p.site = s;
+    return;
+  }
+  if (c.op === "start") {
+    need(id === game.host, "Only the host can begin.");
+    game.start();
+    return;
+  }
+  need(
+    game.active && !game.ended && !realm.out,
+    "Your realm cannot issue orders.",
+  );
+  const at = () => {
+    const position = range(c.at, 0, game.world.tiles.length - 1);
+    need(position % SIZE < game.world.size, "Choose a location on the map.");
+    return position;
+  };
+  const handle = handlers.get(c.op);
+  need(handle, "Unknown order.");
+  return handle({ game, p, realm, id, c, at, scheduleAdvance });
+}

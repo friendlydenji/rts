@@ -1,1 +1,72 @@
-# rts
+# Marchwater
+
+Marchwater is a desktop browser strategy game for 2–8 players. Found a settlement with people and seed, organize the first harvest, and send expeditions across a shared map. Solo Dev Test lets one player run the same simulation.
+
+## Run locally
+
+Use Node.js 20 and npm. From the repository root, run these commands.
+
+```sh
+npm ci
+npm run build
+npm start
+```
+
+Open [the game on this computer](http://127.0.0.1:2574). To host on your LAN, start with `BIND=0.0.0.0 npm start` and give the other players your computer's LAN address and port. To change the port, set `PORT` when starting the server. For development without a build step, `npm run dev` runs the server from the TypeScript sources.
+
+## Start a campaign
+
+1. Enter a name, choose the map, map seed, starting population, and victory condition, then select **Create room**. Other players open the same server, enter the room code, and select **Join room**.
+2. Each player selects a distinct site and clicks **Claim selected land**. The host clicks **Begin campaign**.
+3. In **Realm → People**, assign water carriers and foragers (or fishers) first, followed by woodcutters, masons, builders, and farmers. In **Realm → Production**, select open ground near the settlement, sow seed, and set how much of the harvest to eat. Farmers must reach the field to grow the crop.
+4. In **Battlefield**, click the settlement and choose **Build**. Place a smithy to make arms and barracks to train recruits. Choose **March**, select people and supplies, then click a reachable destination.
+
+For a one-player session, select **Solo Dev Test** before creating the room. Claim land and begin as usual. **Advance 1 year** and **Advance 5 years** run the simulation with the current assignments and supplies.
+
+After an unexpected disconnection, open the same server in the original tab and select **Resume seat** within two minutes.
+
+## Map controls
+
+| Action | Control |
+| --- | --- |
+| Inspect or select | Left-click a town, formation, or piece of terrain. |
+| Select several formations | Drag with the left button. The box prioritizes your mobile units over towns. Shift-click to add or remove a formation. |
+| Move or engage | With a formation selected, right-click terrain to move or a visible enemy to engage. |
+| Detach a wing | Select one army, choose **Split**, then give the selected wing a destination. |
+| Place a building | Select a town, choose **Build**, then a building card. Move the preview and left-click to place. For a wall, click the start and end. Right-click or press **Esc** to cancel. |
+| Pan | Click once, then hold the second left press and drag. Middle-drag also pans. |
+| Adjust the camera | Scroll to zoom toward the pointer. Double-click to center on the pointer. Alt-drag to orbit. **Center** returns to your town and **Whole map** fits the board. |
+| Command one formation in battle | Select **Take Command** during a major engagement or siege. Other formations continue their orders. |
+
+## Run the checks
+
+```sh
+npm test
+npm run build
+```
+
+With the built server running, run the multiplayer and browser checks from another terminal.
+
+```sh
+npm run check:rooms
+npm run check:browser
+npm run check:zoom
+```
+
+Set `GAME_URL` for another server or `CHROME_BIN` for another Chrome executable. The default Chrome path on Linux is `/opt/google/chrome/chrome`. The room check connects up to eight independent WebSocket clients. The browser check plays a two-player campaign and a solo session.
+
+For Firefox and WebKit, install the corresponding Playwright browsers, then run the same browser check.
+
+```sh
+npx playwright-core install firefox webkit
+BROWSER=firefox npm run check:browser
+BROWSER=webkit npm run check:browser
+```
+
+The zoom check defaults to SwiftShader. Set `MAP_SIZE=576` or `MAP_SIZE=768` to test the larger maps. On a machine with graphics hardware available to Chrome, run `GPU=1 npm run check:zoom`. Record the date, renderer, browser, and map size alongside any timings.
+
+## Assets
+
+Three images in `web/public/vegetation/` were created with an image-generation tool during the v7 work. `canopy.webp` holds cut-out oak, pine, and palm canopies seen obliquely from above. `meadow.webp` shows wild grass seen from directly above. `cereal.webp` holds cut-out clusters of seedlings, green grain, and ripe ears.
+
+See the [game rules and balance sources](docs/rules.md), [architecture and known limits](docs/architecture.md), and [decision records](docs/adr/).

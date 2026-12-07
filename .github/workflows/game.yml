@@ -1,0 +1,55 @@
+name: Game checks
+on:
+  push:
+  pull_request:
+  release:
+    types: [published]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - name: Check rooms and browser
+        env:
+          CHROME_BIN: /usr/bin/google-chrome
+        run: |
+          npm start >server.log 2>&1 &
+          trap 'kill $! || true' EXIT
+          curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:2574/health
+          npm run check:rooms
+          npm run check:browser
+      - name: Package the release
+        if: github.event_name == 'release'
+        run: |
+          git archive --format=tar HEAD > marchwater.tar
+          tar -rf marchwater.tar dist dist-server
+          gzip marchwater.tar
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'release'
+        with:
+          name: marchwater
+          path: marchwater.tar.gz
+  release:
+    if: github.event_name == 'release'
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: marchwater
+      - name: Attach verified build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" marchwater.tar.gz --repo "$GITHUB_REPOSITORY" --clobber

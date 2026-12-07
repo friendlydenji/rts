@@ -1,0 +1,39 @@
+import {
+  generateMap,
+  terrainHash,
+  type MapSpec,
+  type PackedMap,
+} from "../src/world/transfer";
+
+type Request = { spec: MapSpec; room?: { id: string; hash: string } };
+async function getTerrain({ spec, room }: Request): Promise<PackedMap> {
+  if (!room) return generateMap(spec);
+  const url =
+    "/terrain/" +
+    encodeURIComponent(room.id) +
+    "/" +
+    encodeURIComponent(room.hash);
+  const response = await fetch(url);
+  if (!response.ok) throw new Error("Room terrain unavailable.");
+  const metadata = JSON.parse(
+    decodeURIComponent(response.headers.get("X-Map-Metadata") ?? ""),
+  );
+  const data = await response.arrayBuffer();
+  if (
+    metadata.size !== spec.mapSize ||
+    metadata.template !== spec.template ||
+    metadata.seed !== spec.seed ||
+    data.byteLength !== spec.mapSize ** 2 * 25 ||
+    terrainHash(metadata, data) !== room.hash
+  )
+    throw new Error("Room terrain mismatch.");
+  return { metadata, data, fingerprint: room.hash };
+}
+self.onmessage = async (event: MessageEvent<Request>) => {
+  try {
+    const map = await getTerrain(event.data);
+    self.postMessage(map, { transfer: [map.data] });
+  } catch {
+    self.postMessage(null);
+  }
+};

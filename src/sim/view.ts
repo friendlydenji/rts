@@ -1,0 +1,342 @@
+import {
+  WARNING_AGE,
+  ageStrength,
+  cohortCounts,
+  type Cohort,
+} from "../population";
+import {
+  JOBS,
+  MAP_SIZES,
+  REGISTER_SIZE,
+  SEASON,
+  TROOPS,
+  climate,
+  dist,
+  policy,
+  seasonAt,
+  stepSeconds,
+} from "../world";
+import { GameState, efficiency, type Realm } from "./state";
+import { rationUnits } from "./systems/demography";
+import { domain, townRadius } from "./systems/territory";
+
+export function sightSources(game: GameState, p: Realm): [number, number][] {
+  const sources: [number, number][] = [];
+  for (const town of game.towns(p.id)) {
+    sources.push([
+      game.home(town),
+      game.regionCells.has(town) || game.built(town, "Walls")
+        ? 19
+        : game.built(town, "Housing")
+          ? 13
+          : 9,
+    ]);
+    for (const work of town.works)
+      if (work.kind === "Watchtower" && work.progress === 1)
+        sources.push([work.at, 6]);
+  }
+  for (const party of game.parties)
+    if (party.owner === p.id)
+      sources.push([
+        party.at,
+        Math.min(14, Math.round((6 * game.world.size) / MAP_SIZES[0])),
+      ]);
+  return sources;
+}
+export function canSee(game: GameState, p: Realm, at: number) {
+  return sightSources(game, p).some(
+    ([origin, radius]) => dist(origin, at) <= radius,
+  );
+}
+export function view(
+  game: GameState,
+  id: string,
+  registerPage = 0,
+  selectedTown?: number,
+) {
+  const realm = game.getRealm(id);
+  const p = game.towns(id).find((v) => game.home(v) === selectedTown) ?? realm;
+  const members = [...game.players.values()].map((q) => ({
+    id: q.id,
+    name: q.name,
+    site: q.site,
+    out: q.out,
+    connected: q.connected,
+    gate: game.built(q, "Gate"),
+  }));
+  const base = {
+    opts: game.opts,
+    mapHash: game.fingerprint,
+    you: id,
+    host: game.host,
+    members,
+    time: game.time,
+    active: game.active,
+    ended: game.ended,
+    winner: game.winner,
+  };
+  if (!game.active || realm.out) return { ...base, realm: null };
+  const sight = sightSources(game, p);
+  const visible = (at: number) =>
+    sight.some(([origin, radius]) => dist(origin, at) <= radius);
+  const contacts = [...p.seen.entries()]
+    .filter(([, v]) => game.time - v.time <= SEASON * 2)
+    .map(([key, v]) => ({ ...v, live: v.time === game.time, key }));
+  const own = game.parties
+    .filter((a) => a.owner === id)
+    .map((a) => ({
+      id: a.id,
+      name: a.name,
+      at: a.at,
+      kind: a.kind,
+      people: a.people.length,
+      stock: a.stock,
+      capacity: game.capacity(a),
+      mission: a.mission,
+      path: a.path.slice(0, 160),
+      destination: a.destination,
+      insideTown: game
+        .towns(id)
+        .filter(
+          (t) =>
+            domain(game, t, a.at) ||
+            (a.kind === "Vessel" &&
+              t.works.some(
+                (w) =>
+                  w.kind === "Boatyard" && w.progress === 1 && w.port === a.at,
+              )),
+        )
+        .map((t) => game.home(t))[0],
+      leavesTown: a.path.length > 0,
+      eta: Math.ceil(
+        a.path.reduce(
+          (state, next) => {
+            state.seconds += stepSeconds(
+              game.world,
+              state.from,
+              next,
+              a.kind === "Vessel",
+              climate(game.world, state.from, game.time),
+              a.exhaustion > 30,
+            );
+            state.from = next;
+            return state;
+          },
+          { from: a.at, seconds: 0 },
+        ).seconds,
+      ),
+      battle: game.inBattle(a),
+      types: game.types(a),
+      hull: a.hull,
+      rations: rationUnits(game, a.people),
+      ageStrength: (100 * rationUnits(game, a.people)) / a.people.length,
+      nearDeath: a.people.filter(
+        (person) => game.year - person.cohort.born >= WARNING_AGE,
+      ).length,
+    }));
+  const workforce = JOBS.map((job) => ({
+    job,
+    adults: 0,
+    proficient: 0,
+    efficiencySum: 0,
+  }));
+  const totals = new Map(workforce.map((row) => [row.job, row]));
+  const tiles = new Map<number, number>();
+  let children = 0,
+    gifted = 0,
+    homeAdults = 0,
+    residentsAway = 0;
+  const home = game.home(p);
+  for (const person of p.people) {
+    if (!game.adult(person)) children++;
+    else {
+      const row = totals.get(person.job)!;
+      row.adults++;
+      row.proficient += Number(person.trade === person.job);
+      row.efficiencySum +=
+        efficiency(person) * ageStrength(game.year - person.cohort.born);
+    }
+    gifted += Number(person.trait !== "Ordinary");
+    if (!domain(game, p, person.at)) residentsAway++;
+    else if (game.adult(person)) homeAdults++;
+    tiles.set(person.at, Math.min(3, (tiles.get(person.at) ?? 0) + 1));
+  }
+  let deployedAway = 0;
+  for (const group of game.parties)
+    if (group.owner === id) {
+      if (!domain(game, p, group.at)) deployedAway += group.people.length;
+      else
+        for (const person of group.people) if (game.adult(person)) homeAdults++;
+    }
+  const civilianCohorts = cohortCounts(p.people);
+  const serviceCohorts = new Map<Cohort, { army: number; convoy: number }>();
+  for (const group of game.parties)
+    if (group.owner === id) {
+      for (const [cohort, count] of cohortCounts(group.people)) {
+        const row = serviceCohorts.get(cohort) ?? { army: 0, convoy: 0 };
+        if (group.kind === "Convoy") row.convoy += count;
+        else row.army += count;
+        serviceCohorts.set(cohort, row);
+      }
+    }
+  const cohorts = [
+    ...new Set([...civilianCohorts.keys(), ...serviceCohorts.keys()]),
+  ]
+    .sort((a, b) => a.born - b.born)
+    .map((cohort) => ({
+      born: cohort.born,
+      age: game.year - cohort.born,
+      civilians:
+        (civilianCohorts.get(cohort) ?? 0) +
+        (serviceCohorts.get(cohort)?.convoy ?? 0),
+      personnel: serviceCohorts.get(cohort)?.army ?? 0,
+    }));
+  const pages = Math.max(1, Math.ceil(p.people.length / REGISTER_SIZE));
+  const page = Math.min(pages - 1, Math.max(0, registerPage));
+  return {
+    ...base,
+    realm: {
+      site: p.site,
+      town: game.home(p),
+      towns: game.towns(id).map((t) => ({
+        at: game.home(t),
+        name: t.townName ?? game.world.sites[t.site].name,
+        population: t.people.length,
+        garrison:
+          t.people.filter((v) => TROOPS.includes(v.trade) && game.adult(v))
+            .length +
+          game.parties
+            .filter(
+              (a) =>
+                a.owner === id &&
+                a.kind === "Army" &&
+                domain(game, t, a.at) &&
+                !a.path.length,
+            )
+            .reduce((n, a) => n + a.people.length, 0),
+        food: t.stock.food,
+        water: t.stock.water,
+        radius: townRadius(game, t),
+        region: game.townWalls.get(t)?.cells ?? [],
+        opening: game.townWalls.get(t)?.opening,
+        fortified: game.regionCells.has(t),
+        housing: t.works.find((w) => w.kind === "Housing" && w.progress === 1)
+          ?.at,
+        works: t.works.map(({ stock, ...w }) => w),
+        crops: t.crops,
+      })),
+      civilians: game.towns(id).flatMap((t) =>
+        t.people
+          .filter((v) => game.adult(v) && !domain(game, t, v.at))
+          .map((v) => ({
+            id: v.id,
+            at: v.at,
+            job: v.job,
+            town: game.home(t),
+          })),
+      ),
+      stock: p.stock,
+      population: p.people.length,
+      children,
+      gifted,
+      homeAdults,
+      deployedAway,
+      residentsAway,
+      workforce,
+      occupiedTiles: [...tiles.entries()],
+      page,
+      pages,
+      people: p.people
+        .slice(page * REGISTER_SIZE, (page + 1) * REGISTER_SIZE)
+        .map((v) => ({
+          id: v.id,
+          job: v.job,
+          trade: v.trade,
+
+          parents: v.parents,
+          trait: v.trait,
+          at: v.at,
+          progress: v.practice[v.job] ?? 0,
+          eff: efficiency(v),
+        })),
+      works: p.works,
+      crops: p.crops,
+      reports: realm.reports,
+      parties: own,
+      contacts,
+      sight,
+      guests: p.guests
+        .filter((g) => g.phase === "gate" || g.phase === "admitted")
+        .map((g) => ({ id: g.id, phase: g.phase, inspected: g.inspected })),
+      harvest: p.harvest,
+      command: realm.command,
+      policy: policy(
+        p.resources ?? game.world.sites[p.site],
+        game.opts.population,
+      ),
+      sick: p.sick > game.time,
+      strain: p.strain,
+      tech: p.tech,
+      births: p.births,
+      ageDeaths: p.ageDeaths,
+      cohorts,
+      gateOpen: p.gateOpen,
+      workshop: p.workshop,
+      weather: climate(game.world, game.home(p), game.time),
+      forecast: climate(
+        game.world,
+        game.home(p),
+        seasonAt(game.world, game.time).next,
+      ),
+      score: realm.score,
+      held: realm.held,
+      streak: game.streak,
+      control: [...game.owners.entries()].filter(
+        ([at]) => game.world.objectives.includes(at) || visible(at),
+      ),
+      foreignTowns: game
+        .towns()
+        .filter((q) => q.id !== id && visible(game.home(q)))
+        .map((q) => ({
+          at: game.home(q),
+          owner: q.id,
+          housing: q.works.find(
+            (w) => w.kind === "Housing" && w.progress === 1 && visible(w.at),
+          )?.at,
+          walls: q.works.some(
+            (w) =>
+              w.kind === "Walls" && w.progress === 1 && w.end === undefined,
+          ),
+        })),
+      foreignWorks: game
+        .towns()
+        .filter((q) => q.id !== id)
+        .flatMap((q) =>
+          q.works.flatMap((w) => {
+            const cells = w.cells?.filter(visible);
+            if (w.kind === "Walls" && cells?.length)
+              return [
+                {
+                  kind: w.kind,
+                  at: cells[0],
+                  progress: w.progress,
+                  end: undefined,
+                  cells,
+                },
+              ];
+            return visible(w.at)
+              ? [
+                  {
+                    kind: w.kind,
+                    at: w.at,
+                    progress: w.progress,
+                    end: undefined,
+                    cells,
+                  },
+                ]
+              : [];
+          }),
+        ),
+    },
+  };
+}

@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#102525" />
+    <title>Marchwater — The War Table</title>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <i class="standard" aria-hidden="true">M</i>
+        <div><strong>MARCHWATER</strong><small>THE WAR TABLE</small></div>
+      </div>
+      <nav id="view-switch" aria-label="Campaign views" hidden>
+        <button id="battlefield" aria-pressed="true">Battlefield</button>
+        <button id="realm-view" aria-pressed="false">Realm</button>
+      </nav>
+      <div id="campaign-stock" hidden></div>
+      <div id="status">Campaign setup</div>
+      <button id="guide">Field manual</button>
+    </header>
+    <main>
+      <div
+        id="map"
+        aria-label="Interactive three-dimensional campaign map"
+      ></div>
+      <div id="rail"><div id="panel"></div></div>
+      <canvas id="minimap" width="180" height="180" aria-label="Campaign minimap. Click or drag to move the camera." hidden></canvas>
+      <aside id="atlas"></aside>
+      <div id="maptools">
+        <button id="home" title="Center map">⌖ Center</button
+        ><button id="overview">Whole map</button
+        ><span>Drag to select · Double-click and hold to pan</span>
+      </div>
+      <section id="rts-command" aria-label="Map commands" hidden></section>
+      <div id="toast" role="status"></div>
+    </main>
+    <dialog id="manual">
+      <h2>Field manual</h2>
+      <p>
+        Open a room, share its code and claim a founding site. The host starts
+        once at least two lords have claimed land. A season lasts 15 seconds.
+        One real minute advances one year.
+      </p>
+      <h3>The first harvest</h3>
+      <p>
+        With 24 settlers, try 4 foragers, 4 water carriers, 3 woodcutters, 2
+        masons, 2 builders and 4 farmers. Click a meadow near your banner, sow
+        seed, then queue a granary. Workers fetch and carry supplies before the
+        first storehouse exists.
+      </p>
+      <h3>Households and training</h3>
+      <p>
+        Children work from age 20. Adults are at full strength through age 60.
+        Older cohorts lose strength and consume less until age 80. The game
+        warns you at 80. The cohort dies at 85.
+      </p>
+      <p>
+        For a private sandbox, choose Solo Dev Test before creating a room. You
+        can advance the full simulation in one-year or five-year steps.
+      </p>
+      <p>
+        Under adequate supplies, residents staying home double their population
+        every twenty years. Households settle births annually. Workers and
+        soldiers outside the town boundary pause their contribution. A working
+        trainee gains 0.1 proficiency every thirty seconds.
+      </p>
+      <h3>Climate and terrain</h3>
+      <p>
+        Snow can slow travel and farming in temperate winters. Tropical rain
+        helps farms, while storms delay ships. On Trade Wind Isles, use boats
+        and coastal landings to reach other islands.
+      </p>
+      <h3>Grow a town</h3>
+      <p>
+        Select a settlement and open Build. Choose a building card and place its preview on the ground. Draw walls between two points. Use Center for a close view or Whole map for the campaign view.
+      </p>
+      <h3>From village to company</h3>
+      <p>
+        Build a smithy and barracks. Blacksmiths convert timber and stone into
+        arms. Assign infantry recruits and wait for their training to finish.
+        Select a town and use March. Choose troops or adults, load rations, and click a destination. Drag a selection box and right-click to order formations outside town.
+      </p>
+      <h3>Field intelligence</h3>
+      <p>
+        A distant banner hides the strength of its formation. A nearby tower
+        identifies branches. Send a trained scout to estimate numbers. The last
+        known contact fades after two seasons.
+      </p>
+      <h3>At the gate</h3>
+      <p>
+        Inspect, welcome, trade or decline. Inspections use water and may
+        identify the sending realm. A dispatched party leaves your command. Only
+        a returning messenger brings a report.
+      </p>
+      <h3>Victory</h3>
+      <p>
+        Hold the neutral capital for eight minutes, conquer the rival seats, or
+        score territory each season, according to the chosen mode. The time
+        limit is set by the host. Tied leaders draw.
+      </p>
+      <button id="closeguide">Back to the map</button>
+    </dialog>
+    <script type="module" src="/main.ts"></script>
+  </body>
+</html>
