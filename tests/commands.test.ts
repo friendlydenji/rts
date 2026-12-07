@@ -323,3 +323,20 @@ test("changing a deployed soldier at the same headcount refreshes the cached typ
   assert.deepEqual(game.types(army), ["Archer"]);
   assert.deepEqual(game.view("A").realm?.parties[0].types, ["Archer"]);
 });
+
+test("a right-click order on a boxed resident group moves adults and leaves children at home", () => {
+  const game = campaign();
+  const town = game.getRealm("A");
+  const home = game.home(town);
+  const child = game.person(home, 4);
+  town.people.push(child);
+  const group = game.view("A").realm!.residentGroups.find((item) => item.at === home)!;
+  const destination = spot(game, home, 9, 0);
+  const result = game.action("A", {op:"moveGroup", ids:[group.id], at:destination});
+  assert.ok(result && "replacements" in result && result.replacements[group.id]);
+  assert.equal(town.people.length, 1);
+  assert.equal(town.people[0], child);
+  assert.equal(game.parties[0].people.length, 28);
+  assert.equal(game.parties[0].destination, destination);
+  assert.throws(() => game.action("B", {op:"moveGroup", ids:[group.id], at:destination}), /own residents/);
+});

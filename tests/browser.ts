@@ -106,12 +106,12 @@ try {
   await a.locator('[data-map-action="march"]').click();
   await a.locator("#march-kind").selectOption("Civilians");
   await a.locator("#march-number").fill("4");
-  await a.locator('[data-map-action="destination"]').click();
   await a.mouse.click(...screen(9, 0));
+  await a.locator("#march-number").waitFor();
+  await a.mouse.click(...screen(9, 0), { button: "right" });
   await a.locator("#rts-command").getByText("1 formation selected").waitFor();
   await a.locator('[data-map-action="found"]').waitFor();
-  const townPoint = screen(0, 0),
-    formationPoint = screen(9, 0);
+  const townPoint = screen(0, 0), formationPoint = screen(9, 0);
   await a.mouse.move(
     Math.min(townPoint[0], formationPoint[0]) - 26,
     Math.min(townPoint[1], formationPoint[1]) - 19,
@@ -125,10 +125,10 @@ try {
   await a.locator(".selection-box").waitFor({ state: "visible" });
   await a.mouse.up();
   await a.locator(".selection-box").waitFor({ state: "hidden" });
-  await a.locator("#rts-command").getByText("1 formation selected").waitFor();
+  await a.locator("#rts-command").getByText(/\d+ formations? selected/).waitFor();
   await a.locator("#realm-view").click();
   await a.locator("#battlefield").click();
-  await a.locator("#rts-command").getByText("1 formation selected").waitFor();
+  await a.locator("#rts-command").getByText(/\d+ formations? selected/).waitFor();
   if (process.env.MARCH_PREVIEW)
     await a.screenshot({ path: process.env.MARCH_PREVIEW });
   await a.mouse.click(...screen(10, 2), { button: "right" });
@@ -147,12 +147,34 @@ try {
     (text) => document.querySelector("#atlas p")?.textContent !== text,
     beforePan,
   );
-  landscape.dispose();
   await a.locator("#realm-view").click();
   await a.locator('[data-tab="Gate"]').click();
   await a.getByText("No travellers waiting.").waitFor();
   if (process.env.SCREENSHOT)
     await a.screenshot({ path: process.env.SCREENSHOT });
+  await b.locator("#battlefield").click();
+  await b.locator("#home").click();
+  const birch = xy(terrain.sites[1].at);
+  const bCanvas = (await b.locator("#map canvas").boundingBox())!;
+  const bCamera = new PerspectiveCamera(36, bCanvas.width / bCanvas.height, 0.1, 3500);
+  const home = landscape.point(birch.x, birch.z);
+  bCamera.position.copy(home).add(new Vector3(15, 21, 22));
+  bCamera.lookAt(home);
+  bCamera.updateMatrixWorld();
+  const birchScreen = (dx: number) => {
+    const p = landscape.point(birch.x + dx, birch.z).project(bCamera);
+    return [bCanvas.x + (p.x + 1) * bCanvas.width / 2, bCanvas.y + (1 - p.y) * bCanvas.height / 2] as const;
+  };
+  const [bx, by] = birchScreen(0);
+  await b.mouse.move(bx - 14, by - 14);
+  await b.mouse.down();
+  await b.mouse.move(bx + 14, by + 14, {steps: 4});
+  await b.mouse.up();
+  await b.locator("#rts-command").getByText("1 formation selected").waitFor();
+  await b.mouse.click(...birchScreen(8), {button: "right"});
+  await b.getByText("Movement order accepted.").waitFor();
+  await b.locator("#realm-view").click();
+  landscape.dispose();
   await b.locator('[data-tab="Reports"]').click();
   b.on("dialog", (d) => d.accept());
   await b.locator('[data-action="surrender"]').click();

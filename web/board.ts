@@ -680,12 +680,12 @@ export class Board {
       visible: v.z >= -1 && v.z <= 1,
     };
   }
-  private ownTargets() {
+  private ownTargets(includeTownParties = false) {
     const realm = this.snap?.realm;
     if (!realm) return [];
     return [
       ...realm.parties
-        .filter((a) => a.insideTown === undefined)
+        .filter((a) => a.insideTown === undefined || (includeTownParties && a.kind === "Civilians"))
         .map((a) => ({
           id: a.id,
           at: a.at,
@@ -701,7 +701,7 @@ export class Board {
   private partyPosition(id: string, at: number) {
     const sharing =
       this.snap?.realm?.parties.filter(
-        (a) => a.at === at && a.insideTown === undefined,
+        (a) => a.at === at && (a.insideTown === undefined || a.kind === "Civilians"),
       ) ?? [];
     const p = this.pos(at);
     const i = sharing.findIndex((a) => a.id === id);
@@ -746,7 +746,10 @@ export class Board {
         p.y <= Math.max(b, y)
       );
     };
-    const units = this.ownTargets()
+    const residents = this.snap?.realm?.residentGroups ?? [];
+    const units = [...this.ownTargets(true), ...residents.map((group) => ({
+      ...group, p: this.pos(group.at),
+    }))]
       .filter((v) => contains(v.p))
       .map((v) => v.id);
     const towns =
@@ -762,7 +765,10 @@ export class Board {
     this.drawSelection();
   }
   private drawSelection() {
-    const targets = this.ownTargets().filter((t) =>
+    const residents = this.snap?.realm?.residentGroups ?? [];
+    const targets = [...this.ownTargets(true), ...residents.map((group) => ({
+      ...group, p: this.pos(group.at),
+    }))].filter((t) =>
       this.highlights.includes(t.id),
     );
     const parties =
@@ -1231,7 +1237,7 @@ export class Board {
         for (const civilian of r.civilians.filter((v) => v.town !== r.town))
           this.figure(this.pieces, this.pos(civilian.at), color, 0.78);
         for (const a of r.parties) {
-          if (a.insideTown !== undefined) continue;
+          if (a.insideTown !== undefined && a.kind !== "Civilians") continue;
           const v = this.partyPosition(a.id, a.at);
           if (a.kind === "Vessel")
             this.shape(

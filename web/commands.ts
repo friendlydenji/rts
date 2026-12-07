@@ -182,8 +182,8 @@ export class MapCommands {
     this.ids = this.ids.filter(
       (id) =>
         r.parties.some(
-          (a) => a.id === id && (a.insideTown === undefined || a.leavesTown),
-        ) || r.civilians.some((c) => "civil:" + c.id === id),
+          (a) => a.id === id && (a.insideTown === undefined || a.leavesTown || a.kind === "Civilians"),
+        ) || r.civilians.some((c) => "civil:" + c.id === id) || r.residentGroups.some((g) => g.id === id),
     );
     if (!r.towns.some((t) => t.at === this.town)) this.town = r.town;
     this.render();
@@ -254,9 +254,9 @@ export class MapCommands {
         <label>Profession<select id="march-job">${this.jobs("Army")}</select></label>
         ${field("march-number", "Adults", 1, 9999)}${field("march-food", "Food", 0)}${field("march-water", "Water", 0)}
         ${field("march-wood", "Wood", 0)}${field("march-stone", "Stone", 0)}${field("march-seeds", "Seed", 0)}
-        <label class="rts-check"><input id="march-all" type="checkbox"> All eligible adults</label></div><p id="march-summary"></p>${this.button("destination", "Choose destination")}`;
+        <label class="rts-check"><input id="march-all" type="checkbox"> All eligible adults</label></div><p id="march-summary"></p><p>Right-click the map to send this expedition.</p>${this.button("destination", "Choose destination")}`;
     } else if (this.mode === "destination")
-      controls = "<p>Click the destination on the map.</p>";
+      controls = "<p>Right-click the destination on the map.</p>";
     else if (this.mode === "sow")
       controls = "<p>Click open farmland near your town to sow.</p>";
     else if (this.mode === "land" && active)
@@ -349,6 +349,24 @@ export class MapCommands {
   private number(id: string) {
     return Number(this.value(id));
   }
+  private marchOrder(): Action {
+      const kind = this.value("march-kind");
+      return {
+        op: "dispatch",
+        kind,
+        town: this.town,
+        job: kind === "Mobilize" ? "all" : this.value("march-job"),
+        n:
+          kind === "Mobilize" || this.checked("march-all")
+            ? "all"
+            : this.number("march-number"),
+        food: this.number("march-food"),
+        water: this.number("march-water"),
+        wood: this.number("march-wood"),
+        stone: this.number("march-stone"),
+        seeds: this.number("march-seeds"),
+      };
+  }
   private handle(op: string, value?: string) {
     const id = ["load", "unload", "settle"].includes(op)
       ? (this.cargoId ?? this.ids[0])
@@ -387,22 +405,7 @@ export class MapCommands {
       return;
     }
     if (op === "destination") {
-      const kind = this.value("march-kind");
-      this.march = {
-        op: "dispatch",
-        kind,
-        town: this.town,
-        job: kind === "Mobilize" ? "all" : this.value("march-job"),
-        n:
-          kind === "Mobilize" || this.checked("march-all")
-            ? "all"
-            : this.number("march-number"),
-        food: this.number("march-food"),
-        water: this.number("march-water"),
-        wood: this.number("march-wood"),
-        stone: this.number("march-stone"),
-        seeds: this.number("march-seeds"),
-      };
+      this.march = this.marchOrder();
       this.mode = "destination";
       this.render();
       return;
@@ -460,14 +463,7 @@ export class MapCommands {
       this.cancel();
       return true;
     }
-    if (this.mode === "destination" && this.march) {
-      this.point = at;
-      this.board.select([], this.town, at);
-      this.pending = true;
-      this.panel.setAttribute("aria-busy", "true");
-      this.send({ ...this.march, at });
-      return true;
-    }
+    if (this.mode === "destination" || this.mode === "march") return true;
     if (this.mode === "found") {
       this.pending = true;
       this.panel.setAttribute("aria-busy", "true");
@@ -519,6 +515,18 @@ export class MapCommands {
     return false;
   }
   right(at: number | undefined, enemy?: string) {
+    if (this.pending) return;
+    if (this.mode === "march" || this.mode === "destination") {
+      if (at === undefined) return;
+      const order = this.mode === "march" ? this.marchOrder() : this.march;
+      if (!order) return;
+      this.point = at;
+      this.board.select([], this.town, at);
+      this.pending = true;
+      this.panel.setAttribute("aria-busy", "true");
+      this.send({ ...order, at });
+      return;
+    }
     if (this.mode) {
       this.cancel();
       return;
@@ -527,9 +535,10 @@ export class MapCommands {
     this.point = at;
     this.board.select(this.ids, undefined, at);
     const available = this.ids.filter(
-      (id) =>
-        this.snapshot?.realm?.parties.find((p) => p.id === id)?.insideTown ===
-        undefined,
+      (id) => {
+        const party = this.snapshot?.realm?.parties.find((p) => p.id === id);
+        return party?.insideTown === undefined || party.kind === "Civilians";
+      },
     );
     if (available.length)
       this.send({ op: "moveGroup", ids: available, at, enemy });
@@ -688,7 +697,10 @@ export class MapCommands {
   }
   result(result: Result) {
     this.pending = false;
-    if (result.rejected) return;
+    if (result.rejected) {
+      this.panel.setAttribute("aria-busy", "false");
+      return;
+    }
     if (result.notice) this.report(result.notice);
     else if (result.replacements) this.report("Movement order accepted.");
     else if (result.placed) this.report("Construction queued.");

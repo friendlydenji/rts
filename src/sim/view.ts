@@ -224,6 +224,13 @@ export function view(
         works: t.works.map(({ stock, ...w }) => w),
         crops: t.crops,
       })),
+      residentGroups: game.towns(id).flatMap((town) => {
+        const home = game.home(town);
+        const cells = new Set<number>();
+        for (const person of town.people)
+          if (game.adult(person) && domain(game, town, person.at)) cells.add(person.at);
+        return [...cells].map((at) => ({id: `residents:${home}:${at}`, at}));
+      }),
       civilians: game.towns(id).flatMap((t) =>
         t.people
           .filter((v) => game.adult(v) && !domain(game, t, v.at))

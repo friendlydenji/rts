@@ -195,7 +195,23 @@ export function moveGroup(game: GameState, p: Realm, c: Action, at: number) {
   );
   const armies: Party[] = [];
   const selectedCivilians = new Map<Realm, Map<number, Person[]>>();
+  const groupSelections = new Map<string, Person[]>();
   for (const key of new Set(ids)) {
+    if (typeof key === "string" && key.startsWith("residents:")) {
+      const [, home, cell] = key.split(":");
+      const town = game.villages.get(Number(home));
+      const start = Number(cell);
+      need(town && town.id === p.id && !town.out && inside(game.world, start) &&
+        domain(game, town, start) && key === `residents:${game.home(town)}:${start}`,
+        "Select your own residents.");
+      const selected = town.people.filter((person) => person.at === start && game.adult(person));
+      if (!selected.length) continue;
+      const sites = selectedCivilians.get(town) ?? new Map<number, Person[]>();
+      sites.set(start, selected);
+      selectedCivilians.set(town, sites);
+      groupSelections.set(key, selected);
+      continue;
+    }
     if (typeof key !== "string" || !key.startsWith("civil:")) {
       armies.push(game.army(p, key));
       continue;
@@ -239,7 +255,7 @@ export function moveGroup(game: GameState, p: Realm, c: Action, at: number) {
                 w.kind === "Boatyard" && w.progress === 1 && w.port === army.at,
             )),
       );
-    if (ownTown) {
+    if (ownTown && army.kind !== "Civilians") {
       failures.push(army.name + ": use March from the town.");
       continue;
     }
@@ -291,7 +307,7 @@ export function moveGroup(game: GameState, p: Realm, c: Action, at: number) {
   for (const [town, sites] of selectedCivilians)
     for (const [start, people] of sites) {
       const path = findPath(game, town, start, at);
-      if (!path) {
+      if (!path?.length) {
         failures.push("Civilians: no traversable route.");
         continue;
       }
@@ -321,6 +337,10 @@ export function moveGroup(game: GameState, p: Realm, c: Action, at: number) {
       }
       game.parties.push(party);
     }
+  for (const [key, people] of groupSelections) {
+    const party = replacements["civil:" + people[0].id];
+    if (party) replacements[key] = party;
+  }
   return { notice: failures.join(" "), replacements };
 }
 export function found(game: GameState, p: Realm, c: Action, at: number) {
