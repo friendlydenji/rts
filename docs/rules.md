@@ -16,7 +16,7 @@ Players can surrender. The last surviving realm wins a multiplayer campaign in a
 
 ## Population, residence, and work
 
-The game derives age from the current year and the person's birth-year cohort. Founders start with staggered residence progress. At the annual census, each eligible adult who has accumulated 20 years of residence can have one child. The settlement needs two distinct adults at home, food and water reserves of at least six units each, and no ration strain. A child inherits a trait from one parent. Births, old age, shortages, and deployment all influence growth. [Births and aging](../src/sim/systems/demography.ts)
+The game derives age from the current year and the person's birth-year cohort. Founders start with staggered residence progress. At the annual census, each eligible adult who has accumulated 20 years of residence can have one child. The settlement needs two distinct adults at home, food and water reserves of at least six units each, and no ration strain. A child inherits a trait from one parent. The existing Dexterous trait enters through the Gifted settler visitor event and can pass to children. Campaigns use the fixed traits defined by the simulation. Births, old age, shortages, and deployment all influence growth. [Births and aging](../src/sim/systems/demography.ts)
 
 Workers and formations count toward residence while physically inside a friendly town's residential area. Going outside pauses their progress. Their age continues to advance. The population register groups residents and deployed people by birth year. Assignment, recruitment, and splitting draw proportionally from eligible cohorts. [Age and allocation functions](../src/population.ts)
 

@@ -19,6 +19,7 @@ import {
   type Stock,
   type World,
 } from "../world";
+import { serviceSummary } from "./service-summary";
 import { port } from "./systems/territory";
 
 export type Person = {
@@ -57,6 +58,7 @@ export type Party = {
   enemy?: string;
   at: number;
   people: Person[];
+  rev?: number;
   stock: Stock;
   path: number[];
   mission: Mission;
@@ -371,8 +373,13 @@ export class GameState {
       (w) => w.kind === "Field depot" && w.progress >= 1 && dist(at, w.at) <= 1,
     )?.stock;
   }
+  replacePartyMember(a: Party, index: number, person: Person) {
+    need(Number.isInteger(index) && index >= 0 && index < a.people.length, "Unknown formation member.");
+    a.people[index] = person;
+    a.rev = (a.rev ?? 0) + 1;
+  }
   types(a: Party) {
-    return [...new Set(a.people.map((v) => v.job))];
+    return serviceSummary(a, this.year).types;
   }
   inBattle(a: Party) {
     return (

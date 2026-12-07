@@ -93,7 +93,7 @@ export const militaryOrders = {
       a.kind === "Army" && ship.kind === "Vessel" && dist(a.at, ship.at) <= 1,
       "Bring the company alongside a friendly vessel.",
     );
-    ship.people.push(...a.people);
+    ship.people = ship.people.concat(a.people);
     for (const k of GOODS) ship.stock[k] += a.stock[k];
     game.removeParty(a);
     return;
@@ -184,7 +184,7 @@ export const militaryOrders = {
         dist(a.at, b.at) <= 1,
       "Bring two land armies together.",
     );
-    a.people.push(...b.people);
+    a.people = a.people.concat(b.people);
     for (const k of GOODS) a.stock[k] += b.stock[k];
     game.parties = game.parties.filter((v) => v !== b);
     if (p.command === b.id) p.command = a.id;

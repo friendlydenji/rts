@@ -293,3 +293,33 @@ test("a second open gate does not add another annual immigration roll", () => {
   for (const town of game.towns("A")) game.visitors(town);
   assert.equal(a.guests.length + extra.guests.length, 1);
 });
+
+test("formation summaries refresh when a wing splits or starvation removes a member", () => {
+  const game = campaign();
+  const realm = game.getRealm("A");
+  for (const person of realm.people.slice(0, 6))
+    person.job = person.trade = "Infantry";
+  game.action("A", { op: "form", kind: "Army", n: 6, job: "Infantry" });
+  const army = game.parties[0];
+  assert.equal(game.view("A").realm?.parties[0].rations, 6);
+  game.action("A", { op: "split", id: army.id, n: 2 });
+  assert.deepEqual(game.view("A").realm?.parties.map(p=>p.rations), [4, 2]);
+  army.exhaustion = 90;
+  game.time = 9;
+  game.tick();
+  assert.deepEqual(game.view("A").realm?.parties.map(p=>p.rations), [3, 2]);
+});
+
+test("changing a deployed soldier at the same headcount refreshes the cached types", () => {
+  const game = campaign();
+  const town = game.getRealm("A");
+  town.people[0].job = town.people[0].trade = "Infantry";
+  game.action("A", { op: "form", kind: "Army", n: 1, job: "Infantry" });
+  const army = game.parties[0];
+  const person = army.people[0];
+  assert.deepEqual(game.view("A").realm?.parties[0].types, ["Infantry"]);
+  game.replacePartyMember(army, 0, { ...person, job: "Archer" });
+  assert.equal(army.people.length, 1);
+  assert.deepEqual(game.types(army), ["Archer"]);
+  assert.deepEqual(game.view("A").realm?.parties[0].types, ["Archer"]);
+});

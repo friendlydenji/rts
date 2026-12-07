@@ -26,7 +26,8 @@ export function demography(game: GameState, p: Realm) {
     if (group.owner !== p.id) continue;
     const inTown =
       game.towns(p.id).find((t) => domain(game, t, group.at)) === p;
-    for (const person of group.people) record(person, inTown);
+    if (!inTown) continue;
+    for (const person of group.people) record(person, true);
   }
   if (!census) return;
   if (

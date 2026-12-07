@@ -1,5 +1,4 @@
 import {
-  WARNING_AGE,
   ageStrength,
   cohortCounts,
   type Cohort,
@@ -17,7 +16,7 @@ import {
   stepSeconds,
 } from "../world";
 import { GameState, efficiency, type Realm } from "./state";
-import { rationUnits } from "./systems/demography";
+import { serviceSummary } from "./service-summary";
 import { domain, townRadius } from "./systems/territory";
 
 export function sightSources(game: GameState, p: Realm): [number, number][] {
@@ -84,56 +83,57 @@ export function view(
     .map(([key, v]) => ({ ...v, live: v.time === game.time, key }));
   const own = game.parties
     .filter((a) => a.owner === id)
-    .map((a) => ({
-      id: a.id,
-      name: a.name,
-      at: a.at,
-      kind: a.kind,
-      people: a.people.length,
-      stock: a.stock,
-      capacity: game.capacity(a),
-      mission: a.mission,
-      path: a.path.slice(0, 160),
-      destination: a.destination,
-      insideTown: game
-        .towns(id)
-        .filter(
-          (t) =>
-            domain(game, t, a.at) ||
-            (a.kind === "Vessel" &&
-              t.works.some(
-                (w) =>
-                  w.kind === "Boatyard" && w.progress === 1 && w.port === a.at,
-              )),
-        )
-        .map((t) => game.home(t))[0],
-      leavesTown: a.path.length > 0,
-      eta: Math.ceil(
-        a.path.reduce(
-          (state, next) => {
-            state.seconds += stepSeconds(
-              game.world,
-              state.from,
-              next,
-              a.kind === "Vessel",
-              climate(game.world, state.from, game.time),
-              a.exhaustion > 30,
-            );
-            state.from = next;
-            return state;
-          },
-          { from: a.at, seconds: 0 },
-        ).seconds,
-      ),
-      battle: game.inBattle(a),
-      types: game.types(a),
-      hull: a.hull,
-      rations: rationUnits(game, a.people),
-      ageStrength: (100 * rationUnits(game, a.people)) / a.people.length,
-      nearDeath: a.people.filter(
-        (person) => game.year - person.cohort.born >= WARNING_AGE,
-      ).length,
-    }));
+    .map((a) => {
+      const summary = serviceSummary(a, game.year);
+      return {
+        id: a.id,
+        name: a.name,
+        at: a.at,
+        kind: a.kind,
+        people: a.people.length,
+        stock: a.stock,
+        capacity: game.capacity(a),
+        mission: a.mission,
+        path: a.path.slice(0, 160),
+        destination: a.destination,
+        insideTown: game
+          .towns(id)
+          .filter(
+            (t) =>
+              domain(game, t, a.at) ||
+              (a.kind === "Vessel" &&
+                t.works.some(
+                  (w) =>
+                    w.kind === "Boatyard" && w.progress === 1 && w.port === a.at,
+                )),
+          )
+          .map((t) => game.home(t))[0],
+        leavesTown: a.path.length > 0,
+        eta: Math.ceil(
+          a.path.reduce(
+            (state, next) => {
+              state.seconds += stepSeconds(
+                game.world,
+                state.from,
+                next,
+                a.kind === "Vessel",
+                climate(game.world, state.from, game.time),
+                a.exhaustion > 30,
+              );
+              state.from = next;
+              return state;
+            },
+            { from: a.at, seconds: 0 },
+          ).seconds,
+        ),
+        battle: game.inBattle(a),
+        types: summary.types,
+        hull: a.hull,
+        rations: summary.rations,
+        ageStrength: (100 * summary.rations) / a.people.length,
+        nearDeath: summary.nearDeath,
+      };
+    });
   const workforce = JOBS.map((job) => ({
     job,
     adults: 0,
@@ -165,14 +165,13 @@ export function view(
   for (const group of game.parties)
     if (group.owner === id) {
       if (!domain(game, p, group.at)) deployedAway += group.people.length;
-      else
-        for (const person of group.people) if (game.adult(person)) homeAdults++;
+      else homeAdults += serviceSummary(group, game.year).adults;
     }
   const civilianCohorts = cohortCounts(p.people);
   const serviceCohorts = new Map<Cohort, { army: number; convoy: number }>();
   for (const group of game.parties)
     if (group.owner === id) {
-      for (const [cohort, count] of cohortCounts(group.people)) {
+      for (const [cohort, count] of serviceSummary(group, game.year).cohorts) {
         const row = serviceCohorts.get(cohort) ?? { army: 0, convoy: 0 };
         if (group.kind === "Convoy") row.convoy += count;
         else row.army += count;

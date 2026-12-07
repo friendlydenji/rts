@@ -1,7 +1,8 @@
-import { ageStrength, proportional } from "../../population";
+import { ageStrength, proportionalSurvivors } from "../../population";
 import { climate, dist, GOODS, neighbors, stepSeconds } from "../../world";
 import { type Party, GameState } from "../state";
 import { canSee } from "../view";
+import { dropUnsuppliedMember } from "../service-summary";
 import { combatPower, rationUnits } from "./demography";
 import { findPath, passable, territoryChanged } from "./territory";
 
@@ -97,7 +98,7 @@ export function march(game: GameState) {
       a.stock.water = Math.max(0, a.stock.water - n * 1.3);
       a.exhaustion = short ? a.exhaustion + 10 : Math.max(0, a.exhaustion - 10);
       if (a.exhaustion >= 100) {
-        a.people.pop();
+        dropUnsuppliedMember(a);
         a.exhaustion = 75;
         if (!a.people.length) {
           game.removeParty(a);
@@ -120,7 +121,7 @@ export function march(game: GameState) {
       // The leading company survives and continues along its remaining route.
       const keep = a.path.length <= b.path.length ? a : b,
         join = keep === a ? b : a;
-      keep.people.push(...join.people);
+      keep.people = keep.people.concat(join.people);
       for (const k of GOODS) keep.stock[k] += join.stock[k];
       keep.exhaustion = Math.max(keep.exhaustion, join.exhaustion);
       if (game.getRealm(a.owner).command === join.id)
@@ -181,8 +182,7 @@ export function march(game: GameState) {
     } else a.attack = undefined;
   }
   for (const [a, n] of losses) {
-    const fallen = new Set(proportional(a.people, n));
-    a.people = a.people.filter((person) => !fallen.has(person));
+    a.people = proportionalSurvivors(a.people, n);
     if (!a.people.length) {
       game.note(game.getRealm(a.owner), a.name + " lost.", a.at);
       game.removeParty(a);

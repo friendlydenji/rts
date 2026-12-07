@@ -34,17 +34,35 @@ export function proportional<T extends Member>(
     if (bucket) bucket.push(member);
     else buckets.set(member.cohort, [member]);
   }
-  const quotas = [...buckets.values()].map((members) => {
-    const quota = (members.length * size) / pool.length;
-    return { members, allocated: Math.floor(quota), remainder: quota % 1 };
+  const counts = new Map([...buckets].map(([cohort, members]) => [cohort, members.length]));
+  return cohortQuotas(counts, size, pool.length).flatMap(({cohort, allocated}) =>
+    buckets.get(cohort)!.slice(0, allocated),
+  );
+}
+
+export function proportionalSurvivors<T extends Member>(pool: readonly T[], losses: number): T[] {
+  if (losses >= pool.length) return [];
+  const quotas = new Map(cohortQuotas(cohortCounts(pool), losses, pool.length)
+    .map(({cohort, allocated}) => [cohort, allocated]));
+  return pool.filter(({cohort}) => {
+    const remaining = quotas.get(cohort) ?? 0;
+    if (!remaining) return true;
+    quotas.set(cohort, remaining - 1);
+    return false;
   });
-  let remaining =
-    size - quotas.reduce((total, row) => total + row.allocated, 0);
+}
+
+function cohortQuotas(counts: ReadonlyMap<Cohort, number>, size: number, total: number) {
+  const quotas = [...counts].map(([cohort, count]) => {
+    const quota = count * size / total;
+    return { cohort, allocated: Math.floor(quota), remainder: quota % 1 };
+  });
+  let remaining = size - quotas.reduce((sum, row) => sum + row.allocated, 0);
   quotas.sort((a, b) => b.remainder - a.remainder);
   for (const quota of quotas) {
     if (!remaining) break;
     quota.allocated++;
     remaining--;
   }
-  return quotas.flatMap((row) => row.members.slice(0, row.allocated));
+  return quotas;
 }
