@@ -4,66 +4,10 @@ import { loadMap } from "./map-loader";
 import { Client, type Room } from "colyseus.js";
 import { Board } from "./board";
 import { MapCommands } from "./commands";
-import {
-  BUILDINGS,
-  COST,
-  GOODS,
-  JOBS,
-  MODES,
-  YEAR,
-  seasonAt,
-  MATCH_MINUTES,
-  MAP_SIZES,
-  TEMPLATES,
-  TROOPS,
-  climate,
-  xy,
-} from "../src/world";
+import { YEAR, seasonAt, MAP_SIZES, TEMPLATES, climate } from "../src/world";
 import type { Snapshot, Action } from "../src/sim";
-const el = <T extends HTMLElement = HTMLElement>(s: string) =>
-  document.querySelector<T>(s)!;
-const h = (s: unknown) =>
-  String(s).replace(
-    /[&<>"']/g,
-    (c) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
-        c
-      ]!,
-  );
-const clock = (s: number) =>
-  Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
-const val = (id: string) =>
-  (document.getElementById(id) as HTMLInputElement | null)?.value ?? "";
-const num = (id: string) => Number(val(id));
-const button = (id: string, label: string, cls = "") =>
-  `<button data-action="${id}" class="${cls}">${h(label)}</button>`;
-const input = (
-  id: string,
-  label: string,
-  v: string | number,
-  type = "text",
-  attrs = "",
-) =>
-  `<label>${label}<input id="${id}" type="${type}" value="${h(v)}" ${attrs}></label>`;
-const select = (
-  id: string,
-  label: string,
-  list: readonly (string | [string, string])[],
-  v = "",
-) =>
-  `<label>${label}<select id="${id}">${list
-    .map((e) => {
-      const [key, text] = typeof e === "string" ? [e, e] : e;
-      return `<option value="${h(key)}" ${key === v ? "selected" : ""}>${h(text)}</option>`;
-    })
-    .join("")}</select></label>`;
-const numberBox = (id: string, label: string, n: number) =>
-  input(id, label, n, "number", 'min="0" max="999"');
-const row = (...a: string[]) => '<div class="row">' + a.join("") + "</div>";
-const stat = (n: string, v: unknown) =>
-  '<div class="stat">' + h(n) + "<b>" + h(v) + "</b></div>";
-const entries = (a: string[]) =>
-  a.map((t) => '<div class="entry">' + t + "</div>").join("");
+import { button, clock, coords, el, h, input, num, select, val } from "./ui";
+import { campaign, landing, lobby, type PanelState } from "./panels";
 const client = new Client(location.origin.replace(/^http/, "ws"));
 let room: Room | undefined,
   s: Snapshot | undefined,
@@ -80,15 +24,6 @@ function toast(t: string) {
   el("#toast").textContent = t;
   clearTimeout(msgTimer);
   msgTimer = window.setTimeout(() => (el("#toast").textContent = ""), 4800);
-}
-function coords(at: number) {
-  const { x, z } = xy(at);
-  return (
-    String.fromCharCode(65 + Math.floor(x / 10)) +
-    String(x % 10) +
-    " · " +
-    (z + 1)
-  );
 }
 function pick(at: number) {
   selected = at;
@@ -202,440 +137,23 @@ async function connect(op: string) {
     joining = false;
   }
 }
-function landing() {
-  return (
-    `<h1>Campaign desk</h1><div class="setup-tabs">${(
-      ["create", "join", "solo"] as const
-    )
-      .map(
-        (key) =>
-          `<button data-setup="${key}" aria-pressed="${key === setup}">${{ create: "Create campaign", join: "Join by code", solo: "Solo Dev Test" }[key]}</button>`,
-      )
-      .join("")}</div>` +
-    input("lord", "Your name", "", "text", 'maxlength="22"') +
-    `<input id="roomType" type="hidden" value="${setup === "solo" ? "solo" : "multi"}">` +
-    (setup === "join"
-      ? input("code", "Room code", "", "text") +
-        button("join", "Join room", "primary")
-      : `<p>${h(world.template)} · ${h(world.climateType)} · ${world.size} × ${world.size}</p>` +
-        select("mode", "Victory condition", MODES) +
-        select("template", "Map", TEMPLATES) +
-        select(
-          "mapSize",
-          "Map size",
-          MAP_SIZES.map((size, i) => [
-            String(size),
-            size + " × " + size + " · up to " + [2, 4, 8][i] + " players",
-          ]),
-          String(world.size),
-        ) +
-        '<details id="campaign-settings"><summary>Campaign settings</summary>' +
-        select(
-          "minutes",
-          "Campaign length",
-          MATCH_MINUTES.map((n) => [String(n), n + " min · " + n + " years"]),
-          "80",
-        ) +
-        row(
-          numberBox("pop", "Starting settlers", 24),
-          input(
-            "seed",
-            "Map seed",
-            world.seed,
-            "number",
-            'min="0" max="2147483647"',
-          ),
-        ) +
-        "</details>" +
-        button(
-          "create",
-          setup === "solo" ? "Start solo setup" : "Create room",
-          "primary",
-        )) +
-    (sessionStorage.getItem("march-token")
-      ? button("resume", "Resume seat")
-      : "")
-  );
-}
-function lobby(v: Snapshot) {
-  const ready =
-    v.members.length >= (v.opts.solo ? 1 : 2) &&
-    v.members.every((m) => m.connected && m.site >= 0);
-  const me = v.members.find((p) => p.id === v.you)!,
-    site = land >= 0 ? land : me.site;
-  return (
-    '<div class="eyebrow">' +
-    (v.opts.solo ? "Solo Dev Test" : "Campaign lobby") +
-    "</div><h2>Choose your land</h2>" +
-    (v.opts.solo
-      ? "<p>Claim a site to start a private sandbox.</p>"
-      : '<p>Share this room code with the other lords.</p><div class="code">' +
-        h(room?.roomId) +
-        "</div>" +
-        button("copy", "Copy code")) +
-    "<p>" +
-    (v.opts.solo ? "Open-ended sandbox" : h(v.opts.mode)) +
-    " · " +
-    v.opts.population +
-    " settlers per realm</p><hr>" +
-    world.sites
-      .map((k, i) => {
-        const owner = v.members.find((p) => p.site === i);
-        return `<button class="sitebtn ${site === i ? "selected" : ""}" data-site="${i}" ${owner && owner.id !== v.you ? "disabled" : ""}>${h(k.name)} · ${h(owner?.name ?? (k.river ? "River access" : "Upland"))}</button>`;
-      })
-      .join("") +
-    button("claim", "Claim selected land", "primary") +
-    "<h3>Lords in the room</h3>" +
-    entries(
-      v.members.map(
-        (m) =>
-          h(m.name) +
-          " · " +
-          (m.site < 0 ? "Choosing land" : world.sites[m.site].name) +
-          (m.connected ? "" : " · offline"),
-      ),
-    ) +
-    (v.host === v.you
-      ? ready
-        ? button("start", "Begin campaign", "primary")
-        : '<button disabled class="primary">Begin campaign</button><p>All seats must be connected and claim land before starting.</p>'
-      : "<p>Waiting for the host.</p>")
-  );
-}
-function campaign(v: Snapshot) {
-  const r = v.realm;
-  const me = v.members.find((p) => p.id === v.you)!;
-  if (v.ended)
-    return (
-      '<div class="eyebrow">Campaign ended</div><h2>' +
-      h(v.winner === "Draw" ? "A drawn campaign" : v.winner + " prevails") +
-      "</h2><p>" +
-      h(v.opts.mode) +
-      " · " +
-      clock(v.time) +
-      "</p>" +
-      button("exit", "Leave campaign")
-    );
-  if (me.out || !r)
-    return (
-      '<div class="eyebrow">Defeated</div><h2>Your realm has fallen</h2><p>You can observe the remaining campaign.</p>' +
-      button("exit", "Leave room")
-    );
-  const tabs = ["People", "Production", "Forces", "Gate", "Reports"];
-  const shortage =
-    r.strain > 0 ? '<p class="warn">Rations are running short.</p>' : "";
-  let body = "";
-  if (tab === "People") {
-    const jobs = r.workforce.filter((row) => row.adults > 0);
-    body =
-      "<h3>Work assignments</h3>" +
-      row(
-        select(
-          "from",
-          "Reassign from",
-          jobs.map(({ job, adults }) => [job, job + " · " + adults]),
-        ),
-        select("to", "Work as", JOBS, "Forager"),
-      ) +
-      row(
-        input("count", "Adults", 1, "number", 'min="1"'),
-        button("assign", "Assign"),
-      ) +
-      entries(
-        jobs.map(({ job: j, adults: n, efficiencySum, proficient }) => {
-          const eff = efficiencySum / n;
-          return (
-            h(j) +
-            " · " +
-            n +
-            " <small> · " +
-            Math.round(eff * 100) +
-            "% efficiency · " +
-            proficient +
-            " proficient</small>"
-          );
-        }),
-      ) +
-      "<h3>Households</h3><p>" +
-      r.births +
-      " births · " +
-      r.children +
-      " children · " +
-      r.gifted +
-      " gifted residents</p><p>" +
-      r.homeAdults +
-      " adults inside town · " +
-      (r.residentsAway + r.deployedAway) +
-      " recorded outside. Households grow over 20 years of residence.</p>" +
-      "<p>" +
-      r.ageDeaths +
-      " deaths from old age</p>" +
-      "<details id='cohorts'><summary>Age cohorts</summary>" +
-      entries(
-        r.cohorts.map(
-          (c) =>
-            "Age " +
-            c.age +
-            " · " +
-            c.civilians +
-            " civilian / " +
-            c.personnel +
-            " troops" +
-            (c.age >= 80 ? " · " + (85 - c.age) + " years left" : ""),
-        ),
-      ) +
-      "</details>" +
-      "<details id='register'><summary>Resident register · " +
-      (r.page + 1) +
-      " / " +
-      r.pages +
-      "</summary>" +
-      (r.page > 0 ? button("prevPage", "Previous") : "") +
-      (r.page + 1 < r.pages ? button("nextPage", "Next") : "") +
-      entries(
-        r.people.map(
-          (p) =>
-            h(p.id.slice(0, 5)) +
-            " · " +
-            h(p.trait) +
-            " · " +
-            h(p.trade) +
-            (p.parents.length
-              ? " · Parents " + p.parents.map((k) => k.slice(0, 5)).join(" / ")
-              : ""),
-        ),
-      ) +
-      "</details>";
-  }
-  if (tab === "Production") {
-    body =
-      "<h3>Fields</h3><p>Click open ground near home before sowing.</p>" +
-      row(
-        select("grain", "Seed", ["seeds", "rye"]),
-        numberBox("sowcount", "Quantity", 4),
-      ) +
-      button("sow", "Sow selected ground") +
-      row(
-        numberBox("share", "Harvest for food (%)", r.harvest),
-        button("harvest", "Set split"),
-      ) +
-      entries(
-        r.crops.map(
-          (f) =>
-            coords(f.at) +
-            " · " +
-            h(f.kind) +
-            " · " +
-            Math.min(100, Math.floor(f.growth * 100)) +
-            "% grown",
-        ),
-      ) +
-      "<h3>Construction queue</h3>" +
-      (r.works.some((w) => w.kind === "Workshop" && w.progress === 1)
-        ? select(
-            "product",
-            "Workshop production",
-            ["guns", "carts"],
-            r.workshop,
-          ) + button("workshop", "Set production")
-        : "") +
-      entries(
-        r.works.map(
-          (w) =>
-            h(w.kind) +
-            " · " +
-            Math.floor(w.progress * 100) +
-            "%" +
-            (w.kind === "Field depot"
-              ? " · food " +
-                Math.floor(w.stock.food) +
-                " / water " +
-                Math.floor(w.stock.water)
-              : ""),
-        ),
-      ) +
-      '<h3>Supplies</h3><div class="stats">' +
-      GOODS.map((k) => stat(k, Math.floor(r.stock[k]))).join("") +
-      "</div>";
-  }
-  if (tab === "Forces") {
-    const fielded = r.parties.filter((a) => a.insideTown === undefined);
-    unit = commands?.selectedFormation ?? unit;
-    if (!fielded.some((a) => a.id === unit)) unit = fielded[0]?.id ?? "";
-    const a = fielded.find((a) => a.id === unit);
-    const others = fielded
-      .filter((v) => v.id !== unit)
-      .map((v) => [v.id, v.name] as [string, string]);
-    body =
-      "<h3>Field formations</h3><p>Select a town and use March to dispatch troops or civilians.</p>";
-    if (a)
-      body +=
-        select(
-          "unit",
-          "Your formations",
-          fielded.map((a) => [a.id, a.name + " · " + a.people]),
-          unit,
-        ) +
-        "<p>" +
-        h(a.mission) +
-        (a.eta ? " · ETA " + clock(a.eta) + " at current conditions" : "") +
-        " · " +
-        coords(a.at) +
-        " · " +
-        Math.floor(a.stock.food) +
-        " food · " +
-        Math.floor(a.stock.water) +
-        " water · " +
-        Math.floor(
-          Math.min(
-            a.stock.food / (0.012 * a.rations),
-            a.stock.water / (0.0156 * a.rations),
-          ) / 60,
-        ) +
-        " min rations</p><p>Age-adjusted strength · " +
-        Math.round(a.ageStrength) +
-        "%</p>" +
-        (a.nearDeath
-          ? '<p class="warn">' +
-            a.nearDeath +
-            " members aged 80–84. Replace them within five years.</p>"
-          : "") +
-        row(
-          numberBox("food", "Food", 1),
-          numberBox("water", "Water", 1),
-          button("load", "Load"),
-        ) +
-        row(
-          select("mission", "Support order", ["Hold", "Return", "Escort"]),
-          button("order", "Issue order"),
-        ) +
-        select("targetunit", "Recipient / escort target", [
-          ...others,
-          ["depot", "Nearby field depot"],
-        ]) +
-        '<div class="actions">' +
-        button("deliver", "Deliver") +
-        (a.kind === "Vessel"
-          ? button("land", "Land troops")
-          : a.kind === "Army"
-            ? button("board", "Board vessel")
-            : "") +
-        button("merge", "Merge") +
-        button("scout", "Scout") +
-        button("dive", "Send divers") +
-        button("disband", "Stand down") +
-        "</div>" +
-        (r.command
-          ? button("release", "Return to Strategy", "primary")
-          : a.battle
-            ? button("command", "Take Command", "primary")
-            : "");
-    if (r.command)
-      body +=
-        "<p>Right-click terrain to direct your commander and company. Other fronts keep their orders.</p>";
-  }
-  if (tab === "Gate") {
-    body =
-      "<h3>At the gate</h3><p>" +
-      (!r.works.some((w) => w.kind === "Gate" && w.progress === 1)
-        ? "Build a gate to receive travellers."
-        : "Welcome, trade, inspect or decline travellers.") +
-      "</p>" +
-      (r.works.some((w) => w.kind === "Gate" && w.progress === 1)
-        ? button("gatePolicy", r.gateOpen ? "Close gate" : "Open gate")
-        : "") +
-      '<p class="minor">Annual natural settler limit: ' +
-      r.policy.annualCap +
-      "</p>" +
-      (r.guests.length
-        ? r.guests
-            .map(
-              (g) =>
-                '<div class="entry">Travelling party · ' +
-                h(g.phase) +
-                '<div class="actions">' +
-                (g.phase === "gate" ? ["Welcome", "Trade", "Decline"] : [])
-                  .concat(g.inspected ? [] : ["Inspect"])
-                  .map(
-                    (k) =>
-                      `<button data-guest="${h(g.id)}" data-choice="${k}">${k}</button>`,
-                  )
-                  .join("") +
-                "</div></div>",
-            )
-            .join("")
-        : "<p>No travellers waiting.</p>") +
-      "<h3>Dispatch a covert party</h3>" +
-      select(
-        "enemy",
-        "Destination",
-        v.members
-          .filter((m) => m.id !== v.you && m.gate && !m.out)
-          .map((m) => [m.id, m.name]),
-      ) +
-      row(numberBox("agents", "Idle adults", 2), button("send", "Dispatch")) +
-      '<p class="minor">The party leaves your control. A successful mission returns one messenger.</p>';
-  }
-  if (tab === "Reports")
-    body =
-      "<h3>Field dispatches</h3>" +
-      entries(
-        r.reports.map(
-          (a) =>
-            clock(a.time) +
-            " · " +
-            h(a.text) +
-            (a.at !== undefined ? " · " + coords(a.at) : ""),
-        ),
-      ) +
-      "<h3>Victory</h3><p>" +
-      h(v.opts.mode) +
-      " · Territory score " +
-      r.score +
-      " · Capital held " +
-      clock(r.held) +
-      "</p>" +
-      button("surrender", "Surrender realm");
-  return (
-    '<div class="realm-layout"><aside class="realm-towns"><h2>Settlements</h2>' +
-    r.towns
-      .map(
-        (t) =>
-          `<button class="town-ledger" data-manage-town="${t.at}" aria-pressed="${t.at === r.town}"><strong>${h(t.name)}</strong><small>${t.population} residents · ${t.garrison} garrison<br>${Math.floor(t.food)} food · ${Math.floor(t.water)} water</small></button>`,
-      )
-      .join("") +
-    "</aside><article><h2>" +
-    h(r.towns.find((t) => t.at === r.town)?.name ?? world.sites[r.site].name) +
-    '</h2><div class="stats">' +
-    stat("Settlers", r.population) +
-    stat("Food", Math.floor(r.stock.food)) +
-    stat("Water", Math.floor(r.stock.water)) +
-    "</div>" +
-    (v.opts.solo
-      ? '<div class="actions">' +
-        button("year", "Advance 1 year") +
-        button("fiveYears", "Advance 5 years") +
-        button("exit", "Exit test") +
-        "</div>"
-      : "") +
-    shortage +
-    '<div class="tabs">' +
-    tabs
-      .map(
-        (t) =>
-          `<button data-tab="${t}" class="${tab === t ? "on" : ""}">${t}</button>`,
-      )
-      .join("") +
-    "</div>" +
-    (tab === "Production"
-      ? '<div class="actions"><button data-map-jump="build">Build on map</button><button data-map-jump="sow">Sow on map</button></div>'
-      : "") +
-    (tab === "Forces"
-      ? '<div class="actions"><button data-map-jump="formation">Locate formation</button></div>'
-      : "") +
-    body +
-    "</article></div>"
-  );
+const panelState = (): PanelState => ({
+  world,
+  setup,
+  tab,
+  selected,
+  land,
+  unit,
+  roomId: room?.roomId,
+  connected,
+  formation: commands?.selectedFormation,
+});
+/** campaign() picks the formation to show, which render() keeps for its signature. */
+function campaignPanel(v: Snapshot) {
+  const state = panelState(),
+    html = campaign(v, state);
+  unit = state.unit;
+  return html;
 }
 let signature = "";
 let lastPanel = "";
@@ -684,9 +202,9 @@ function render() {
           button("resume", "Reconnect", "primary")
         : s
           ? s.active
-            ? campaign(s)
-            : lobby(s)
-          : landing();
+            ? campaignPanel(s)
+            : lobby(s, panelState())
+          : landing(panelState());
     if (markup !== lastPanel || !preserve) {
       panel.innerHTML = markup;
       lastPanel = markup;
@@ -913,6 +431,10 @@ async function startClient() {
   } catch {
     toast("3D rendering is unavailable. Enable WebGL in your browser.");
   }
+  if (board && new URLSearchParams(location.search).has("stats"))
+    Object.assign(window, {
+      marchwater: { stats: () => board!.stats(), send },
+    });
   commands = board
     ? new MapCommands(
         el("#rts-command"),

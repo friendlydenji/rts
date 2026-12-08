@@ -2,17 +2,22 @@ import type { Placement } from "../src/settlement";
 import { Vegetation, cropGeometry, seedbedMaterial } from "./vegetation";
 import { Landscape } from "./landscape";
 import { Glide, traveled, type Pt } from "./glide";
+import {
+  box,
+  colors,
+  cone,
+  figure as figureModel,
+  flagParts,
+  paint,
+  sphere,
+  trunk,
+} from "./shapes";
+import { UnitLayer, type UnitSpec } from "./units";
 import * as T from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { seasonAt, random, xy, type World } from "../src/world";
 import type { Snapshot } from "../src/sim";
 
-const paint = (color: T.ColorRepresentation) =>
-  new T.MeshStandardMaterial({ color, roughness: 0.92, flatShading: true });
-const box = new T.BoxGeometry(1, 1, 1),
-  sphere = new T.IcosahedronGeometry(1, 1),
-  cone = new T.ConeGeometry(1, 1, 7),
-  trunk = new T.CylinderGeometry(0.75, 1, 1, 7);
 // A formation drawn on the map. Its position is animated every frame; the
 // snapshot only says where the server thinks it is.
 type Mover = {
@@ -25,16 +30,6 @@ type Mover = {
   live: boolean;
   own: boolean;
 };
-const colors = [
-  "#f3c168",
-  "#8bc8ef",
-  "#f08378",
-  "#ba95dd",
-  "#b4ce70",
-  "#e1a1c1",
-  "#66cccc",
-  "#d98952",
-];
 export class Board {
   scene = new T.Scene();
   camera = new T.PerspectiveCamera(36, 1, 0.1, 3500);
@@ -43,6 +38,8 @@ export class Board {
   ground = new T.Group();
   pieces = new T.Group();
   movers = new T.Group();
+  private units!: UnitLayer;
+  private fieldQueue: { key: number; matrix: T.Matrix4 }[] = [];
   marker = new T.Group();
   landscape!: Landscape;
   private woodland?: Vegetation;
@@ -69,6 +66,15 @@ export class Board {
   materials = new Map<string, T.Material>();
   snap?: Snapshot;
   private dirty = true;
+  private counters = {
+    updates: 0,
+    updateMs: 0,
+    rebuilds: 0,
+    rebuildMs: 0,
+    frames: 0,
+    renderMs: 0,
+    glides: 0,
+  };
   private lastMode = "";
   private glides = new Map<string, Mover>();
   private rings = new Map<string, T.Line>();
@@ -113,6 +119,7 @@ export class Board {
       alpha: false,
       powerPreference: "high-performance",
     });
+    this.units = new UnitLayer(this.batchMaterial);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = T.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
@@ -158,6 +165,7 @@ export class Board {
       this.ground,
       this.pieces,
       this.movers,
+      this.units.group,
       this.marker,
       this.selection,
       this.preview,
@@ -388,10 +396,13 @@ export class Board {
       }
       if (this.dirty) {
         previousFrameDrew = true;
+        this.counters.frames++;
         this.dirty = false;
         this.landscape?.detail(this.controls.getDistance());
         const pending = this.woodland?.update(this.camera, this.winter);
+        const drawStart = performance.now();
         this.renderer.render(this.scene, this.camera);
+        this.counters.renderMs += performance.now() - drawStart;
         this.onCameraDraw?.();
         if (pending) this.dirty = true;
       }
@@ -441,6 +452,7 @@ export class Board {
     this.landscape?.dispose();
     this.woodland?.dispose();
     this.markerKey = this.pieceKey = this.selectionKey = "";
+    this.units.clear();
     for (const obj of this.ground.children)
       if (obj instanceof T.InstancedMesh) obj.dispose();
     this.ground.clear();
@@ -959,28 +971,18 @@ export class Board {
     if (tower) this.flag(parent, pos, c, 0.43);
   }
   flag(parent: T.Object3D, pos: T.Vector3, c: string, off = 0) {
-    this.shape(
-      parent,
-      trunk,
-      "#594d3b",
-      pos.x + off,
-      pos.y + 0.7,
-      pos.z,
-      0.038,
-      1.4,
-      0.038,
-    );
-    this.shape(
-      parent,
-      box,
-      c,
-      pos.x + 0.17 + off,
-      pos.y + 1.22,
-      pos.z,
-      0.38,
-      0.25,
-      0.035,
-    );
+    for (const p of flagParts(c, off))
+      this.shape(
+        parent,
+        p.geo,
+        p.c,
+        pos.x + p.x,
+        pos.y + p.y,
+        pos.z + p.z,
+        p.sx,
+        p.sy,
+        p.sz,
+      );
   }
   field(
     x: number,
@@ -999,49 +1001,40 @@ export class Board {
     const south = this.landscape
       .point(x, z + depth / 2)
       .sub(this.landscape.point(x, z - depth / 2));
-    const patch = new T.Group();
-    patch.matrixAutoUpdate = false;
-    patch.matrix
-      .makeBasis(east, new T.Vector3(0, 1, 0), south)
-      .setPosition(p.x, p.y + 0.023, p.z);
-    patch.add(
-      new T.Mesh(this.bed, this.soil),
-      new T.Mesh(this.crops.get(key), this.cropMaterial),
-    );
-    this.pieces.add(patch);
+    this.fieldQueue.push({
+      key,
+      matrix: new T.Matrix4()
+        .makeBasis(east, new T.Vector3(0, 1, 0), south)
+        .setPosition(p.x, p.y + 0.023, p.z),
+    });
   }
+  /** One draw call for all seedbeds and one per growth stage for the crops. */
+  private flushFields() {
+    const queue = this.fieldQueue;
+    this.fieldQueue = [];
+    if (!queue.length) return;
+    const beds = new T.InstancedMesh(this.bed, this.soil, queue.length);
+    queue.forEach((f, i) => beds.setMatrixAt(i, f.matrix));
+    this.pieces.add(beds);
+    for (const key of new Set(queue.map((f) => f.key))) {
+      const same = queue.filter((f) => f.key === key),
+        crop = new T.InstancedMesh(
+          this.crops.get(key)!,
+          this.cropMaterial,
+          same.length,
+        );
+      same.forEach((f, i) => crop.setMatrixAt(i, f.matrix));
+      this.pieces.add(crop);
+    }
+  }
+  /** A walker as plain meshes, for figures that are moved as a group. */
   figure(parent: T.Object3D, pos: T.Vector3, c: string, scale = 1) {
     const g = new T.Group();
     g.position.copy(pos);
-    g.scale.setScalar(scale);
     parent.add(g);
-    for (const side of [-1, 1]) {
-      this.shape(
-        g,
-        trunk,
-        "#4e493b",
-        side * 0.034,
-        0.125,
-        0,
-        0.029,
-        0.245,
-        0.033,
-      );
-      this.shape(
-        g,
-        trunk,
-        c,
-        side * 0.085,
-        0.305,
-        0,
-        0.024,
-        0.169,
-        0.028,
-      ).rotation.z = side * 0.1;
-    }
-    this.shape(g, trunk, c, 0, 0.291, 0, 0.069, 0.193, 0.052);
-    this.shape(g, sphere, "#c99a70", 0, 0.432, 0, 0.042, 0.055, 0.043);
-    this.shape(g, sphere, "#574c3b", 0, 0.466, -0.004, 0.043, 0.027, 0.043);
+    for (const p of figureModel(c, scale))
+      this.shape(g, p.geo, p.c, p.x, p.y, p.z, p.sx, p.sy, p.sz).rotation.z =
+        p.rz ?? 0;
   }
   private batchPieces() {
     const groups = new Map<
@@ -1077,6 +1070,44 @@ export class Board {
     }
   }
   update(w: World, s?: Snapshot, selected = this.selected) {
+    const started = performance.now();
+    try {
+      this.apply(w, s, selected);
+    } finally {
+      this.counters.updates++;
+      this.counters.updateMs += performance.now() - started;
+    }
+  }
+  /** Workers on their tiles and civilians away from home, drawn apart from the town. */
+  private syncUnits(s?: Snapshot) {
+    const r = s?.realm,
+      specs: UnitSpec[] = [];
+    if (r && s) {
+      const color = colors[s.members.findIndex((m) => m.id === s.you)];
+      for (const [at, count] of r.occupiedTiles)
+        for (let i = 0; i < count; i++) {
+          const v = this.pos(at);
+          v.x += i * 0.24 - 0.24;
+          specs.push({
+            key: `slot:${at}:${i}`,
+            at: v,
+            parts: figureModel(color, 0.78),
+          });
+        }
+      for (const c of r.civilians)
+        if (c.town !== r.town)
+          specs.push({
+            key: "civil:" + c.id,
+            at: this.pos(c.at),
+            parts: figureModel(color, 0.78),
+          });
+    }
+    if (this.units.sync(specs)) {
+      this.renderer.shadowMap.needsUpdate = true;
+      this.dirty = true;
+    }
+  }
+  private apply(w: World, s?: Snapshot, selected = this.selected) {
     this.setMap(w);
     this.snap = s;
     this.selected = selected;
@@ -1103,10 +1134,9 @@ export class Board {
         ...(r?.towns.flatMap((t) => t.works) ?? []),
         ...(r?.foreignWorks ?? []),
       ].map((v) => [v.kind, v.at, v.progress === 1, v.cells]),
-      r?.occupiedTiles,
-      r?.civilians.map((v) => [v.at, v.town]),
     ]);
     if (visual !== this.pieceKey) {
+      const rebuildStart = performance.now();
       this.pieceKey = visual;
       for (const mesh of this.pieces.children)
         if (mesh instanceof T.InstancedMesh) mesh.dispose();
@@ -1265,20 +1295,15 @@ export class Board {
             f.kind === "rye",
           );
         }
-        for (const [at, count] of r.occupiedTiles) {
-          for (let i = 0; i < count; i++) {
-            const v = this.pos(at);
-            v.x += i * 0.24 - 0.24;
-            this.figure(this.pieces, v, color, 0.78);
-          }
-        }
-        for (const civilian of r.civilians.filter((v) => v.town !== r.town))
-          this.figure(this.pieces, this.pos(civilian.at), color, 0.78);
       }
       this.batchPieces();
+      this.flushFields();
       this.renderer.shadowMap.needsUpdate = true;
       this.dirty = true;
+      this.counters.rebuilds++;
+      this.counters.rebuildMs += performance.now() - rebuildStart;
     }
+    this.syncUnits(s);
     this.syncMovers(s);
     if (
       this.highlights.length ||
@@ -1463,6 +1488,7 @@ export class Board {
       }
     }
     if (moved) {
+      this.counters.glides++;
       this.dirty = true;
       this.moveSelection();
       if (this.lastMode && this.lastMode === this.snap?.realm?.command)
@@ -1500,6 +1526,22 @@ export class Board {
     this.commandPosition.copy(v);
   }
   onCameraDraw?: () => void;
+  /** Render and update counters for the performance check; read-only. */
+  stats() {
+    const info = this.renderer.info;
+    return {
+      ...this.counters,
+      calls: info.render.calls,
+      triangles: info.render.triangles,
+      geometries: info.memory.geometries,
+      textures: info.memory.textures,
+      pieces: this.pieces.children.length,
+      units: this.units.size,
+      unitBuilds: this.units.builds,
+      unitChanges: this.units.changes,
+      movers: this.glides.size,
+    };
+  }
   chartCorners() {
     const plane = new T.Plane(new T.Vector3(0, 1, 0));
     this.camera.updateMatrixWorld();
