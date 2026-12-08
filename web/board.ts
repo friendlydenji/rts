@@ -1,6 +1,7 @@
 import type { Placement } from "../src/settlement";
 import { Vegetation, cropGeometry, seedbedMaterial } from "./vegetation";
 import { Landscape } from "./landscape";
+import { Glide, traveled, type Pt } from "./glide";
 import * as T from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { seasonAt, random, xy, type World } from "../src/world";
@@ -12,6 +13,18 @@ const box = new T.BoxGeometry(1, 1, 1),
   sphere = new T.IcosahedronGeometry(1, 1),
   cone = new T.ConeGeometry(1, 1, 7),
   trunk = new T.CylinderGeometry(0.75, 1, 1, 7);
+// A formation drawn on the map. Its position is animated every frame; the
+// snapshot only says where the server thinks it is.
+type Mover = {
+  glide: Glide;
+  group: T.Group;
+  body: T.Group;
+  look: string;
+  at: number;
+  route: readonly number[];
+  live: boolean;
+  own: boolean;
+};
 const colors = [
   "#f3c168",
   "#8bc8ef",
@@ -29,6 +42,7 @@ export class Board {
   controls: OrbitControls;
   ground = new T.Group();
   pieces = new T.Group();
+  movers = new T.Group();
   marker = new T.Group();
   landscape!: Landscape;
   private woodland?: Vegetation;
@@ -56,6 +70,13 @@ export class Board {
   snap?: Snapshot;
   private dirty = true;
   private lastMode = "";
+  private glides = new Map<string, Mover>();
+  private rings = new Map<string, T.Line>();
+  private trails = new Map<string, T.Line>();
+  private frameAt = performance.now();
+  private shadowAt = 0;
+  private wasMoving = false;
+  private lastTime = -1;
   private commandPosition = new T.Vector3();
   private key = "";
   private drag?: {
@@ -136,6 +157,7 @@ export class Board {
       sun,
       this.ground,
       this.pieces,
+      this.movers,
       this.marker,
       this.selection,
       this.preview,
@@ -346,6 +368,7 @@ export class Board {
     const draw = () => {
       this.controls.update();
       const now = performance.now();
+      this.glideFrame(now);
       const frameTime = now - previousFrame;
       // Measure a frame that drew during this gesture. A late wheel event by itself
       // says nothing about how expensive the previous draw was.
@@ -689,7 +712,7 @@ export class Board {
         .map((a) => ({
           id: a.id,
           at: a.at,
-          p: this.partyPosition(a.id, a.at),
+          p: this.visual(a.id) ?? this.partyPosition(a.id, a.at),
         })),
       ...realm.civilians.map((v) => ({
         id: "civil:" + v.id,
@@ -698,24 +721,39 @@ export class Board {
       })),
     ];
   }
-  private partyPosition(id: string, at: number) {
+  private partyOffset(id: string, at: number): Pt {
     const sharing =
       this.snap?.realm?.parties.filter(
-        (a) => a.at === at && (a.insideTown === undefined || a.kind === "Civilians"),
+        (a) =>
+          a.at === at && (a.insideTown === undefined || a.kind === "Civilians"),
       ) ?? [];
-    const p = this.pos(at);
     const i = sharing.findIndex((a) => a.id === id);
-    if (sharing.length > 1 && i >= 0) {
-      p.x += ((i % 5) - (Math.min(sharing.length, 5) - 1) * 0.5) * 0.52;
-      p.z += Math.floor(i / 5) * 0.46;
-    }
+    if (sharing.length > 1 && i >= 0)
+      return {
+        x: ((i % 5) - (Math.min(sharing.length, 5) - 1) * 0.5) * 0.52,
+        z: Math.floor(i / 5) * 0.46,
+      };
+    return { x: 0, z: 0 };
+  }
+  private partyPosition(id: string, at: number) {
+    const o = this.partyOffset(id, at),
+      p = this.pos(at);
+    p.x += o.x;
+    p.z += o.z;
     return p;
+  }
+  // Where a moving figure is drawn right now, as opposed to where the server says it is.
+  private visual(id: string) {
+    return this.glides.get(id)?.group.position.clone();
   }
   private hit(x: number, y: number, enemy = false) {
     const targets = enemy
       ? (this.snap?.realm?.contacts
           .filter((v) => v.live)
-          .map((v) => ({ id: v.key, p: this.pos(v.at) })) ?? [])
+          .map((v) => ({
+              id: v.key,
+              p: this.visual("seen:" + v.key) ?? this.pos(v.at),
+            })) ?? [])
       : this.ownTargets();
     let best = 14,
       result: string | undefined;
@@ -777,8 +815,8 @@ export class Board {
     const key = JSON.stringify([
       this.highlightTown,
       this.orderPoint,
-      targets.map((t) => [t.id, t.p.toArray()]),
-      parties.map((a) => a.path),
+      targets.map((t) => [t.id, this.glides.has(t.id) ? 1 : t.p.toArray()]),
+      parties.map((a) => [a.id, a.path]),
     ]);
     if (key === this.selectionKey) return;
     this.selectionKey = key;
@@ -788,21 +826,26 @@ export class Board {
         node.material.dispose();
       }
     this.selection.clear();
+    this.rings.clear();
+    this.trails.clear();
     for (const id of this.highlights) {
       const target = targets.find((t) => t.id === id);
       if (!target) continue;
-      this.ring(target.p, 0.38, "#f7d983");
+      const ring = this.ring(target.p, 0.38, "#f7d983");
+      if (this.glides.has(id)) this.rings.set(id, ring);
       const party = parties.find((a) => a.id === id);
       if (party?.path.length) {
         const points = [target.p, ...party.path.map((at) => this.pos(at))].map(
           (p) => p.clone().add(new T.Vector3(0, 0.21, 0)),
         );
-        this.selection.add(
-          new T.Line(
-            new T.BufferGeometry().setFromPoints(points),
-            new T.LineBasicMaterial({ color: "#d5ba6a" }),
-          ),
+        const trail = new T.Line(
+          new T.BufferGeometry().setFromPoints(points),
+          new T.LineBasicMaterial({ color: "#d5ba6a" }),
         );
+        // Its first point follows the figure every frame.
+        trail.frustumCulled = false;
+        this.selection.add(trail);
+        if (this.glides.has(id)) this.trails.set(id, trail);
       }
     }
     if (this.highlightTown !== undefined)
@@ -814,18 +857,15 @@ export class Board {
   private ring(p: T.Vector3, radius: number, color: string) {
     const points = Array.from({ length: 33 }, (_, i) => {
       const a = (i * Math.PI) / 16;
-      return new T.Vector3(
-        p.x + radius * Math.cos(a),
-        p.y + 0.19,
-        p.z + radius * Math.sin(a),
-      );
+      return new T.Vector3(radius * Math.cos(a), 0, radius * Math.sin(a));
     });
-    this.selection.add(
-      new T.Line(
-        new T.BufferGeometry().setFromPoints(points),
-        new T.LineBasicMaterial({ color, depthTest: false }),
-      ),
+    const line = new T.Line(
+      new T.BufferGeometry().setFromPoints(points),
+      new T.LineBasicMaterial({ color, depthTest: false }),
     );
+    line.position.set(p.x, p.y + 0.19, p.z);
+    this.selection.add(line);
+    return line;
   }
   showPreview(
     kind: Placement["kind"] | undefined,
@@ -1065,8 +1105,6 @@ export class Board {
       ].map((v) => [v.kind, v.at, v.progress === 1, v.cells]),
       r?.occupiedTiles,
       r?.civilians.map((v) => [v.at, v.town]),
-      r?.parties.map((a) => [a.id, a.at, a.kind, a.insideTown]),
-      r?.contacts.map((b) => [b.at, b.live]),
     ]);
     if (visual !== this.pieceKey) {
       this.pieceKey = visual;
@@ -1236,33 +1274,12 @@ export class Board {
         }
         for (const civilian of r.civilians.filter((v) => v.town !== r.town))
           this.figure(this.pieces, this.pos(civilian.at), color, 0.78);
-        for (const a of r.parties) {
-          if (a.insideTown !== undefined && a.kind !== "Civilians") continue;
-          const v = this.partyPosition(a.id, a.at);
-          if (a.kind === "Vessel")
-            this.shape(
-              this.pieces,
-              sphere,
-              "#795936",
-              v.x,
-              v.y + 0.13,
-              v.z,
-              0.35,
-              0.18,
-              0.6,
-            );
-          this.figure(this.pieces, v, color);
-          this.flag(this.pieces, v, color, 0.31);
-        }
-        for (const b of r.contacts) {
-          const v = this.pos(b.at);
-          this.figure(this.pieces, v, b.live ? "#be674e" : "#88877c", 0.9);
-        }
       }
       this.batchPieces();
       this.renderer.shadowMap.needsUpdate = true;
       this.dirty = true;
     }
+    this.syncMovers(s);
     if (
       this.highlights.length ||
       this.highlightTown !== undefined ||
@@ -1290,7 +1307,7 @@ export class Board {
     if (mode) {
       const a = r!.parties.find((v) => v.id === mode);
       if (a) {
-        const v = this.pos(a.at);
+        const v = this.visual(a.id) ?? this.pos(a.at);
         if (this.lastMode !== mode) {
           if (!this.lastMode)
             this.strategy = {
@@ -1317,6 +1334,170 @@ export class Board {
     }
     if (mode || this.lastMode) this.dirty = true;
     this.lastMode = mode;
+  }
+  private syncMovers(s?: Snapshot) {
+    type Want = {
+      at: number;
+      path: readonly number[];
+      color: string;
+      scale: number;
+      vessel: boolean;
+      flag: boolean;
+      live: boolean;
+      own: boolean;
+      offset: Pt;
+    };
+    const r = s?.realm,
+      wanted = new Map<string, Want>();
+    if (r && s) {
+      const color = colors[s.members.findIndex((m) => m.id === s.you)];
+      for (const a of r.parties) {
+        if (a.insideTown !== undefined && a.kind !== "Civilians") continue;
+        wanted.set(a.id, {
+          at: a.at,
+          path: a.path,
+          color,
+          scale: 1,
+          vessel: a.kind === "Vessel",
+          flag: true,
+          live: true,
+          own: true,
+          offset: this.partyOffset(a.id, a.at),
+        });
+      }
+      for (const b of r.contacts)
+        wanted.set("seen:" + b.key, {
+          at: b.at,
+          path: [],
+          color: b.live ? "#be674e" : "#88877c",
+          scale: 0.9,
+          vessel: false,
+          flag: false,
+          live: b.live,
+          own: false,
+          offset: { x: 0, z: 0 },
+        });
+    }
+    let changed = false;
+    for (const [id, m] of this.glides)
+      if (!wanted.has(id)) {
+        this.movers.remove(m.group);
+        this.glides.delete(id);
+        changed = true;
+      }
+    // Time leaping ahead (fast-forward, new game) is not worth animating.
+    const time = s?.time ?? -1,
+      jumped = this.lastTime >= 0 && Math.abs(time - this.lastTime) > 3;
+    this.lastTime = time;
+    for (const [id, w] of wanted) {
+      let m = this.glides.get(id);
+      if (!m) {
+        const group = new T.Group(),
+          body = new T.Group();
+        group.add(body);
+        this.movers.add(group);
+        m = {
+          glide: new Glide(xy(w.at), w.offset),
+          group,
+          body,
+          look: "",
+          at: w.at,
+          route: w.path,
+          live: w.live,
+          own: w.own,
+        };
+        this.glides.set(id, m);
+        this.placeMover(m);
+        changed = true;
+      } else if (m.at !== w.at) {
+        const here = xy(w.at);
+        // A sighting that was stale or a gap in time has no route to follow.
+        if (jumped || (!w.own && !(m.live && w.live))) {
+          m.glide.place(here);
+          this.placeMover(m);
+        } else if (w.own)
+          m.glide.push(traveled(m.at, m.route, w.at).map((at) => xy(at)));
+        else m.glide.push([here]);
+        changed = true;
+      }
+      m.at = w.at;
+      m.route = w.path;
+      m.live = w.live;
+      m.glide.setOffset(w.offset.x, w.offset.z);
+      const look = [w.color, w.vessel, w.flag, w.scale].join("|");
+      if (m.look !== look) {
+        m.look = look;
+        m.group.clear();
+        m.body.clear();
+        m.group.add(m.body);
+        if (w.vessel)
+          this.shape(m.body, sphere, "#795936", 0, 0.13, 0, 0.35, 0.18, 0.6);
+        this.figure(m.body, new T.Vector3(), w.color, w.scale);
+        if (w.flag) this.flag(m.group, new T.Vector3(), w.color, 0.31);
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.dirty = true;
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+  }
+  private placeMover(m: Mover) {
+    const g = m.glide;
+    m.group.position.copy(this.landscape.point(g.x + g.ox, g.z + g.oz));
+    m.body.rotation.y = g.yaw;
+  }
+  private glideFrame(now: number) {
+    const gap = now - this.frameAt;
+    this.frameAt = now;
+    if (!this.glides.size) return;
+    // After a stretch in a background tab, do not replay the travel we missed.
+    const stale = gap > 750,
+      dt = Math.min(gap, 100) / 1000;
+    let moved = false;
+    for (const m of this.glides.values()) {
+      if (stale) m.glide.finish();
+      if (m.glide.step(dt) || stale) {
+        this.placeMover(m);
+        moved = true;
+      }
+    }
+    if (moved) {
+      this.dirty = true;
+      this.moveSelection();
+      if (this.lastMode && this.lastMode === this.snap?.realm?.command)
+        this.followCommand();
+      // The shadow map is only redrawn on request; a few times a second is enough.
+      if (now - this.shadowAt > 60) {
+        this.renderer.shadowMap.needsUpdate = true;
+        this.shadowAt = now;
+      }
+    } else if (this.wasMoving) {
+      this.renderer.shadowMap.needsUpdate = true;
+      this.dirty = true;
+    }
+    this.wasMoving = moved;
+  }
+  private moveSelection() {
+    for (const [id, ring] of this.rings) {
+      const at = this.glides.get(id)?.group.position;
+      if (at) ring.position.set(at.x, at.y + 0.19, at.z);
+    }
+    for (const [id, trail] of this.trails) {
+      const at = this.glides.get(id)?.group.position;
+      if (!at) continue;
+      const points = trail.geometry.getAttribute("position");
+      points.setXYZ(0, at.x, at.y + 0.21, at.z);
+      points.needsUpdate = true;
+    }
+  }
+  private followCommand() {
+    const v = this.visual(this.snap?.realm?.command ?? "");
+    if (!v) return;
+    const delta = v.clone().sub(this.commandPosition);
+    this.camera.position.add(delta);
+    this.controls.target.add(delta);
+    this.commandPosition.copy(v);
   }
   onCameraDraw?: () => void;
   chartCorners() {
