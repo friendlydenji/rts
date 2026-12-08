@@ -1,27 +1,14 @@
 import type { Placement } from "../src/settlement";
 import { Vegetation, cropGeometry, seedbedMaterial } from "./vegetation";
 import { Landscape } from "./landscape";
+import { walked } from "./motion";
+import { box, colors, cone, figure, flagParts, formation, paint, partMatrix, sphere, trunk, type Part } from "./shapes";
+import { UnitLayer, type UnitSpec } from "./units";
 import * as T from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { seasonAt, random, xy, type World } from "../src/world";
 import type { Snapshot } from "../src/sim";
 
-const paint = (color: T.ColorRepresentation) =>
-  new T.MeshStandardMaterial({ color, roughness: 0.92, flatShading: true });
-const box = new T.BoxGeometry(1, 1, 1),
-  sphere = new T.IcosahedronGeometry(1, 1),
-  cone = new T.ConeGeometry(1, 1, 7),
-  trunk = new T.CylinderGeometry(0.75, 1, 1, 7);
-const colors = [
-  "#f3c168",
-  "#8bc8ef",
-  "#f08378",
-  "#ba95dd",
-  "#b4ce70",
-  "#e1a1c1",
-  "#66cccc",
-  "#d98952",
-];
 export class Board {
   scene = new T.Scene();
   camera = new T.PerspectiveCamera(36, 1, 0.1, 3500);
@@ -29,6 +16,15 @@ export class Board {
   controls: OrbitControls;
   ground = new T.Group();
   pieces = new T.Group();
+  private units!: UnitLayer;
+  private partyTrail = new Map<string, { at: number; path: number[] }>();
+  private rings: { id: string; line: T.Line; base: T.Vector3 }[] = [];
+  private shadowAt = 0;
+  private glidePending = false;
+  private glideDrawn = 0;
+  private drawGap = 0;
+  private software?: boolean;
+  private fieldQueue: { key: number; matrix: T.Matrix4 }[] = [];
   marker = new T.Group();
   landscape!: Landscape;
   private woodland?: Vegetation;
@@ -45,6 +41,7 @@ export class Board {
     side: T.DoubleSide,
   });
   private batchMaterial = new T.MeshLambertMaterial({ color: 0xffffff });
+
   private sunlight!: T.DirectionalLight;
   private picked?: T.Vector3;
   private pickedAt = -1;
@@ -55,6 +52,15 @@ export class Board {
   materials = new Map<string, T.Material>();
   snap?: Snapshot;
   private dirty = true;
+  private counters = {
+    updates: 0,
+    updateMs: 0,
+    rebuilds: 0,
+    rebuildMs: 0,
+    frames: 0,
+    renderMs: 0,
+    glides: 0,
+  };
   private lastMode = "";
   private commandPosition = new T.Vector3();
   private key = "";
@@ -92,6 +98,7 @@ export class Board {
       alpha: false,
       powerPreference: "high-performance",
     });
+    this.units = new UnitLayer(this.batchMaterial);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = T.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
@@ -136,6 +143,7 @@ export class Board {
       sun,
       this.ground,
       this.pieces,
+      this.units.group,
       this.marker,
       this.selection,
       this.preview,
@@ -357,18 +365,24 @@ export class Board {
       ) {
         movingRatio = Math.min(movingRatio, frameTime > 65 ? 0.55 : 0.77);
       }
+      if (previousFrameDrew)
+        this.drawGap = this.drawGap * 0.6 + frameTime * 0.4;
       previousFrame = now;
       previousFrameDrew = false;
+      if (this.animate(now)) this.dirty = true;
       if (this.renderer.getPixelRatio() !== movingRatio) {
         this.renderer.setPixelRatio(movingRatio);
         this.dirty = true;
       }
       if (this.dirty) {
         previousFrameDrew = true;
+        this.counters.frames++;
         this.dirty = false;
         this.landscape?.detail(this.controls.getDistance());
         const pending = this.woodland?.update(this.camera, this.winter);
+        const drawStart = performance.now();
         this.renderer.render(this.scene, this.camera);
+        this.counters.renderMs += performance.now() - drawStart;
         this.onCameraDraw?.();
         if (pending) this.dirty = true;
       }
@@ -418,6 +432,9 @@ export class Board {
     this.landscape?.dispose();
     this.woodland?.dispose();
     this.markerKey = this.pieceKey = this.selectionKey = "";
+    this.units.clear();
+    this.partyTrail.clear();
+    this.rings = [];
     for (const obj of this.ground.children)
       if (obj instanceof T.InstancedMesh) obj.dispose();
     this.ground.clear();
@@ -686,16 +703,19 @@ export class Board {
     return [
       ...realm.parties
         .filter((a) => a.insideTown === undefined || (includeTownParties && a.kind === "Civilians"))
-        .map((a) => ({
-          id: a.id,
-          at: a.at,
-          p: this.partyPosition(a.id, a.at),
-        })),
-      ...realm.civilians.map((v) => ({
-        id: "civil:" + v.id,
-        at: v.at,
-        p: this.pos(v.at),
-      })),
+        .map((a) => {
+          const p = this.partyPosition(a.id, a.at);
+          return { id: a.id, at: a.at, p, shown: this.units.current(a.id) ?? p };
+        }),
+      ...realm.civilians.map((v) => {
+        const p = this.pos(v.at);
+        return {
+          id: "civil:" + v.id,
+          at: v.at,
+          p,
+          shown: this.units.current("civil:" + v.id) ?? p,
+        };
+      }),
     ];
   }
   private partyPosition(id: string, at: number) {
@@ -715,12 +735,15 @@ export class Board {
     const targets = enemy
       ? (this.snap?.realm?.contacts
           .filter((v) => v.live)
-          .map((v) => ({ id: v.key, p: this.pos(v.at) })) ?? [])
+          .map((v) => {
+            const p = this.pos(v.at);
+            return { id: v.key, shown: this.units.current("contact:" + v.key) ?? p };
+          }) ?? [])
       : this.ownTargets();
     let best = 14,
       result: string | undefined;
     for (const target of targets) {
-      const p = this.project(target.p.clone().add(new T.Vector3(0, 0.48, 0)));
+      const p = this.project(target.shown.clone().add(new T.Vector3(0, 0.48, 0)));
       const distance = Math.hypot(x - p.x, y - p.y);
       if (p.visible && distance < best) {
         best = distance;
@@ -747,10 +770,11 @@ export class Board {
       );
     };
     const residents = this.snap?.realm?.residentGroups ?? [];
-    const units = [...this.ownTargets(true), ...residents.map((group) => ({
-      ...group, p: this.pos(group.at),
-    }))]
-      .filter((v) => contains(v.p))
+    const units = [...this.ownTargets(true), ...residents.map((group) => {
+      const p = this.pos(group.at);
+      return { ...group, p, shown: p };
+    })]
+      .filter((v) => contains(v.shown))
       .map((v) => v.id);
     const towns =
       this.snap?.realm?.towns
@@ -766,9 +790,10 @@ export class Board {
   }
   private drawSelection() {
     const residents = this.snap?.realm?.residentGroups ?? [];
-    const targets = [...this.ownTargets(true), ...residents.map((group) => ({
-      ...group, p: this.pos(group.at),
-    }))].filter((t) =>
+    const targets = [...this.ownTargets(true), ...residents.map((group) => {
+      const p = this.pos(group.at);
+      return { ...group, p, shown: p };
+    })].filter((t) =>
       this.highlights.includes(t.id),
     );
     const parties =
@@ -788,10 +813,14 @@ export class Board {
         node.material.dispose();
       }
     this.selection.clear();
+    this.rings = [];
     for (const id of this.highlights) {
       const target = targets.find((t) => t.id === id);
       if (!target) continue;
-      this.ring(target.p, 0.38, "#f7d983");
+      const line = this.ring(target.p, 0.38, "#f7d983");
+      // A ring is built at the new spot and slides in with the unit.
+      line.position.copy(target.shown).sub(target.p);
+      this.rings.push({ id, line, base: target.p.clone() });
       const party = parties.find((a) => a.id === id);
       if (party?.path.length) {
         const points = [target.p, ...party.path.map((at) => this.pos(at))].map(
@@ -820,12 +849,12 @@ export class Board {
         p.z + radius * Math.sin(a),
       );
     });
-    this.selection.add(
-      new T.Line(
-        new T.BufferGeometry().setFromPoints(points),
-        new T.LineBasicMaterial({ color, depthTest: false }),
-      ),
+    const line = new T.Line(
+      new T.BufferGeometry().setFromPoints(points),
+      new T.LineBasicMaterial({ color, depthTest: false }),
     );
+    this.selection.add(line);
+    return line;
   }
   showPreview(
     kind: Placement["kind"] | undefined,
@@ -919,28 +948,18 @@ export class Board {
     if (tower) this.flag(parent, pos, c, 0.43);
   }
   flag(parent: T.Object3D, pos: T.Vector3, c: string, off = 0) {
-    this.shape(
-      parent,
-      trunk,
-      "#594d3b",
-      pos.x + off,
-      pos.y + 0.7,
-      pos.z,
-      0.038,
-      1.4,
-      0.038,
-    );
-    this.shape(
-      parent,
-      box,
-      c,
-      pos.x + 0.17 + off,
-      pos.y + 1.22,
-      pos.z,
-      0.38,
-      0.25,
-      0.035,
-    );
+    for (const p of flagParts(c, off))
+      this.shape(
+        parent,
+        p.geo,
+        p.c,
+        pos.x + p.x,
+        pos.y + p.y,
+        pos.z + p.z,
+        p.sx,
+        p.sy,
+        p.sz,
+      );
   }
   field(
     x: number,
@@ -959,49 +978,31 @@ export class Board {
     const south = this.landscape
       .point(x, z + depth / 2)
       .sub(this.landscape.point(x, z - depth / 2));
-    const patch = new T.Group();
-    patch.matrixAutoUpdate = false;
-    patch.matrix
-      .makeBasis(east, new T.Vector3(0, 1, 0), south)
-      .setPosition(p.x, p.y + 0.023, p.z);
-    patch.add(
-      new T.Mesh(this.bed, this.soil),
-      new T.Mesh(this.crops.get(key), this.cropMaterial),
-    );
-    this.pieces.add(patch);
+    this.fieldQueue.push({
+      key,
+      matrix: new T.Matrix4()
+        .makeBasis(east, new T.Vector3(0, 1, 0), south)
+        .setPosition(p.x, p.y + 0.023, p.z),
+    });
   }
-  figure(parent: T.Object3D, pos: T.Vector3, c: string, scale = 1) {
-    const g = new T.Group();
-    g.position.copy(pos);
-    g.scale.setScalar(scale);
-    parent.add(g);
-    for (const side of [-1, 1]) {
-      this.shape(
-        g,
-        trunk,
-        "#4e493b",
-        side * 0.034,
-        0.125,
-        0,
-        0.029,
-        0.245,
-        0.033,
-      );
-      this.shape(
-        g,
-        trunk,
-        c,
-        side * 0.085,
-        0.305,
-        0,
-        0.024,
-        0.169,
-        0.028,
-      ).rotation.z = side * 0.1;
+  /** One draw call for all seedbeds and one per growth stage for the crops. */
+  private flushFields() {
+    const queue = this.fieldQueue;
+    this.fieldQueue = [];
+    if (!queue.length) return;
+    const beds = new T.InstancedMesh(this.bed, this.soil, queue.length);
+    queue.forEach((f, i) => beds.setMatrixAt(i, f.matrix));
+    this.pieces.add(beds);
+    for (const key of new Set(queue.map((f) => f.key))) {
+      const same = queue.filter((f) => f.key === key),
+        crop = new T.InstancedMesh(
+          this.crops.get(key)!,
+          this.cropMaterial,
+          same.length,
+        );
+      same.forEach((f, i) => crop.setMatrixAt(i, f.matrix));
+      this.pieces.add(crop);
     }
-    this.shape(g, trunk, c, 0, 0.291, 0, 0.069, 0.193, 0.052);
-    this.shape(g, sphere, "#c99a70", 0, 0.432, 0, 0.042, 0.055, 0.043);
-    this.shape(g, sphere, "#574c3b", 0, 0.466, -0.004, 0.043, 0.027, 0.043);
   }
   private batchPieces() {
     const groups = new Map<
@@ -1036,7 +1037,115 @@ export class Board {
       this.pieces.add(batch);
     }
   }
+  /** People and formations are drawn apart from the town so that they can move. */
+  private syncUnits(s?: Snapshot) {
+    const r = s?.realm,
+      specs: UnitSpec[] = [],
+      trail = new Map<string, { at: number; path: number[] }>();
+    if (r && s) {
+      const color = colors[s.members.findIndex((m) => m.id === s.you)];
+      for (const [at, count] of r.occupiedTiles)
+        for (let i = 0; i < count; i++) {
+          const v = this.pos(at);
+          v.x += i * 0.24 - 0.24;
+          specs.push({ key: `slot:${at}:${i}`, at: v, parts: figure(color, 0.78) });
+        }
+      for (const c of r.civilians)
+        if (c.town !== r.town)
+          specs.push({
+            key: "civil:" + c.id,
+            at: this.pos(c.at),
+            parts: figure(color, 0.78),
+            glide: true,
+          });
+      for (const a of r.parties) {
+        trail.set(a.id, { at: a.at, path: a.path });
+        if (a.insideTown !== undefined && a.kind !== "Civilians") continue;
+        const before = this.partyTrail.get(a.id),
+          cells = before && walked(before.at, before.path, a.at);
+        specs.push({
+          key: a.id,
+          at: this.partyPosition(a.id, a.at),
+          parts: formation(color, a.kind === "Vessel"),
+          glide: true,
+          route: cells?.map((cell) => this.pos(cell)),
+        });
+      }
+      for (const b of r.contacts)
+        specs.push({
+          key: "contact:" + b.key,
+          at: this.pos(b.at),
+          parts: figure(b.live ? "#be674e" : "#88877c", 0.9),
+          glide: true,
+        });
+    }
+    this.partyTrail = trail;
+    if (this.units.sync(specs, performance.now())) {
+      this.renderer.shadowMap.needsUpdate = true;
+      this.dirty = true;
+    }
+  }
+  /** Keeps the camera on the commander while it glides. */
+  private followCommander() {
+    const id = this.lastMode,
+      at = id && this.units.current(id);
+    if (!at) return;
+    const delta = at.clone().sub(this.commandPosition);
+    if (!delta.lengthSq()) return;
+    this.camera.position.add(delta);
+    this.controls.target.add(delta);
+    this.commandPosition.copy(at);
+    this.dirty = true;
+  }
+  private canGlide() {
+    const forced = new URLSearchParams(location.search).get("glide");
+    if (forced) return forced === "on";
+    if (this.software === undefined) {
+      const gl = this.renderer.getContext(),
+        info = gl.getExtension("WEBGL_debug_renderer_info");
+      this.software = /swiftshader|llvmpipe|software/i.test(
+        info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : "",
+      );
+    }
+    return !this.software && this.drawGap < 45;
+  }
+  /** Moves things that glide between snapshots. Returns true when a frame is due. */
+  private animate(now: number) {
+    // Gliding needs cheap frames. On a software renderer, or where frames are
+    // slow, units jump once a snapshot, as they did before, rather than starve
+    // input: a software renderer queues frames and then stalls the page.
+    this.units.glide = this.canGlide();
+    if (!this.units.glide) return this.units.settle();
+    if (this.units.step(now)) {
+      this.glidePending = true;
+      this.counters.glides++;
+    }
+    // About 30 frames a second: gliding is slow on screen.
+    if (!this.glidePending || now - this.glideDrawn < 33) return false;
+    this.glidePending = false;
+    this.glideDrawn = now;
+    // Shadows follow at a lower rate: a shadow pass costs as much as a frame.
+    if (now - this.shadowAt > 250) {
+      this.shadowAt = now;
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+    for (const ring of this.rings) {
+      const at = this.units.current(ring.id);
+      if (at) ring.line.position.copy(at).sub(ring.base);
+    }
+    this.followCommander();
+    return true;
+  }
   update(w: World, s?: Snapshot, selected = this.selected) {
+    const started = performance.now();
+    try {
+      this.apply(w, s, selected);
+    } finally {
+      this.counters.updates++;
+      this.counters.updateMs += performance.now() - started;
+    }
+  }
+  private apply(w: World, s?: Snapshot, selected = this.selected) {
     this.setMap(w);
     this.snap = s;
     this.selected = selected;
@@ -1063,12 +1172,9 @@ export class Board {
         ...(r?.towns.flatMap((t) => t.works) ?? []),
         ...(r?.foreignWorks ?? []),
       ].map((v) => [v.kind, v.at, v.progress === 1, v.cells]),
-      r?.occupiedTiles,
-      r?.civilians.map((v) => [v.at, v.town]),
-      r?.parties.map((a) => [a.id, a.at, a.kind, a.insideTown]),
-      r?.contacts.map((b) => [b.at, b.live]),
     ]);
     if (visual !== this.pieceKey) {
+      const rebuildStart = performance.now();
       this.pieceKey = visual;
       for (const mesh of this.pieces.children)
         if (mesh instanceof T.InstancedMesh) mesh.dispose();
@@ -1227,42 +1333,15 @@ export class Board {
             f.kind === "rye",
           );
         }
-        for (const [at, count] of r.occupiedTiles) {
-          for (let i = 0; i < count; i++) {
-            const v = this.pos(at);
-            v.x += i * 0.24 - 0.24;
-            this.figure(this.pieces, v, color, 0.78);
-          }
-        }
-        for (const civilian of r.civilians.filter((v) => v.town !== r.town))
-          this.figure(this.pieces, this.pos(civilian.at), color, 0.78);
-        for (const a of r.parties) {
-          if (a.insideTown !== undefined && a.kind !== "Civilians") continue;
-          const v = this.partyPosition(a.id, a.at);
-          if (a.kind === "Vessel")
-            this.shape(
-              this.pieces,
-              sphere,
-              "#795936",
-              v.x,
-              v.y + 0.13,
-              v.z,
-              0.35,
-              0.18,
-              0.6,
-            );
-          this.figure(this.pieces, v, color);
-          this.flag(this.pieces, v, color, 0.31);
-        }
-        for (const b of r.contacts) {
-          const v = this.pos(b.at);
-          this.figure(this.pieces, v, b.live ? "#be674e" : "#88877c", 0.9);
-        }
       }
       this.batchPieces();
+      this.flushFields();
       this.renderer.shadowMap.needsUpdate = true;
       this.dirty = true;
+      this.counters.rebuilds++;
+      this.counters.rebuildMs += performance.now() - rebuildStart;
     }
+    this.syncUnits(s);
     if (
       this.highlights.length ||
       this.highlightTown !== undefined ||
@@ -1290,7 +1369,7 @@ export class Board {
     if (mode) {
       const a = r!.parties.find((v) => v.id === mode);
       if (a) {
-        const v = this.pos(a.at);
+        const v = this.units.current(mode)?.clone() ?? this.pos(a.at);
         if (this.lastMode !== mode) {
           if (!this.lastMode)
             this.strategy = {
@@ -1299,11 +1378,7 @@ export class Board {
             };
           this.camera.position.copy(v).add(new T.Vector3(0, 1.5, 1.0));
           this.controls.target.copy(v).add(new T.Vector3(0, 0.6, -2));
-        } else {
-          const delta = v.clone().sub(this.commandPosition);
-          this.camera.position.add(delta);
-          this.controls.target.add(delta);
-        }
+        } else this.followCommander();
         this.commandPosition.copy(v);
         this.controls.minDistance = 0.5;
       }
@@ -1319,6 +1394,21 @@ export class Board {
     this.lastMode = mode;
   }
   onCameraDraw?: () => void;
+  /** Render and update counters for the performance check; read-only. */
+  stats() {
+    const info = this.renderer.info;
+    return {
+      ...this.counters,
+      calls: info.render.calls,
+      triangles: info.render.triangles,
+      geometries: info.memory.geometries,
+      textures: info.memory.textures,
+      pieces: this.pieces.children.length,
+      units: this.units.size,
+      unitBuilds: this.units.builds,
+      unitChanges: this.units.changes,
+    };
+  }
   chartCorners() {
     const plane = new T.Plane(new T.Vector3(0, 1, 0));
     this.camera.updateMatrixWorld();
