@@ -26,7 +26,7 @@ try {
   const errors: string[] = [];
   for (const page of [a, b]) {
     page.on("pageerror", (e) => errors.push(e.message));
-    page.setDefaultTimeout(22000);
+    page.setDefaultTimeout(Number(process.env.CHECK_TIMEOUT ?? 22000));
   }
   await a.goto(url);
   await a.locator("#map canvas").waitFor();

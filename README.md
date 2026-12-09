@@ -51,9 +51,10 @@ With the built server running, run the multiplayer and browser checks from anoth
 npm run check:rooms
 npm run check:browser
 npm run check:zoom
+npm run check:render
 ```
 
-Set `GAME_URL` for another server or `CHROME_BIN` for another Chrome executable. The default Chrome path on Linux is `/opt/google/chrome/chrome`. The room check connects up to eight independent WebSocket clients. The browser check plays a two-player campaign and a solo session.
+Set `GAME_URL` for another server or `CHROME_BIN` for another Chrome executable. Set `CHECK_TIMEOUT` (milliseconds, default 22000) if the browser check times out on a slow machine. The default Chrome path on Linux is `/opt/google/chrome/chrome`. The room check connects up to eight independent WebSocket clients. The browser check plays a two-player campaign and a solo session.
 
 For Firefox and WebKit, install the corresponding Playwright browsers, then run the same browser check.
 

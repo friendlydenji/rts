@@ -77,8 +77,6 @@ export function flagParts(c: string, off = 0): Part[] {
     part(box, c, 0.17 + off, 1.22, 0, 0.38, 0.25, 0.035),
   ];
 }
-const vesselHull = part(sphere, "#795936", 0, 0.13, 0, 0.35, 0.18, 0.6);
-
 // Models are shared so that a unit keeps the same array while its look is the
 // same, which lets the unit layer tell a move from a change of look.
 const models = new Map<string, Part[]>();
@@ -89,14 +87,6 @@ function shared(key: string, make: () => Part[]) {
 }
 export const figure = (c: string, scale = 1) =>
   shared(`figure/${c}/${scale}`, () => figureModel(c, scale));
-/** A formation: a walker with a banner, standing in a hull when it sails. */
-export const formation = (c: string, vessel: boolean) =>
-  shared(`formation/${c}/${vessel}`, () => [
-    ...(vessel ? [vesselHull] : []),
-    ...figureModel(c, 1),
-    ...flagParts(c, 0.31),
-  ]);
-
 const matrix = new T.Object3D();
 /** The matrix that places a part, with the model origin at `at`. */
 export function partMatrix(p: Part, at?: T.Vector3, out = new T.Matrix4()) {

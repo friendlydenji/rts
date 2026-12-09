@@ -1,0 +1,231 @@
+import * as T from "three";
+import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+
+/** What the gesture handlers need from the board. */
+export type GestureHost = {
+  canvas: HTMLCanvasElement;
+  controls: OrbitControls;
+  camera: T.PerspectiveCamera;
+  /** The rubber band drawn while selecting. */
+  box: HTMLElement;
+  placing: () => boolean;
+  /** True while the camera follows a formation in command mode. */
+  commanding: () => boolean;
+  /** True once a map is loaded. */
+  mapped: () => boolean;
+  /** True while a campaign is running. */
+  playing: () => boolean;
+  at: (x: number, y: number) => number | undefined;
+  hit: (x: number, y: number, enemy?: boolean) => string | undefined;
+  boxSelect: (
+    a: number,
+    b: number,
+    x: number,
+    y: number,
+    shift: boolean,
+  ) => void;
+  rayAt: (x: number, y: number) => T.Vector3 | undefined;
+  planeAt: (x: number, y: number, height: number) => T.Vector3 | null;
+  translate: (delta: T.Vector3) => void;
+  nearLimit: () => number;
+  mapLimit: (direction: T.Vector3) => number;
+  left: (at: number, unit: string | undefined, shift: boolean) => void;
+  right: (at: number | undefined, enemy: string | undefined) => void;
+  hover: (at: number | undefined) => void;
+  redraw: () => void;
+};
+
+/**
+ * Mouse and wheel handling for the map: wheel zoom toward the cursor, middle or
+ * double-click-and-hold panning, Alt-drag rotation, box selection, and left and
+ * right clicks that become orders. Touch input is left to OrbitControls.
+ */
+export class Gestures {
+  private drag?: {
+    id: number;
+    button: number;
+    x: number;
+    y: number;
+    pan: boolean;
+    moved: boolean;
+    shift: boolean;
+  };
+  private lastClick?: { x: number; y: number; time: number };
+  private clickTimer?: number;
+  constructor(private readonly host: GestureHost) {
+    const canvas = host.canvas;
+    canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+    canvas.addEventListener(
+      "wheel",
+      (e) => {
+        if (host.commanding() || !host.mapped()) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        const anchor = host.rayAt(e.clientX, e.clientY);
+        const angle = host.camera.position
+          .clone()
+          .sub(host.controls.target)
+          .normalize();
+        const old = host.controls.getDistance(),
+          limit = host.mapLimit(angle);
+        const delta =
+          e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 180 : 1);
+        const distance = T.MathUtils.clamp(
+          old * Math.exp(delta * 0.0015),
+          host.nearLimit(),
+          limit,
+        );
+        host.camera.position
+          .copy(host.controls.target)
+          .addScaledVector(angle, distance);
+        const blend = T.MathUtils.smoothstep(distance / limit, 0.67, 1);
+        if (anchor && distance < limit) {
+          const next = host.planeAt(e.clientX, e.clientY, anchor.y);
+          if (next) host.translate(anchor.sub(next).multiplyScalar(1 - blend));
+        }
+        if (distance > old && blend > 0) {
+          const oldBlend = T.MathUtils.smoothstep(old / limit, 0.67, 1);
+          host.translate(
+            host.controls.target
+              .clone()
+              .multiplyScalar(
+                -(blend - oldBlend) / Math.max(0.001, 1 - oldBlend),
+              ),
+          );
+        }
+        if (distance >= limit)
+          host.translate(host.controls.target.clone().negate());
+        host.redraw();
+      },
+      { capture: true, passive: false },
+    );
+    canvas.addEventListener(
+      "pointerdown",
+      (e) => {
+        if (e.pointerType !== "mouse" || e.button > 2) return;
+        const now = performance.now(),
+          previous = this.lastClick;
+        const double =
+          e.button === 0 &&
+          !e.altKey &&
+          !host.placing() &&
+          previous &&
+          now - previous.time <= 300 &&
+          Math.hypot(e.clientX - previous.x, e.clientY - previous.y) <= 6;
+        if (double) {
+          window.clearTimeout(this.clickTimer);
+          this.lastClick = undefined;
+        }
+        if (e.altKey && e.button === 0)
+          host.controls.mouseButtons.LEFT = T.MOUSE.ROTATE;
+        this.drag = {
+          id: e.pointerId,
+          button: e.button,
+          x: e.clientX,
+          y: e.clientY,
+          pan: e.button === 1 || Boolean(double),
+          moved: false,
+          shift: e.shiftKey,
+        };
+        canvas.setPointerCapture(e.pointerId);
+      },
+      true,
+    );
+    canvas.addEventListener("pointermove", (e) => {
+      const g = this.drag;
+      if (!g) {
+        if (host.placing()) host.hover(host.at(e.clientX, e.clientY));
+        return;
+      }
+      if (g.id !== e.pointerId) return;
+      if (!g.moved && Math.hypot(e.clientX - g.x, e.clientY - g.y) <= 6) return;
+      g.moved = true;
+      if (g.pan && !host.commanding()) {
+        const from = host.planeAt(g.x, g.y, host.controls.target.y);
+        const to = host.planeAt(e.clientX, e.clientY, host.controls.target.y);
+        if (from && to) host.translate(from.sub(to));
+        g.x = e.clientX;
+        g.y = e.clientY;
+      } else if (
+        g.button === 0 &&
+        !e.altKey &&
+        !host.placing() &&
+        !host.commanding()
+      ) {
+        const r = canvas.getBoundingClientRect(),
+          style = host.box.style;
+        style.display = "block";
+        style.left = Math.min(g.x, e.clientX) - r.left + "px";
+        style.top = Math.min(g.y, e.clientY) - r.top + "px";
+        style.width = Math.abs(g.x - e.clientX) + "px";
+        style.height = Math.abs(g.y - e.clientY) + "px";
+      }
+    });
+    canvas.addEventListener("pointerup", (e) => {
+      const g = this.drag;
+      if (!g || e.pointerId !== g.id) return;
+      this.drag = undefined;
+      host.box.style.display = "none";
+      const rotating = host.controls.mouseButtons.LEFT === T.MOUSE.ROTATE;
+      host.controls.mouseButtons.LEFT = null as unknown as T.MOUSE;
+      if (g.pan) {
+        if (!g.moved && g.button === 0) {
+          const p = host.rayAt(e.clientX, e.clientY);
+          if (p) host.translate(p.sub(host.controls.target));
+        }
+        return;
+      }
+      if (rotating || g.button === 1) return;
+      if (g.moved) {
+        if (g.button === 0 && !host.placing() && !host.commanding())
+          host.boxSelect(g.x, g.y, e.clientX, e.clientY, g.shift);
+        return;
+      }
+      const x = e.clientX,
+        y = e.clientY,
+        at = host.at(x, y);
+      if (g.button === 2) {
+        host.right(at, host.hit(x, y, true));
+        return;
+      }
+      if (at === undefined) return;
+      const click = () => {
+        this.lastClick = undefined;
+        host.left(at, host.hit(x, y), g.shift);
+      };
+      if (host.placing() || host.commanding() || g.shift || !host.playing())
+        click();
+      else {
+        if (this.lastClick) {
+          window.clearTimeout(this.clickTimer);
+          host.left(
+            host.at(this.lastClick.x, this.lastClick.y) ?? at,
+            host.hit(this.lastClick.x, this.lastClick.y),
+            false,
+          );
+        }
+        this.lastClick = { x, y, time: performance.now() };
+        this.clickTimer = window.setTimeout(click, 300);
+      }
+    });
+    canvas.addEventListener("pointercancel", () => this.cancel());
+    canvas.addEventListener("lostpointercapture", () => {
+      if (this.drag) this.cancel();
+    });
+    canvas.addEventListener("pointerleave", () => {
+      if (host.placing() && !this.drag) host.hover(undefined);
+    });
+  }
+  /** Drops a gesture in progress, for example when a dialog takes the pointer. */
+  cancel() {
+    const host = this.host,
+      drag = this.drag;
+    this.drag = undefined;
+    if (drag && host.canvas.hasPointerCapture(drag.id))
+      host.canvas.releasePointerCapture(drag.id);
+    host.box.style.display = "none";
+    this.lastClick = undefined;
+    window.clearTimeout(this.clickTimer);
+    host.controls.mouseButtons.LEFT = null as unknown as T.MOUSE;
+  }
+}

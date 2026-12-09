@@ -15,6 +15,8 @@ import {
   sphere,
   trunk,
 } from "./shapes";
+import { Gestures } from "./gestures";
+import { Pieces } from "./pieces";
 import { UnitLayer, type UnitSpec } from "./units";
 import * as T from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -45,7 +47,7 @@ export class Board {
   pieces = new T.Group();
   movers = new T.Group();
   private units!: UnitLayer;
-  private fieldQueue: { key: number; matrix: T.Matrix4 }[] = [];
+  private build!: Pieces;
   marker = new T.Group();
   landscape!: Landscape;
   private woodland?: Vegetation;
@@ -54,13 +56,6 @@ export class Board {
   private winter = false;
   private pieceKey = "";
   private markerKey = "";
-  private crops = new Map<number, T.BufferGeometry>();
-  private soil = seedbedMaterial();
-  private bed = new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-  private cropMaterial = new T.MeshBasicMaterial({
-    vertexColors: true,
-    side: T.DoubleSide,
-  });
   private batchMaterial = new T.MeshLambertMaterial({ color: 0xffffff });
   private sunlight!: T.DirectionalLight;
   private picked?: T.Vector3;
@@ -69,7 +64,6 @@ export class Board {
   ray = new T.Raycaster();
   point = new T.Vector2();
   selected = -1;
-  materials = new Map<string, T.Material>();
   snap?: Snapshot;
   private dirty = true;
   private counters = {
@@ -91,17 +85,7 @@ export class Board {
   private lastTime = -1;
   private commandPosition = new T.Vector3();
   private key = "";
-  private drag?: {
-    id: number;
-    button: number;
-    x: number;
-    y: number;
-    pan: boolean;
-    moved: boolean;
-    shift: boolean;
-  };
-  private lastClick?: { x: number; y: number; time: number };
-  private clickTimer?: number;
+  private gestures!: Gestures;
   private strategy?: { camera: T.Vector3; target: T.Vector3 };
   private selection = new T.Group();
   private preview = new T.Group();
@@ -126,6 +110,7 @@ export class Board {
       powerPreference: "high-performance",
     });
     this.units = new UnitLayer(this.batchMaterial);
+    this.build = new Pieces(this.batchMaterial);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = T.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
@@ -143,8 +128,8 @@ export class Board {
     this.canopy.colorSpace = T.SRGBColorSpace;
     const cereal = loader.load("/vegetation/cereal.webp", loaded);
     cereal.colorSpace = T.SRGBColorSpace;
-    this.cropMaterial.map = cereal;
-    this.cropMaterial.alphaTest = 0.54;
+    this.build.cropMaterial.map = cereal;
+    this.build.cropMaterial.alphaTest = 0.54;
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.35));
     this.renderer.setClearColor(0x102525);
     this.renderer.toneMapping = T.ACESFilmicToneMapping;
@@ -207,166 +192,27 @@ export class Board {
     this.camera.position.set(25, 32, 35);
     this.controls.target.set(0, 0, 0);
     const canvas = this.renderer.domElement;
-    canvas.addEventListener("contextmenu", (e) => e.preventDefault());
-    canvas.addEventListener(
-      "wheel",
-      (e) => {
-        if (this.lastMode || !this.map) return;
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        const anchor = this.rayAt(e.clientX, e.clientY);
-        const angle = this.camera.position
-          .clone()
-          .sub(this.controls.target)
-          .normalize();
-        const old = this.controls.getDistance(),
-          limit = this.mapLimit(angle);
-        const delta =
-          e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 180 : 1);
-        const distance = T.MathUtils.clamp(
-          old * Math.exp(delta * 0.0015),
-          this.nearLimit(),
-          limit,
-        );
-        this.camera.position
-          .copy(this.controls.target)
-          .addScaledVector(angle, distance);
-        const blend = T.MathUtils.smoothstep(distance / limit, 0.67, 1);
-        if (anchor && distance < limit) {
-          const next = this.planeAt(e.clientX, e.clientY, anchor.y);
-          if (next) this.translate(anchor.sub(next).multiplyScalar(1 - blend));
-        }
-        if (distance > old && blend > 0) {
-          const oldBlend = T.MathUtils.smoothstep(old / limit, 0.67, 1);
-          this.translate(
-            this.controls.target
-              .clone()
-              .multiplyScalar(
-                -(blend - oldBlend) / Math.max(0.001, 1 - oldBlend),
-              ),
-          );
-        }
-        if (distance >= limit)
-          this.translate(this.controls.target.clone().negate());
-        this.dirty = true;
-      },
-      { capture: true, passive: false },
-    );
-    canvas.addEventListener(
-      "pointerdown",
-      (e) => {
-        if (e.pointerType !== "mouse" || e.button > 2) return;
-        const now = performance.now(),
-          previous = this.lastClick;
-        const double =
-          e.button === 0 &&
-          !e.altKey &&
-          !this.placing &&
-          previous &&
-          now - previous.time <= 300 &&
-          Math.hypot(e.clientX - previous.x, e.clientY - previous.y) <= 6;
-        if (double) {
-          window.clearTimeout(this.clickTimer);
-          this.lastClick = undefined;
-        }
-        if (e.altKey && e.button === 0)
-          this.controls.mouseButtons.LEFT = T.MOUSE.ROTATE;
-        this.drag = {
-          id: e.pointerId,
-          button: e.button,
-          x: e.clientX,
-          y: e.clientY,
-          pan: e.button === 1 || Boolean(double),
-          moved: false,
-          shift: e.shiftKey,
-        };
-        canvas.setPointerCapture(e.pointerId);
-      },
-      true,
-    );
-    canvas.addEventListener("pointermove", (e) => {
-      const g = this.drag;
-      if (!g) {
-        if (this.placing) this.onHover(this.at(e.clientX, e.clientY));
-        return;
-      }
-      if (g.id !== e.pointerId) return;
-      if (!g.moved && Math.hypot(e.clientX - g.x, e.clientY - g.y) <= 6) return;
-      g.moved = true;
-      if (g.pan && !this.lastMode) {
-        const from = this.planeAt(g.x, g.y, this.controls.target.y);
-        const to = this.planeAt(e.clientX, e.clientY, this.controls.target.y);
-        if (from && to) this.translate(from.sub(to));
-        g.x = e.clientX;
-        g.y = e.clientY;
-      } else if (
-        g.button === 0 &&
-        !e.altKey &&
-        !this.placing &&
-        !this.lastMode
-      ) {
-        const r = canvas.getBoundingClientRect(),
-          style = this.selectionBox.style;
-        style.display = "block";
-        style.left = Math.min(g.x, e.clientX) - r.left + "px";
-        style.top = Math.min(g.y, e.clientY) - r.top + "px";
-        style.width = Math.abs(g.x - e.clientX) + "px";
-        style.height = Math.abs(g.y - e.clientY) + "px";
-      }
-    });
-    canvas.addEventListener("pointerup", (e) => {
-      const g = this.drag;
-      if (!g || e.pointerId !== g.id) return;
-      this.drag = undefined;
-      this.selectionBox.style.display = "none";
-      const rotating = this.controls.mouseButtons.LEFT === T.MOUSE.ROTATE;
-      this.controls.mouseButtons.LEFT = null as unknown as T.MOUSE;
-      if (g.pan) {
-        if (!g.moved && g.button === 0) {
-          const p = this.rayAt(e.clientX, e.clientY);
-          if (p) this.translate(p.sub(this.controls.target));
-        }
-        return;
-      }
-      if (rotating || g.button === 1) return;
-      if (g.moved) {
-        if (g.button === 0 && !this.placing && !this.lastMode)
-          this.boxSelect(g.x, g.y, e.clientX, e.clientY, g.shift);
-        return;
-      }
-      const x = e.clientX,
-        y = e.clientY,
-        at = this.at(x, y);
-      if (g.button === 2) {
-        this.onRight(at, this.hit(x, y, true));
-        return;
-      }
-      if (at === undefined) return;
-      const click = () => {
-        this.lastClick = undefined;
-        this.onLeft(at, this.hit(x, y), g.shift);
-      };
-      if (this.placing || this.lastMode || g.shift || !this.snap?.active)
-        click();
-      else {
-        if (this.lastClick) {
-          window.clearTimeout(this.clickTimer);
-          this.onLeft(
-            this.at(this.lastClick.x, this.lastClick.y) ?? at,
-            this.hit(this.lastClick.x, this.lastClick.y),
-            false,
-          );
-        }
-        this.lastClick = { x, y, time: performance.now() };
-        this.clickTimer = window.setTimeout(click, 300);
-      }
-    });
-    canvas.addEventListener("pointercancel", () => this.cancelGesture());
-    canvas.addEventListener("lostpointercapture", () => {
-      if (this.drag) this.cancelGesture();
-    });
-    canvas.addEventListener("pointerleave", () => {
-      if (this.placing && !this.drag) this.onHover(undefined);
+    this.gestures = new Gestures({
+      canvas,
+      controls: this.controls,
+      camera: this.camera,
+      box: this.selectionBox,
+      placing: () => this.placing,
+      commanding: () => Boolean(this.lastMode),
+      mapped: () => Boolean(this.map),
+      playing: () => Boolean(this.snap?.active),
+      at: (x, y) => this.at(x, y),
+      hit: (x, y, enemy) => this.hit(x, y, enemy),
+      boxSelect: (a, b, x, y, shift) => this.boxSelect(a, b, x, y, shift),
+      rayAt: (x, y) => this.rayAt(x, y),
+      planeAt: (x, y, height) => this.planeAt(x, y, height),
+      translate: (delta) => this.translate(delta),
+      nearLimit: () => this.nearLimit(),
+      mapLimit: (direction) => this.mapLimit(direction),
+      left: (at, unit, shift) => this.onLeft(at, unit, shift),
+      right: (at, enemy) => this.onRight(at, enemy),
+      hover: (at) => this.onHover(at),
+      redraw: () => (this.dirty = true),
     });
     new ResizeObserver(() => {
       this.camera.aspect = el.clientWidth / el.clientHeight;
@@ -386,10 +232,6 @@ export class Board {
       this.controls.update();
       const now = performance.now();
       this.glideFrame(now);
-      if (this.units.step(now)) {
-        this.dirty = true;
-        this.renderer.shadowMap.needsUpdate = true;
-      }
       const frameTime = now - previousFrame;
       // Measure a frame that drew during this gesture. A late wheel event by itself
       // says nothing about how expensive the previous draw was.
@@ -423,32 +265,6 @@ export class Board {
     };
     draw();
   }
-  mat(c: string) {
-    let m = this.materials.get(c);
-    if (!m) {
-      m = paint(c);
-      this.materials.set(c, m);
-    }
-    return m;
-  }
-  shape(
-    parent: T.Object3D,
-    geo: T.BufferGeometry,
-    c: string,
-    x: number,
-    y: number,
-    z: number,
-    sx: number,
-    sy: number,
-    sz: number,
-  ) {
-    const o = new T.Mesh(geo, this.mat(c));
-    o.position.set(x, y, z);
-    o.scale.set(sx, sy, sz);
-    o.castShadow = true;
-    parent.add(o);
-    return o;
-  }
   pos(at: number) {
     const v = xy(at);
     return this.landscape.point(v.x, v.z);
@@ -472,6 +288,7 @@ export class Board {
     this.picked = undefined;
     this.pickedAt = -1;
     this.landscape = new Landscape(w, this.meadow);
+    this.build.landscape = this.landscape;
     this.woodland = new Vegetation(this.landscape, this.canopy);
     this.ground.add(this.woodland.group);
     this.renderer.shadowMap.needsUpdate = true;
@@ -554,91 +371,17 @@ export class Board {
       g.push(o);
     }
     for (const g of groups.values()) {
-      const m = new T.InstancedMesh(g[0].geo, this.mat(g[0].c), g.length);
+      const m = new T.InstancedMesh(g[0].geo, this.build.mat(g[0].c), g.length);
       g.forEach((v, i) => m.setMatrixAt(i, v.m));
       m.castShadow = true;
       m.receiveShadow = true;
       this.ground.add(m);
     }
     const castle = this.pos(w.capital);
-    this.hut(this.ground, castle, "#d4b983", "Capital");
-  }
-  city(home: number, housing: boolean, walls: boolean, population: number) {
-    if (!housing) return;
-    const origin = xy(home);
-    const ground = (x: number, z: number) =>
-      this.landscape.point(origin.x + x, origin.z + z);
-    const feature = (
-      x: number,
-      z: number,
-      color: string,
-      width: number,
-      height: number,
-      depth: number,
-      geo: T.BufferGeometry = box,
-    ) => {
-      const p = ground(x, z);
-      return this.shape(
-        this.pieces,
-        geo,
-        color,
-        p.x,
-        p.y + height / 2,
-        p.z,
-        width,
-        height,
-        depth,
-      );
-    };
-    for (let i = -7; i <= 7; i++) {
-      feature(0, i, "#a69b7b", 0.86, 0.04, 1.05);
-      if (i !== 0) feature(i, 0, "#ac9e7b", 1.05, 0.04, 0.8);
-    }
-    const homes = Math.min(24, 8 + Math.floor(population / 12));
-    for (let i = 0; i < homes; i++) {
-      const x = -2 - (i % 4) * 1.35,
-        z = -5.6 + Math.floor(i / 4) * 2.28;
-      const p = ground(x, z);
-      this.hut(this.pieces, p, i % 3 === 0 ? "#774334" : "#ad664c", "House");
-    }
-    for (const x of [2.2, 4, 5.8])
-      for (const z of [-4, -2.3]) {
-        this.field(origin.x + x, origin.z + z, 2, false, 1.35, 1.14);
-      }
-    if (!walls) return;
-    const rock = "#c1b5a0",
-      cap = "#80786b";
-    for (let i = -7; i <= 7; i++) {
-      for (const x of [-7.5, 7.5]) {
-        feature(x, i, rock, 0.53, 1.15, 1.13);
-        feature(x, i, cap, 0.68, 0.18, 1.09).position.y += 1.1;
-      }
-      for (const z of [-7.5, 7.5])
-        if (i !== 0) {
-          feature(i, z, rock, 1.13, 1.15, 0.53);
-          feature(i, z, cap, 1.09, 0.18, 0.68).position.y += 1.1;
-        }
-    }
-    for (const x of [-7.5, 7.5])
-      for (const z of [-7.5, 7.5]) {
-        const tower = feature(x, z, rock, 0.7, 1.35, 0.7, trunk);
-        feature(x, z, cap, 0.8, 0.48, 0.8, cone).position.y =
-          tower.position.y + 1;
-      }
-    for (const z of [-7.5, 7.5]) {
-      for (const x of [-0.85, 0.85]) feature(x, z, rock, 0.76, 1.7, 0.83);
-      feature(0, z, cap, 2, 0.38, 0.78).position.y += 1.42;
-    }
+    this.build.hut(this.ground, castle, "#d4b983", "Capital");
   }
   cancelGesture() {
-    const drag = this.drag;
-    this.drag = undefined;
-    if (drag && this.renderer.domElement.hasPointerCapture(drag.id))
-      this.renderer.domElement.releasePointerCapture(drag.id);
-    this.selectionBox.style.display = "none";
-    this.lastClick = undefined;
-    window.clearTimeout(this.clickTimer);
-    this.controls.mouseButtons.LEFT = null as unknown as T.MOUSE;
+    this.gestures.cancel();
   }
   private nearLimit() {
     return (
@@ -922,7 +665,7 @@ export class Board {
     }
     if (kind !== "Walls") {
       const start = this.preview.children.length;
-      this.hut(this.preview, this.pos(at), "#956447", kind);
+      this.build.hut(this.preview, this.pos(at), "#956447", kind);
       for (const item of this.preview.children.slice(start))
         if (item instanceof T.Mesh) {
           const material = new T.MeshStandardMaterial({
@@ -943,143 +686,6 @@ export class Board {
       mesh.position.y += 0.6;
       mesh.scale.set(0.34, 1.2, 0.34);
       this.preview.add(mesh);
-    }
-  }
-  hut(parent: T.Object3D, pos: T.Vector3, c: string, kind: string) {
-    const { x, y, z } = pos,
-      tower = ["Capital", "Watchtower", "Gate"].includes(kind);
-    this.shape(
-      parent,
-      box,
-      tower ? "#b3a88d" : "#ddc49b",
-      x,
-      y + 0.25,
-      z,
-      0.6,
-      tower ? 0.83 : 0.54,
-      0.57,
-    );
-    this.shape(
-      parent,
-      cone,
-      c,
-      x,
-      y + (tower ? 0.91 : 0.65),
-      z,
-      0.57,
-      0.49,
-      0.54,
-    ).rotation.y = Math.PI / 4;
-    this.shape(
-      parent,
-      box,
-      "#574f40",
-      x,
-      y + 0.16,
-      z + 0.296,
-      0.16,
-      0.32,
-      0.05,
-    );
-    if (tower) this.flag(parent, pos, c, 0.43);
-  }
-  flag(parent: T.Object3D, pos: T.Vector3, c: string, off = 0) {
-    for (const p of flagParts(c, off))
-      this.shape(
-        parent,
-        p.geo,
-        p.c,
-        pos.x + p.x,
-        pos.y + p.y,
-        pos.z + p.z,
-        p.sx,
-        p.sy,
-        p.sz,
-      );
-  }
-  field(
-    x: number,
-    z: number,
-    stage: number,
-    rye: boolean,
-    width = 1,
-    depth = 1,
-  ) {
-    const key = stage + (rye ? 4 : 0);
-    if (!this.crops.has(key)) this.crops.set(key, cropGeometry(stage, rye));
-    const p = this.landscape.point(x, z);
-    const east = this.landscape
-      .point(x + width / 2, z)
-      .sub(this.landscape.point(x - width / 2, z));
-    const south = this.landscape
-      .point(x, z + depth / 2)
-      .sub(this.landscape.point(x, z - depth / 2));
-    this.fieldQueue.push({
-      key,
-      matrix: new T.Matrix4()
-        .makeBasis(east, new T.Vector3(0, 1, 0), south)
-        .setPosition(p.x, p.y + 0.023, p.z),
-    });
-  }
-  /** One draw call for all seedbeds and one per growth stage for the crops. */
-  private flushFields() {
-    const queue = this.fieldQueue;
-    this.fieldQueue = [];
-    if (!queue.length) return;
-    const beds = new T.InstancedMesh(this.bed, this.soil, queue.length);
-    queue.forEach((f, i) => beds.setMatrixAt(i, f.matrix));
-    this.pieces.add(beds);
-    for (const key of new Set(queue.map((f) => f.key))) {
-      const same = queue.filter((f) => f.key === key),
-        crop = new T.InstancedMesh(
-          this.crops.get(key)!,
-          this.cropMaterial,
-          same.length,
-        );
-      same.forEach((f, i) => crop.setMatrixAt(i, f.matrix));
-      this.pieces.add(crop);
-    }
-  }
-  /** A walker as plain meshes, for figures that are moved as a group. */
-  figure(parent: T.Object3D, pos: T.Vector3, c: string, scale = 1) {
-    const g = new T.Group();
-    g.position.copy(pos);
-    parent.add(g);
-    for (const p of figureModel(c, scale))
-      this.shape(g, p.geo, p.c, p.x, p.y, p.z, p.sx, p.sy, p.sz).rotation.z =
-        p.rz ?? 0;
-  }
-  private batchPieces() {
-    const groups = new Map<
-      T.BufferGeometry,
-      T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>[]
-    >();
-    this.pieces.updateMatrixWorld(true);
-    this.pieces.traverse((item) => {
-      if (
-        !(item instanceof T.Mesh) ||
-        item.material === this.cropMaterial ||
-        item.material === this.soil
-      )
-        return;
-      const group = groups.get(item.geometry) ?? [];
-      group.push(item);
-      groups.set(item.geometry, group);
-    });
-    for (const [geometry, group] of groups) {
-      if (group.length < 2) continue;
-      const batch = new T.InstancedMesh(
-        geometry,
-        this.batchMaterial,
-        group.length,
-      );
-      group.forEach((m, i) => {
-        batch.setMatrixAt(i, m.matrixWorld);
-        batch.setColorAt(i, m.material.color);
-        m.removeFromParent();
-      });
-      batch.castShadow = true;
-      this.pieces.add(batch);
     }
   }
   update(w: World, s?: Snapshot, selected = this.selected) {
@@ -1115,7 +721,7 @@ export class Board {
             parts: figureModel(color, 0.78),
           });
     }
-    if (this.units.sync(specs, performance.now())) {
+    if (this.units.sync(specs)) {
       this.renderer.shadowMap.needsUpdate = true;
       this.dirty = true;
     }
@@ -1154,163 +760,9 @@ export class Board {
       for (const mesh of this.pieces.children)
         if (mesh instanceof T.InstancedMesh) mesh.dispose();
       this.pieces.clear();
-      w.sites.forEach((site, i) => {
-        const player = s?.members.find((p) => p.site === i);
-        if (!s?.active)
-          this.flag(
-            this.pieces,
-            this.pos(site.at),
-            player ? colors[s!.members.indexOf(player)] : "#d4bc8a",
-          );
-      });
-      for (const at of w.objectives) {
-        if (at === w.capital) continue;
-        const owner = r?.control.find(([p]) => p === at)?.[1];
-        this.flag(
-          this.pieces,
-          this.pos(at),
-          owner
-            ? colors[s!.members.findIndex((m) => m.id === owner)]
-            : "#d4bc8a",
-        );
-      }
-      if (r && s) {
-        const color = colors[s.members.findIndex((m) => m.id === s.you)];
-        for (const town of r.towns) {
-          this.flag(this.pieces, this.pos(town.at), color);
-          if (town.housing !== undefined) {
-            const legacy = town.works.some(
-              (w) => w.kind === "Housing" && !w.cells,
-            );
-            if (legacy)
-              this.city(
-                town.at,
-                true,
-                town.works.some(
-                  (w) =>
-                    w.kind === "Walls" &&
-                    w.end === undefined &&
-                    w.progress === 1,
-                ),
-                town.population,
-              );
-            else {
-              const center = xy(town.housing);
-              for (
-                let i = 0;
-                i < Math.min(20, 4 + Math.floor(town.population / 10));
-                i++
-              )
-                this.hut(
-                  this.pieces,
-                  this.landscape.point(
-                    center.x - 2.5 + (i % 4) * 1.65,
-                    center.z - 3.3 + Math.floor(i / 4) * 1.65,
-                  ),
-                  i % 3 ? "#94614a" : "#704c3b",
-                  "House",
-                );
-            }
-          }
-        }
-        for (const town of r.foreignTowns) {
-          this.flag(
-            this.pieces,
-            this.pos(town.at),
-            colors[s.members.findIndex((m) => m.id === town.owner)],
-          );
-          if (town.housing !== undefined)
-            this.city(town.housing, true, town.walls, 60);
-        }
-        for (const v of [
-          ...r.towns.flatMap((t) => t.works),
-          ...r.foreignWorks,
-        ]) {
-          if (v.kind === "Walls") {
-            for (const tile of v.cells ?? []) {
-              const p = this.pos(tile),
-                h = v.progress === 1 ? 1.15 : 0.22;
-              this.shape(
-                this.pieces,
-                box,
-                "#aaa092",
-                p.x,
-                p.y + h / 2,
-                p.z,
-                1.28,
-                h,
-                1.28,
-              );
-            }
-            continue;
-          }
-          const pp = this.pos(v.at);
-          if (v.progress < 1) pp.y -= 0.34;
-          if (
-            v.progress === 1 &&
-            ["Workshop", "Smithy", "Barracks", "Stable", "Granary"].includes(
-              v.kind,
-            )
-          ) {
-            this.shape(
-              this.pieces,
-              box,
-              "#cdb69a",
-              pp.x,
-              pp.y + 0.24,
-              pp.z,
-              1.03,
-              0.49,
-              0.72,
-            );
-            const roof = this.shape(
-              this.pieces,
-              cone,
-              v.kind === "Barracks" ? "#536363" : "#8f4f36",
-              pp.x,
-              pp.y + 0.68,
-              pp.z,
-              0.8,
-              0.47,
-              0.6,
-            );
-            roof.rotation.y = Math.PI / 4;
-            if (v.kind === "Workshop" || v.kind === "Smithy")
-              this.shape(
-                this.pieces,
-                box,
-                "#74665c",
-                pp.x + 0.31,
-                pp.y + 0.64,
-                pp.z,
-                0.19,
-                1.25,
-                0.2,
-              );
-            continue;
-          }
-          this.hut(
-            this.pieces,
-            pp,
-            v.progress < 1
-              ? "#947f5d"
-              : v.kind === "Boatyard"
-                ? "#548185"
-                : "#a25942",
-            v.kind,
-          );
-        }
-        for (const f of r.towns.flatMap((t) => t.crops)) {
-          this.field(
-            xy(f.at).x,
-            xy(f.at).z,
-            Math.min(3, Math.floor(f.growth * 4)),
-            f.kind === "rye",
-          );
-        }
-      }
-      this.batchPieces();
-      this.flushFields();
+      this.build.populate(this.pieces, w, s, (at) => this.pos(at));
+      this.build.batch(this.pieces);
+      this.build.flush(this.pieces);
       this.renderer.shadowMap.needsUpdate = true;
       this.dirty = true;
       this.counters.rebuilds++;
@@ -1338,7 +790,7 @@ export class Board {
           this.pickedAt === selected && this.picked
             ? this.picked
             : this.pos(selected);
-        this.flag(this.marker, p, "#ffd984");
+        this.build.flag(this.marker, p, "#ffd984");
       }
     }
     const mode = r?.command ?? "";
@@ -1503,13 +955,13 @@ export class Board {
           m.body.add(m.crowd.root);
           if (w.flag) {
             const front = Math.max(...figures.map((f) => f.z)) * FIGURE_SCALE;
-            this.flag(m.body, new T.Vector3(0, 0, front + 0.2), w.color, 0);
+            this.build.flag(m.body, new T.Vector3(0, 0, front + 0.2), w.color, 0);
           }
         } else {
           if (w.vessel)
-            this.shape(m.body, sphere, "#795936", 0, 0.13, 0, 0.35, 0.18, 0.6);
-          this.figure(m.body, new T.Vector3(), w.color, w.scale);
-          if (w.flag) this.flag(m.group, new T.Vector3(), w.color, 0.31);
+            this.build.shape(m.body, sphere, "#795936", 0, 0.13, 0, 0.35, 0.18, 0.6);
+          this.build.figure(m.body, new T.Vector3(), w.color, w.scale);
+          if (w.flag) this.build.flag(m.group, new T.Vector3(), w.color, 0.31);
         }
         changed = true;
       }
