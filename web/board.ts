@@ -2,6 +2,9 @@ import type { Placement } from "../src/settlement";
 import { Vegetation, cropGeometry, seedbedMaterial } from "./vegetation";
 import { Landscape } from "./landscape";
 import { Glide, traveled, type Pt } from "./glide";
+import { convoyLoad, isCrowd, layout, signature } from "./formation";
+import { buildCrowd, FIGURE_SCALE, type Crowd } from "./crowd";
+import { actorsReady, loadActors } from "./actors";
 import {
   box,
   colors,
@@ -29,6 +32,9 @@ type Mover = {
   route: readonly number[];
   live: boolean;
   own: boolean;
+  crowd?: Crowd;
+  movedAt: number;
+  speed: number;
 };
 export class Board {
   scene = new T.Scene();
@@ -143,6 +149,9 @@ export class Board {
     this.renderer.setClearColor(0x102525);
     this.renderer.toneMapping = T.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.02;
+    void loadActors().then((ok) => {
+      if (ok) this.syncMovers(this.snap);
+    });
     el.append(this.renderer.domElement);
     this.scene.fog = new T.FogExp2(0x132b2b, 0.00045);
     this.scene.add(new T.HemisphereLight(0xffefd4, 0x496678, 1.65));
@@ -377,6 +386,10 @@ export class Board {
       this.controls.update();
       const now = performance.now();
       this.glideFrame(now);
+      if (this.units.step(now)) {
+        this.dirty = true;
+        this.renderer.shadowMap.needsUpdate = true;
+      }
       const frameTime = now - previousFrame;
       // Measure a frame that drew during this gesture. A late wheel event by itself
       // says nothing about how expensive the previous draw was.
@@ -1102,7 +1115,7 @@ export class Board {
             parts: figureModel(color, 0.78),
           });
     }
-    if (this.units.sync(specs)) {
+    if (this.units.sync(specs, performance.now())) {
       this.renderer.shadowMap.needsUpdate = true;
       this.dirty = true;
     }
@@ -1371,6 +1384,12 @@ export class Board {
       live: boolean;
       own: boolean;
       offset: Pt;
+      kind: string;
+      people?: number;
+      types: readonly string[];
+      carts?: number;
+      load?: number;
+      tint?: number;
     };
     const r = s?.realm,
       wanted = new Map<string, Want>();
@@ -1388,6 +1407,11 @@ export class Board {
           live: true,
           own: true,
           offset: this.partyOffset(a.id, a.at),
+          kind: a.kind,
+          people: a.people,
+          types: a.types,
+          carts: a.stock.carts,
+          load: convoyLoad(a.stock, a.capacity),
         });
       }
       for (const b of r.contacts)
@@ -1401,11 +1425,15 @@ export class Board {
           live: b.live,
           own: false,
           offset: { x: 0, z: 0 },
+          kind: "Army",
+          types: b.types,
+          tint: b.live ? 0xe0907e : 0x9c9c94,
         });
     }
     let changed = false;
     for (const [id, m] of this.glides)
       if (!wanted.has(id)) {
+        m.crowd?.dispose();
         this.movers.remove(m.group);
         this.glides.delete(id);
         changed = true;
@@ -1430,6 +1458,8 @@ export class Board {
           route: w.path,
           live: w.live,
           own: w.own,
+          movedAt: -1e9,
+          speed: 1,
         };
         this.glides.set(id, m);
         this.placeMover(m);
@@ -1449,16 +1479,38 @@ export class Board {
       m.route = w.path;
       m.live = w.live;
       m.glide.setOffset(w.offset.x, w.offset.z);
-      const look = [w.color, w.vessel, w.flag, w.scale].join("|");
+      // Armies and convoys are drawn as a crowd of models once those have loaded.
+      const figures =
+        actorsReady() && isCrowd(w.kind)
+          ? layout({
+              kind: w.kind,
+              people: w.people,
+              types: w.types,
+              carts: w.carts,
+              load: w.load,
+            })
+          : [];
+      const look = [w.color, w.vessel, w.flag, w.scale, w.tint, signature(figures)].join("|");
       if (m.look !== look) {
         m.look = look;
+        m.crowd?.dispose();
+        m.crowd = undefined;
         m.group.clear();
         m.body.clear();
         m.group.add(m.body);
-        if (w.vessel)
-          this.shape(m.body, sphere, "#795936", 0, 0.13, 0, 0.35, 0.18, 0.6);
-        this.figure(m.body, new T.Vector3(), w.color, w.scale);
-        if (w.flag) this.flag(m.group, new T.Vector3(), w.color, 0.31);
+        if (figures.length) {
+          m.crowd = buildCrowd(figures, w.tint);
+          m.body.add(m.crowd.root);
+          if (w.flag) {
+            const front = Math.max(...figures.map((f) => f.z)) * FIGURE_SCALE;
+            this.flag(m.body, new T.Vector3(0, 0, front + 0.2), w.color, 0);
+          }
+        } else {
+          if (w.vessel)
+            this.shape(m.body, sphere, "#795936", 0, 0.13, 0, 0.35, 0.18, 0.6);
+          this.figure(m.body, new T.Vector3(), w.color, w.scale);
+          if (w.flag) this.flag(m.group, new T.Vector3(), w.color, 0.31);
+        }
         changed = true;
       }
     }
@@ -1486,6 +1538,18 @@ export class Board {
         this.placeMover(m);
         moved = true;
       }
+      if (m.glide.moving) {
+        m.movedAt = now;
+        m.speed = m.glide.velocity;
+      }
+      // Figures far from the camera keep their pose. A short gap between
+      // snapshots does not make them stop and start again.
+      if (
+        m.crowd &&
+        m.group.position.distanceToSquared(this.camera.position) < 120 * 120 &&
+        m.crowd.update(dt, m.speed, now - m.movedAt < 400)
+      )
+        moved = true;
     }
     if (moved) {
       this.counters.glides++;

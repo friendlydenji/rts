@@ -63,6 +63,11 @@ export class Glide {
     return this.queue.length > 0;
   }
 
+  /** Tiles per second while walking the queue, 0 when standing. */
+  get velocity() {
+    return this.speed;
+  }
+
   /** Queue the tiles of a new snapshot and pick the speed that finishes them
    * in `GLIDE_SECONDS`, including whatever is left from the last snapshot. */
   push(points: readonly Pt[], seconds = GLIDE_SECONDS) {
