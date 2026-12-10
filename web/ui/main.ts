@@ -2,7 +2,7 @@ import "../style.css";
 import { Minimap } from "./minimap";
 import { loadMap } from "./map-loader";
 import { Client, type Room } from "colyseus.js";
-import { Board } from "../board";
+import type { Board } from "../render/board";
 import { MapCommands } from "./commands";
 import { YEAR, seasonAt, MAP_SIZES, TEMPLATES, climate } from "../../src/world";
 import type { Snapshot, Action } from "../../src/sim";
@@ -418,7 +418,7 @@ el("#panel").addEventListener("click", async (e) => {
   };
   send(actions[op] ?? { op, id: unit });
 });
-async function startClient() {
+export async function startClient(createBoard: (element: HTMLElement) => Board) {
   const map = await loadMap({
     seed: 76392,
     template: TEMPLATES[0],
@@ -426,7 +426,7 @@ async function startClient() {
   });
   world = map.world;
   try {
-    board = new Board(el("#map"));
+    board = createBoard(el("#map"));
     board.update(world);
   } catch {
     toast("3D rendering is unavailable. Enable WebGL in your browser.");
@@ -462,7 +462,7 @@ async function startClient() {
   }
   render();
 }
-void startClient().catch(() => {
+export function showStartupError() {
   el("#status").textContent =
     "Could not load the starting map. Reload to try again.";
-});
+}

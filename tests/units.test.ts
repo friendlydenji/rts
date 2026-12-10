@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as T from "three";
-import { UnitLayer, type UnitSpec } from "../web/units";
+import { UnitLayer, type UnitSpec } from "../web/render/three/units";
 import { figure } from "../web/core/looks";
 import { geometryFor } from "../web/render/three/shapes";
 

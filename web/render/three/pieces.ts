@@ -2,9 +2,9 @@ import * as T from "three";
 import type { Landscape } from "./landscape";
 import { cropGeometry, seedbedMaterial } from "./vegetation";
 import { geometryFor, paint } from "./shapes";
-import { cityLook, districtParts, figure as figureModel, flagParts, hutParts, type Part, wallTile } from "./core/looks";
-import { xy } from "../src/world";
-import type { ScenePiece } from "./render/port";
+import { cityLook, districtParts, figure as figureModel, flagParts, hutParts, type Part, wallTile } from "../../core/looks";
+import { xy } from "../../../src/world";
+import type { ScenePiece } from "../port";
 
 /** Builds the static pieces of a town: houses, walls, fields and flags. */
 export class Pieces {

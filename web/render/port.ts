@@ -25,6 +25,7 @@ export type SelectionView = Readonly<{
   units: readonly UnitId[];
   town?: CellId;
   ground?: CellId;
+  destination?: CellId;
   route: readonly CellId[];
 }>;
 
@@ -33,6 +34,7 @@ export type PreviewView = Readonly<{
   at: CellId;
   cells: readonly CellId[];
   allowed: boolean;
+  opening?: CellId;
 }>;
 
 /** Applied once per snapshot. The key identifies the static pieces. */
@@ -41,6 +43,7 @@ export type SceneState = Readonly<{
   season: ReturnType<typeof seasonAt>["name"];
   sight?: readonly SightSource[];
   pieces: readonly ScenePiece[];
+  towns?: readonly Readonly<{ at: CellId; region: readonly CellId[]; radius: number }>[];
   people: readonly StandingPerson[];
   preview?: PreviewView;
   selection: SelectionView;

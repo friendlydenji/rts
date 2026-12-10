@@ -1,7 +1,7 @@
 import * as T from "three";
-import { cell, xy, type World } from "../src/world";
-import { mapDef } from "../src/mapdefs";
-import { terrainNoise as noise } from "../src/maps";
+import { cell, xy, type World } from "../../../src/world";
+import { mapDef } from "../../../src/mapdefs";
+import { terrainNoise as noise } from "../../../src/maps";
 
 const smooth = (v: number) => v * v * (3 - 2 * v);
 const PATCH = 32;

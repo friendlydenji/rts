@@ -1,25 +1,29 @@
-import { mapLimit, nearLimit, overview, translate } from "./core/camera";
-import { deriveSelection } from "./core/selection";
-import { boxUnits, primaryPick, secondaryPick, townsAt } from "./core/pick";
-import type { Placement } from "../src/settlement";
+import { mapLimit, nearLimit, overview, translate } from "../../core/camera";
+import { deriveSelection } from "../../core/selection";
+import { boxUnits, primaryPick, secondaryPick, townsAt } from "../../core/pick";
+import type { Board } from "../board";
+import type { GroundPoint } from "../../core/types";
 import { Vegetation, cropGeometry, seedbedMaterial } from "./vegetation";
 import { Landscape } from "./landscape";
-import { Motion } from "./core/motion";
+import { Motion } from "../../core/motion";
 import { buildCrowd, FIGURE_SCALE, type Crowd } from "./crowd";
 import { actorsReady, loadActors } from "./actors";
-import { Explored, loadExplored, saveExplored } from "./explored";
-import { Parchment } from "./parchment";
+import { Explored, loadExplored, saveExplored } from "../../explored";
+import { Parchment } from "../../parchment";
 import { box, paint, sphere } from "./shapes";
-import { deriveScene } from "./core/scene";
-import type { PickResult, Pose, StandingPerson } from "./render/port";
-import { figure as figureModel, vesselHull } from "./core/looks";
+import { deriveScene } from "../../core/scene";
+import type {
+  CameraState, PickResult, PortInput, Pose, PreviewView, Quality, RenderPort,
+  SceneState, SelectionView, StandingPerson,
+} from "../port";
+import { figure as figureModel, vesselHull } from "../../core/looks";
 import { Gestures } from "./gestures";
 import { Pieces } from "./pieces";
 import { UnitLayer, type UnitSpec } from "./units";
 import * as T from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { random, xy, type World } from "../src/world";
-import type { Snapshot } from "../src/sim";
+import { random, xy, type World } from "../../../src/world";
+import type { Snapshot } from "../../../src/sim";
 
 type Mover = {
   group: T.Group;
@@ -27,9 +31,9 @@ type Mover = {
   pose?: Pose;
   crowd?: Crowd;
 };
-export class Board {
+export class ThreeRenderer implements Board, RenderPort {
   scene = new T.Scene();
-  camera = new T.PerspectiveCamera(36, 1, 0.1, 3500);
+  private viewCamera = new T.PerspectiveCamera(36, 1, 0.1, 3500);
   renderer: T.WebGLRenderer;
   controls: OrbitControls;
   ground = new T.Group();
@@ -43,6 +47,13 @@ export class Board {
   private readonly meadow: T.Texture;
   private readonly canopy: T.Texture;
   private winter = false;
+  private quality: Quality = "high";
+  private scenePeople: readonly StandingPerson[] = [];
+  private sceneTowns: NonNullable<SceneState["towns"]> = [];
+  private portSelection?: SelectionView;
+  private readonly inputHandlers = new Set<(input: PortInput) => void>();
+  private usingSnapshots = false;
+  private cameraTransition?: { start: number; from: CameraState; to: CameraState };
   private pieceKey = "";
   private markerKey = "";
   private batchMaterial = new T.MeshLambertMaterial({ color: 0xffffff });
@@ -138,7 +149,14 @@ export class Board {
     this.renderer.toneMapping = T.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.02;
     void loadActors().then((ok) => {
-      if (ok) this.syncMovers(this.snap);
+      if (!ok) return;
+      if (this.usingSnapshots) this.syncMovers(this.snap);
+      else {
+        for (const mover of this.drawnMovers.values())
+          if (mover.pose?.look.kind === "crowd") this.drawLook(mover, mover.pose.look);
+        this.dirty = true;
+        this.renderer.shadowMap.needsUpdate = true;
+      }
     });
     el.append(this.renderer.domElement);
     this.parchment = new Parchment(el);
@@ -170,7 +188,7 @@ export class Board {
     );
     this.selectionBox.className = "selection-box";
     el.append(this.selectionBox);
-    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls = new OrbitControls(this.viewCamera, this.renderer.domElement);
     const restRatio = this.renderer.getPixelRatio();
     let lastMotion = -Infinity,
       previousFrameDrew = false,
@@ -193,13 +211,13 @@ export class Board {
       MIDDLE: null as unknown as T.MOUSE,
       RIGHT: null as unknown as T.MOUSE,
     };
-    this.camera.position.set(25, 32, 35);
+    this.viewCamera.position.set(25, 32, 35);
     this.controls.target.set(0, 0, 0);
     const canvas = this.renderer.domElement;
     this.gestures = new Gestures({
       canvas,
       controls: this.controls,
-      camera: this.camera,
+      camera: this.viewCamera,
       box: this.selectionBox,
       placing: () => this.placing,
       commanding: () => Boolean(this.lastMode),
@@ -213,14 +231,20 @@ export class Board {
       nearLimit: () => this.nearLimit(),
       mapLimit: (direction) => this.mapLimit(direction),
       left: (at, x, y, shift) => {
+        this.emit({ kind: "primary", point: { x, y }, shift });
         const pick = primaryPick(this.pickAt(x, y, at), this.snap?.realm);
         if (pick) this.onLeft(pick.ground, pick.unit, shift, pick.town);
       },
       right: (at, x, y) => {
+        this.emit({ kind: "secondary", point: { x, y } });
         const pick = secondaryPick(this.pickAt(x, y, at), this.snap?.realm);
         this.onRight(pick.ground, pick.enemy);
       },
-      hover: (at) => this.onHover(at),
+      hovering: () => this.placing || this.inputHandlers.size > 0,
+      hover: (at, point) => {
+        this.emit({ kind: "hover", point });
+        this.onHover(at);
+      },
       redraw: () => (this.dirty = true),
       chartOpen: () => this.chartOpacity >= 0.95,
       chartClick: (x, y) => {
@@ -228,16 +252,19 @@ export class Board {
         if (at !== undefined) this.flyTo(at);
       },
       edge: (x, y) => this.setEdge(x, y),
-      stopFlight: () => (this.flight = undefined),
+      stopFlight: () => {
+        this.flight = undefined;
+        this.cameraTransition = undefined;
+      },
     });
     window.addEventListener("pagehide", () => this.saveExploredNow());
     new ResizeObserver(() => {
-      this.camera.aspect = el.clientWidth / el.clientHeight;
-      this.camera.updateProjectionMatrix();
+      this.viewCamera.aspect = el.clientWidth / el.clientHeight;
+      this.viewCamera.updateProjectionMatrix();
       this.dirty = true;
       this.renderer.setSize(el.clientWidth, el.clientHeight);
       if (this.map && !this.lastMode) {
-        const angle = this.camera.position
+        const angle = this.viewCamera.position
           .clone()
           .sub(this.controls.target)
           .normalize();
@@ -248,6 +275,7 @@ export class Board {
     const draw = () => {
       this.controls.update();
       const now = performance.now();
+      this.advanceCamera(now);
       this.cameraRules(now);
       this.glideFrame(now);
       const frameTime = now - previousFrame;
@@ -263,8 +291,9 @@ export class Board {
       }
       previousFrame = now;
       previousFrameDrew = false;
-      if (this.renderer.getPixelRatio() !== movingRatio) {
-        this.renderer.setPixelRatio(movingRatio);
+      const pixelRatio = this.quality === "low" ? Math.min(movingRatio, 0.77) : movingRatio;
+      if (this.renderer.getPixelRatio() !== pixelRatio) {
+        this.renderer.setPixelRatio(pixelRatio);
         this.dirty = true;
       }
       if (this.dirty) {
@@ -276,11 +305,12 @@ export class Board {
         const hidden = this.chartOpacity >= 0.999;
         const pending = hidden
           ? false
-          : this.woodland?.update(this.camera, this.winter);
+          : this.woodland?.update(this.viewCamera, this.winter);
         const drawStart = performance.now();
-        if (!hidden) this.renderer.render(this.scene, this.camera);
+        if (!hidden) this.renderer.render(this.scene, this.viewCamera);
         this.counters.renderMs += performance.now() - drawStart;
         this.onCameraDraw?.();
+        if (this.inputHandlers.size) this.emit({ kind: "camera", state: this.camera() });
         if (pending) this.dirty = true;
       }
       requestAnimationFrame(draw);
@@ -464,7 +494,7 @@ export class Board {
       this.keepAboveGround(dt, 0);
       return;
     }
-    const angle = this.camera.position
+    const angle = this.viewCamera.position
         .clone()
         .sub(this.controls.target)
         .normalize(),
@@ -491,7 +521,7 @@ export class Board {
   private edgeScroll(dt: number, distance: number, ratio: number) {
     const { x, y, since } = this.edge;
     if ((!x && !y) || ratio > 0.95 || performance.now() - since < 160) return;
-    const forward = this.controls.target.clone().sub(this.camera.position);
+    const forward = this.controls.target.clone().sub(this.viewCamera.position);
     forward.y = 0;
     if (forward.lengthSq() < 1e-8) return;
     forward.normalize();
@@ -503,7 +533,7 @@ export class Board {
   }
   /** Fly from the chart down to a place on the map. */
   private flyTo(at: number) {
-    const direction = this.camera.position.clone().sub(this.controls.target);
+    const direction = this.viewCamera.position.clone().sub(this.controls.target);
     direction.normalize();
     if (!Number.isFinite(direction.x) || direction.y < 0.2)
       direction.set(0.55, 0.65, 0.55).normalize();
@@ -524,13 +554,13 @@ export class Board {
       target = f.from.clone().lerp(f.to, eased),
       distance = f.fromDistance * Math.pow(f.toDistance / f.fromDistance, eased);
     this.controls.target.copy(target);
-    this.camera.position.copy(target).addScaledVector(f.direction, distance);
+    this.viewCamera.position.copy(target).addScaledVector(f.direction, distance);
     this.dirty = true;
     if (t >= 1) this.flight = undefined;
   }
   /** Keep the focus on the ground and the camera above it, so hills never swallow the view. */
   private keepAboveGround(dt: number, ratio: number) {
-    const camera = this.camera.position,
+    const camera = this.viewCamera.position,
       target = this.controls.target;
     if (!this.lastMode) {
       const follow = 1 - T.MathUtils.smoothstep(ratio, 0.55, 0.85),
@@ -552,15 +582,15 @@ export class Board {
     }
   }
   private nearLimit() {
-    return nearLimit(this.camera.fov);
+    return nearLimit(this.viewCamera.fov);
   }
   private framing() {
     return {
       width: this.map.width,
       height: this.map.height,
       elevation: this.elevation,
-      fov: this.camera.fov,
-      aspect: this.camera.aspect,
+      fov: this.viewCamera.fov,
+      aspect: this.viewCamera.aspect,
     };
   }
   private mapLimit(direction: T.Vector3) {
@@ -569,19 +599,19 @@ export class Board {
   overview() {
     if (!this.map) return;
     const state = overview(this.framing(), {
-      position: this.camera.position,
+      position: this.viewCamera.position,
       target: this.controls.target,
     });
-    this.camera.position.copy(state.position);
+    this.viewCamera.position.copy(state.position);
     this.controls.target.copy(state.target);
     this.dirty = true;
   }
   private translate(delta: T.Vector3) {
     const state = translate(this.map, {
-      position: this.camera.position,
+      position: this.viewCamera.position,
       target: this.controls.target,
     }, delta);
-    this.camera.position.copy(state.position);
+    this.viewCamera.position.copy(state.position);
     this.controls.target.copy(state.target);
     this.dirty = true;
   }
@@ -591,8 +621,8 @@ export class Board {
       (2 * (x - r.left)) / r.width - 1,
       1 - (2 * (y - r.top)) / r.height,
     );
-    this.camera.updateMatrixWorld();
-    this.ray.setFromCamera(this.point, this.camera);
+    this.viewCamera.updateMatrixWorld();
+    this.ray.setFromCamera(this.point, this.viewCamera);
     return this.ray;
   }
   private rayAt(x: number, y: number) {
@@ -614,9 +644,9 @@ export class Board {
     this.pickedAt = this.landscape.location(hit.x, hit.z);
     return this.pickedAt;
   }
-  private project(p: T.Vector3) {
+  private projectPoint(p: T.Vector3) {
     const r = this.renderer.domElement.getBoundingClientRect(),
-      v = p.clone().project(this.camera);
+      v = p.clone().project(this.viewCamera);
     return {
       x: r.left + ((v.x + 1) * r.width) / 2,
       y: r.top + ((1 - v.y) * r.height) / 2,
@@ -624,6 +654,11 @@ export class Board {
     };
   }
   private unitPoints() {
+    if (!this.usingSnapshots)
+      return [
+        ...[...this.drawnMovers].map(([id, mover]) => ({ id, point: mover.group.position.clone() })),
+        ...this.scenePeople.map((person) => ({ id: person.id, point: this.standingPoint(person) })),
+      ];
     const realm = this.snap?.realm;
     if (!realm) return [];
     return [
@@ -657,12 +692,13 @@ export class Board {
     const hits: { id: string; distance: number }[] = [];
     for (const { id, point } of this.unitPoints()) {
       point.y += 0.48;
-      const projected = this.project(point);
+      const projected = this.projectPoint(point);
       const distance = Math.hypot(x - projected.x, y - projected.y);
       if (projected.visible && distance < 14) hits.push({ id, distance });
     }
     hits.sort((a, b) => a.distance - b.distance);
-    return { ground, units: hits.map(({ id }) => ({ id })), towns: townsAt(this.snap?.realm?.towns ?? [], ground) };
+    const towns = this.usingSnapshots ? this.snap?.realm?.towns ?? [] : this.sceneTowns;
+    return { ground, units: hits.map(({ id }) => ({ id })), towns: townsAt(towns, ground) };
   }
 
   private boxSelect(
@@ -672,8 +708,9 @@ export class Board {
     y: number,
     shift: boolean,
   ) {
+    this.emit({ kind: "box", from: { x: a, y: b }, to: { x, y }, shift });
     const contains = (point: T.Vector3) => {
-      const p = this.project(point);
+      const p = this.projectPoint(point);
       return (
         p.visible &&
         p.x >= Math.min(a, x) &&
@@ -705,6 +742,12 @@ export class Board {
       town: this.highlightTown,
       destination: this.orderPoint,
     }, (id) => this.drawnMovers.has(id));
+    this.drawHighlights(selection);
+  }
+  private drawHighlights(
+    selection: ReturnType<typeof deriveSelection>,
+    standingPositions?: ReadonlyMap<string, StandingPerson>,
+  ) {
     if (selection.key === this.selectionKey) return;
     this.selectionKey = selection.key;
     for (const node of this.selection.children)
@@ -716,7 +759,8 @@ export class Board {
     this.rings.clear();
     this.trails.clear();
     for (const { id, at, path, followsPose } of selection.units) {
-      const point = this.visual(id) ?? this.partyPosition(id, at);
+      const standing = standingPositions?.get(id);
+      const point = this.visual(id) ?? (standing ? this.standingPoint(standing) : this.partyPosition(id, at));
       const ring = this.ring(point, 0.38, "#f7d983");
       if (followsPose) this.rings.set(id, ring);
       if (path?.length) {
@@ -751,19 +795,14 @@ export class Board {
     this.selection.add(line);
     return line;
   }
-  showPreview(
-    kind: Placement["kind"] | undefined,
-    at: number | undefined,
-    cells: number[] = [],
-    valid = true,
-    opening?: number,
-  ) {
+  showPreview(view?: PreviewView) {
     this.preview.clear();
     this.previewMaterials.forEach((m) => m.dispose());
     this.previewMaterials = [];
     this.dirty = true;
-    if (!kind || at === undefined) return;
-    const color = valid ? "#77dfa0" : "#f07368";
+    if (!view) return;
+    const { building: kind, at, cells, allowed, opening } = view;
+    const color = allowed ? "#77dfa0" : "#f07368";
     const base = new T.MeshBasicMaterial({
       color,
       transparent: true,
@@ -807,29 +846,32 @@ export class Board {
   update(w: World, s?: Snapshot, selected = this.selected) {
     const started = performance.now();
     try {
-      this.apply(w, s, selected);
+      this.updateSnapshot(w, s, selected);
     } finally {
       this.counters.updates++;
       this.counters.updateMs += performance.now() - started;
     }
   }
+  private standingPoint(person: StandingPerson) {
+    const at = this.pos(person.at);
+    at.x += person.offsetX;
+    return at;
+  }
+
   /** Workers on their tiles and civilians away from home, drawn apart from the town. */
   private syncUnits(people: readonly StandingPerson[]) {
-    const specs: UnitSpec[] = people.map((person) => {
-      const at = this.pos(person.at);
-      at.x += person.offsetX;
-      return {
-        key: person.id,
-        at,
-        parts: figureModel(person.color, person.scale),
-      };
-    });
+    const specs: UnitSpec[] = people.map((person) => ({
+      key: person.id,
+      at: this.standingPoint(person),
+      parts: figureModel(person.color, person.scale),
+    }));
     if (this.units.sync(specs)) {
       this.renderer.shadowMap.needsUpdate = true;
       this.dirty = true;
     }
   }
-  private apply(w: World, s?: Snapshot, selected = this.selected) {
+  private updateSnapshot(w: World, s?: Snapshot, selected = this.selected) {
+    this.usingSnapshots = true;
     this.setMap(w);
     this.snap = s;
     this.selected = selected;
@@ -843,6 +885,50 @@ export class Board {
         route: [],
       },
     });
+    this.drawScene(scene);
+    this.syncMovers(s);
+    if (
+      this.highlights.length ||
+      this.highlightTown !== undefined ||
+      this.orderPoint !== undefined
+    )
+      this.drawSelection();
+    this.drawMarker(selected);
+    const mode = r?.command ?? "";
+    if (mode) {
+      const a = r!.parties.find((v) => v.id === mode);
+      if (a) {
+        const v = this.visual(a.id) ?? this.pos(a.at);
+        if (this.lastMode !== mode) {
+          if (!this.lastMode)
+            this.strategy = {
+              camera: this.viewCamera.position.clone(),
+              target: this.controls.target.clone(),
+            };
+          this.viewCamera.position.copy(v).add(new T.Vector3(0, 1.5, 1.0));
+          this.controls.target.copy(v).add(new T.Vector3(0, 0.6, -2));
+        } else {
+          const delta = v.clone().sub(this.commandPosition);
+          this.viewCamera.position.add(delta);
+          this.controls.target.add(delta);
+        }
+        this.commandPosition.copy(v);
+        this.controls.minDistance = 0.5;
+      }
+    } else if (this.lastMode) {
+      if (this.strategy) {
+        this.viewCamera.position.copy(this.strategy.camera);
+        this.controls.target.copy(this.strategy.target);
+      }
+      this.strategy = undefined;
+      this.controls.minDistance = this.nearLimit();
+    }
+    if (mode || this.lastMode) this.dirty = true;
+    this.lastMode = mode;
+  }
+  private drawScene(scene: SceneState) {
+    this.scenePeople = scene.people;
+    this.sceneTowns = scene.towns ?? [];
     const winter = scene.season === "Winter";
     const sightChanged = this.landscape.fog(scene.sight, winter);
     if (this.winter !== winter || sightChanged) this.dirty = true;
@@ -862,13 +948,9 @@ export class Board {
       this.counters.rebuildMs += performance.now() - rebuildStart;
     }
     this.syncUnits(scene.people);
-    this.syncMovers(s);
-    if (
-      this.highlights.length ||
-      this.highlightTown !== undefined ||
-      this.orderPoint !== undefined
-    )
-      this.drawSelection();
+  }
+
+  private drawMarker(selected: number) {
     const markerKey =
       selected +
       "/" +
@@ -886,40 +968,50 @@ export class Board {
         this.build.flag(this.marker, p, "#ffd984");
       }
     }
-    const mode = r?.command ?? "";
-    if (mode) {
-      const a = r!.parties.find((v) => v.id === mode);
-      if (a) {
-        const v = this.visual(a.id) ?? this.pos(a.at);
-        if (this.lastMode !== mode) {
-          if (!this.lastMode)
-            this.strategy = {
-              camera: this.camera.position.clone(),
-              target: this.controls.target.clone(),
-            };
-          this.camera.position.copy(v).add(new T.Vector3(0, 1.5, 1.0));
-          this.controls.target.copy(v).add(new T.Vector3(0, 0.6, -2));
-        } else {
-          const delta = v.clone().sub(this.commandPosition);
-          this.camera.position.add(delta);
-          this.controls.target.add(delta);
-        }
-        this.commandPosition.copy(v);
-        this.controls.minDistance = 0.5;
-      }
-    } else if (this.lastMode) {
-      if (this.strategy) {
-        this.camera.position.copy(this.strategy.camera);
-        this.controls.target.copy(this.strategy.target);
-      }
-      this.strategy = undefined;
-      this.controls.minDistance = this.nearLimit();
-    }
-    if (mode || this.lastMode) this.dirty = true;
-    this.lastMode = mode;
   }
+
+  apply(scene: SceneState) {
+    this.drawScene(scene);
+    this.setSelection(scene.selection);
+    this.showPreview(scene.preview);
+  }
+
+  setSelection(view: SelectionView) {
+    this.portSelection = view;
+    const standingPositions = new Map<string, StandingPerson>();
+    const units = view.units.flatMap((id) => {
+      const followsPose = this.drawnMovers.has(id);
+      const standing = this.scenePeople.find((person) => person.id === id);
+      if (!followsPose && !standing) return [];
+      if (!followsPose && standing) standingPositions.set(id, standing);
+      const path = view.units.length === 1 ? view.route : [];
+      return [{ id, at: standing?.at ?? 0, path, followsPose }];
+    });
+    this.drawHighlights({
+      units, town: view.town, destination: view.destination,
+      key: JSON.stringify([view.town, view.destination, units, [...standingPositions.values()]]),
+    }, standingPositions);
+    this.drawMarker(view.ground ?? -1);
+  }
+
   private syncMovers(s?: Snapshot) {
     const { poses, changed } = this.motion.sync(s, actorsReady());
+    this.renderPoses(poses);
+    if (changed) {
+      this.dirty = true;
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+  }
+
+  setPoses(poses: readonly Pose[]) {
+    this.renderPoses(poses);
+    if (this.portSelection) this.setSelection(this.portSelection);
+    this.moveSelection();
+    this.dirty = true;
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  private renderPoses(poses: readonly Pose[]) {
     const wanted = new Set(poses.map((pose) => pose.id));
     for (const [id, mover] of this.drawnMovers)
       if (!wanted.has(id)) {
@@ -938,10 +1030,6 @@ export class Board {
       if (mover.pose?.look !== pose.look) this.drawLook(mover, pose.look);
       this.placeMover(mover, pose);
     }
-    if (changed) {
-      this.dirty = true;
-      this.renderer.shadowMap.needsUpdate = true;
-    }
   }
 
   private drawLook(mover: Mover, look: Pose["look"]) {
@@ -952,6 +1040,10 @@ export class Board {
     body.clear();
     group.add(body);
     if (look.kind === "crowd") {
+      if (!actorsReady()) {
+        this.build.figure(body, new T.Vector3(), look.flagColor ?? "#88877c");
+        return;
+      }
       mover.crowd = buildCrowd(look.figures, look.tint);
       body.add(mover.crowd.root);
       if (look.flagColor !== undefined) {
@@ -976,16 +1068,19 @@ export class Board {
 
   private glideFrame(now: number) {
     const frame = this.motion.frame(now);
-    if (!frame.poses.length) return;
+    const poses = this.usingSnapshots
+      ? frame.poses
+      : [...this.drawnMovers.values()].flatMap((mover) => mover.pose ? [mover.pose] : []);
+    if (!poses.length) return;
     let moved = frame.moved;
-    for (const pose of frame.poses) {
+    for (const pose of poses) {
       const mover = this.drawnMovers.get(pose.id);
       if (!mover) continue;
       this.placeMover(mover, pose);
       // Keep advancing nearby model clips during short gaps between snapshots.
       if (
         mover.crowd &&
-        mover.group.position.distanceToSquared(this.camera.position) < 120 * 120 &&
+        mover.group.position.distanceToSquared(this.viewCamera.position) < 120 * 120 &&
         mover.crowd.update(frame.dt, pose.speed, pose.moving)
       )
         moved = true;
@@ -1024,10 +1119,57 @@ export class Board {
     const v = this.visual(this.snap?.realm?.command ?? "");
     if (!v) return;
     const delta = v.clone().sub(this.commandPosition);
-    this.camera.position.add(delta);
+    this.viewCamera.position.add(delta);
     this.controls.target.add(delta);
     this.commandPosition.copy(v);
   }
+  camera(): CameraState {
+    const { x, y, z } = this.viewCamera.position;
+    const target = this.controls.target;
+    return { position: { x, y, z }, target: { x: target.x, y: target.y, z: target.z } };
+  }
+
+  setCamera(state: CameraState, animate = false) {
+    this.flight = undefined;
+    this.cameraTransition = animate ? { start: performance.now(), from: this.camera(), to: state } : undefined;
+    if (!animate) {
+      this.viewCamera.position.copy(state.position);
+      this.controls.target.copy(state.target);
+      this.dirty = true;
+    }
+  }
+
+  private advanceCamera(now: number) {
+    const transition = this.cameraTransition;
+    if (!transition) return;
+    const t = T.MathUtils.clamp((now - transition.start) / 650, 0, 1);
+    const eased = t * t * (3 - 2 * t);
+    this.viewCamera.position.copy(transition.from.position).lerp(transition.to.position, eased);
+    this.controls.target.copy(transition.from.target).lerp(transition.to.target, eased);
+    this.dirty = true;
+    if (t === 1) this.cameraTransition = undefined;
+  }
+
+  project(world: GroundPoint) {
+    if (!this.landscape) return undefined;
+    const { x, y, visible } = this.projectPoint(this.landscape.point(world.x, world.z));
+    return visible ? { x, y } : undefined;
+  }
+
+  setQuality(tier: Quality) {
+    this.quality = tier;
+    this.dirty = true;
+  }
+
+  onInput(handler: (input: PortInput) => void): () => void {
+    this.inputHandlers.add(handler);
+    return () => { this.inputHandlers.delete(handler); };
+  }
+
+  private emit(input: PortInput) {
+    for (const handler of this.inputHandlers) handler(input);
+  }
+
   onCameraDraw?: () => void;
   /** Render and update counters for the performance check; read-only. */
   stats() {
@@ -1047,7 +1189,7 @@ export class Board {
   }
   chartCorners() {
     const plane = new T.Plane(new T.Vector3(0, 1, 0));
-    this.camera.updateMatrixWorld();
+    this.viewCamera.updateMatrixWorld();
     const halfX = (this.map?.width ?? 0) / 2,
       halfZ = (this.map?.height ?? 0) / 2;
     return [
@@ -1057,24 +1199,24 @@ export class Board {
       [-1, -1],
     ].map(([x, y]) => {
       const ray = new T.Raycaster();
-      ray.setFromCamera(new T.Vector2(x, y), this.camera);
+      ray.setFromCamera(new T.Vector2(x, y), this.viewCamera);
       const p =
         ray.ray.intersectPlane(plane, new T.Vector3()) ??
-        ray.ray.at(this.camera.far, new T.Vector3());
+        ray.ray.at(this.viewCamera.far, new T.Vector3());
       return { x: p.x + halfX, z: p.z + halfZ };
     });
   }
   panTo(at: number) {
     if (this.lastMode) return;
     const target = this.pos(at);
-    this.camera.position.add(target.clone().sub(this.controls.target));
+    this.viewCamera.position.add(target.clone().sub(this.controls.target));
     this.controls.target.copy(target);
     this.dirty = true;
   }
   focus(at: number) {
     const p = this.pos(at);
     this.controls.target.copy(p);
-    this.camera.position.copy(p).add(new T.Vector3(15, 21, 22));
+    this.viewCamera.position.copy(p).add(new T.Vector3(15, 21, 22));
     this.renderer.shadowMap.needsUpdate = true;
     this.sunlight.target.position.copy(p);
     this.sunlight.position.copy(p).add(new T.Vector3(-12, 21, 8));

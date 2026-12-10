@@ -1,8 +1,8 @@
 import * as T from "three";
-import { Vegetation } from "../web/vegetation";
+import { Vegetation } from "../web/render/three/vegetation";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Landscape } from "../web/landscape";
+import { Landscape } from "../web/render/three/landscape";
 import { cell, makeWorld, STRIDE, TEMPLATES, Tiles, xy, type World } from "../src/world";
 test("every founding site, farm, crossing and navigation location remains selectable on the continuous landscape", () => {
   for (const name of TEMPLATES) {

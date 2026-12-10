@@ -23,7 +23,7 @@ import {
   type Building,
   type World,
 } from "../../src/world";
-import type { Board } from "../board";
+import type { Board } from "../render/board";
 
 type Result = {
   select?: string;
@@ -636,11 +636,11 @@ export class MapCommands {
     }
     const text = this.panel.querySelector<HTMLElement>("#map-placement");
     if (at === undefined) {
-      this.board.showPreview(undefined, undefined);
+      this.board.showPreview();
       return;
     }
     if (this.building === "Walls" && this.wallStart === undefined) {
-      this.board.showPreview("Walls", at, [at], land(this.map, at));
+      this.board.showPreview({ building: "Walls", at, cells: [at], allowed: land(this.map, at) });
       if (text) text.textContent = "Choose the start of the wall.";
       return;
     }
@@ -667,7 +667,7 @@ export class MapCommands {
       : kind === "Walls"
         ? wallLine(this.wallStart ?? at, at).slice(0, 96)
         : footprint(kind, at).filter((v) => v >= 0);
-    this.board.showPreview(kind, at, cells, !result.reason, opening);
+    this.board.showPreview({ building: kind, at, cells, allowed: !result.reason, opening });
     const [wood, stone] = buildingCost({ kind, end, cells });
     if (text)
       text.textContent =
@@ -684,7 +684,7 @@ export class MapCommands {
     this.wallStart = undefined;
     this.pending = false;
     this.board.placing = false;
-    this.board.showPreview(undefined, undefined);
+    this.board.showPreview();
     this.render();
   }
   result(result: Result) {
@@ -713,7 +713,7 @@ export class MapCommands {
       this.mode = "catalog";
       this.building = undefined;
       this.wallStart = undefined;
-      this.board.showPreview(undefined, undefined);
+      this.board.showPreview();
     }
     this.render();
   }

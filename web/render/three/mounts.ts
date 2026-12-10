@@ -1,6 +1,6 @@
 import * as T from "three";
 
-import { CART_SCALE, HORSE_SCALE, WHEEL_RADIUS, cartLook, horseLook, type Part } from "./core/looks";
+import { CART_SCALE, HORSE_SCALE, WHEEL_RADIUS, cartLook, horseLook, type Part } from "../../core/looks";
 import { partGeometries } from "./shapes";
 
 const geometry = partGeometries();

@@ -1,6 +1,6 @@
 import * as T from "three";
 import { geometryFor, partMatrix } from "./shapes";
-import type { Part, ShapeKind } from "./core/looks";
+import type { Part, ShapeKind } from "../../core/looks";
 
 export type UnitSpec = {
   key: string;

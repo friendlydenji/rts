@@ -1,7 +1,7 @@
 import * as T from "three";
-import { mapDef } from "../src/mapdefs";
-import { terrainNoise } from "../src/maps";
-import { cell, random, sizeScale, STRIDE } from "../src/world";
+import { mapDef } from "../../../src/mapdefs";
+import { terrainNoise } from "../../../src/maps";
+import { cell, random, sizeScale, STRIDE } from "../../../src/world";
 import type { Landscape } from "./landscape";
 
 const WIDTH = 24;

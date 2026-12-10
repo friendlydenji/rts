@@ -29,18 +29,6 @@ type Rule =
  * Files not yet migrated. This list only shrinks: an entry is removed in the task that
  * fixes the file, and an entry that no longer matches a real violation fails the test.
  */
-const LEGACY: readonly string[] = [
-  "web/actors.ts three-outside-adapter",
-  "web/board.ts three-outside-adapter",
-  "web/crowd.ts three-outside-adapter",
-  "web/gestures.ts three-outside-adapter",
-  "web/landscape.ts three-outside-adapter",
-  "web/mounts.ts three-outside-adapter",
-  "web/pieces.ts three-outside-adapter",
-  "web/shapes.ts adapter-import", // T10 removes the legacy geometry bridge.
-  "web/units.ts three-outside-adapter",
-  "web/vegetation.ts three-outside-adapter",
-];
 
 const ADAPTER = "web/render/three/";
 const PORT = "web/render/port.ts";
@@ -143,20 +131,8 @@ function scanWeb(): string[] {
   return found.sort();
 }
 
-test("web/ obeys the client layer rules, apart from files not yet migrated", () => {
-  const unexpected = scanWeb().filter((v) => !LEGACY.includes(v));
-  assert.deepEqual(
-    unexpected,
-    [],
-    "layer violation: fix the import, do not extend the allowlist",
-  );
-});
-
-test("every allowlist entry still matches a real violation", () => {
-  const found = scanWeb();
-  const stale = LEGACY.filter((v) => !found.includes(v));
-  assert.deepEqual(stale, [], "stale allowlist entry: remove it from LEGACY");
-  assert.equal(new Set(LEGACY).size, LEGACY.length, "duplicate allowlist entry");
+test("web/ obeys the client layer rules", () => {
+  assert.deepEqual(scanWeb(), []);
 });
 
 test("scanner: three is allowed only inside the adapter", () => {

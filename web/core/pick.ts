@@ -13,7 +13,7 @@ type PickRealm = {
 };
 
 export function townsAt(
-  towns: readonly Pick<Realm["towns"][number], "at" | "region" | "radius">[],
+  towns: readonly { at: CellId; region: readonly CellId[]; radius: number }[],
   ground: CellId | undefined,
 ): CellId[] {
   if (ground === undefined) return [];

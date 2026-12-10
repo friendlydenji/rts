@@ -30,7 +30,8 @@ export type GestureHost = {
   mapLimit: (direction: T.Vector3) => number;
   left: (at: number, x: number, y: number, shift: boolean) => void;
   right: (at: number | undefined, x: number, y: number) => void;
-  hover: (at: number | undefined) => void;
+  hovering: () => boolean;
+  hover: (at: number | undefined, point?: { x: number; y: number }) => void;
   redraw: () => void;
   /** The parchment chart covers the map. */
   chartOpen: () => boolean;
@@ -184,7 +185,10 @@ export class Gestures {
     canvas.addEventListener("pointermove", (e) => {
       const g = this.drag;
       if (!g) {
-        if (host.placing()) host.hover(host.at(e.clientX, e.clientY));
+        if (host.hovering()) {
+          const point = { x: e.clientX, y: e.clientY };
+          host.hover(host.placing() ? host.at(point.x, point.y) : undefined, point);
+        }
         return;
       }
       if (g.id !== e.pointerId) return;
@@ -264,7 +268,7 @@ export class Gestures {
       if (this.drag) this.cancel();
     });
     canvas.addEventListener("pointerleave", () => {
-      if (host.placing() && !this.drag) host.hover(undefined);
+      if (host.hovering() && !this.drag) host.hover(undefined);
     });
   }
   /** Drops a gesture in progress, for example when a dialog takes the pointer. */

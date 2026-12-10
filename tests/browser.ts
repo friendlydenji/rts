@@ -1,7 +1,7 @@
 import { chromium, firefox, webkit } from "playwright-core";
 import { PerspectiveCamera, Vector3 } from "three";
 import { makeWorld, xy } from "../src/world";
-import { Landscape } from "../web/landscape";
+import { Landscape } from "../web/render/three/landscape";
 import assert from "node:assert/strict";
 const url = process.env.GAME_URL ?? "http://127.0.0.1:2574";
 const engine = process.env.BROWSER ?? "chromium";
