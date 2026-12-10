@@ -119,6 +119,7 @@ export function view(
                 a.kind === "Vessel",
                 climate(game.world, state.from, game.time),
                 a.exhaustion > 30,
+                realm.known.has(state.from) && realm.known.has(next),
               );
               state.from = next;
               return state;

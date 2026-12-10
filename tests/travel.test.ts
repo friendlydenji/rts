@@ -6,6 +6,8 @@ import {
   MAP_SIZES,
   makeWorld,
   route,
+  Tiles,
+  STRIDE,
   stepSeconds,
   YEAR,
   type Weather,
@@ -29,6 +31,19 @@ function seconds(
   return Math.ceil(duration);
 }
 
+test("an unobstructed diagonal costs the length of the hypotenuse", () => {
+  const tiles = new Tiles(3 * STRIDE);
+  const world: World = {
+    width: 3, height: 3, tiles, seed: 1, template: "River Basin",
+    climateType: "Temperate", sites: [], objectives: [], capital: 0,
+  };
+  const from = cell(0, 0), side = cell(1, 0), diagonal = cell(1, 1);
+  for (const at of [from, side, cell(0, 1), diagonal]) tiles.setGround(at, "meadow");
+  assert.deepEqual(route(world, from, diagonal), [diagonal]);
+  const axial = stepSeconds(world, from, side, false, "Clear");
+  assert.ok(Math.abs(stepSeconds(world, from, diagonal, false, "Clear") / axial - Math.SQRT2) < 1e-12);
+});
+
 test("long land and coastal routes reach the requested time scales in adverse weather", (t) => {
   for (const size of MAP_SIZES) {
     const inland = makeWorld(seed, "Frost Valley", size);
@@ -44,7 +59,7 @@ test("long land and coastal routes reach the requested time scales in adverse we
     const coast = makeWorld(seed, "Tidal Coast", size);
     const shore = cell(size - 2, 4),
       farShore = cell(size - 2, size - 5);
-    const voyage = route(coast, shore, farShore, true)!;
+    const voyage = route(coast, shore, farShore, { sea: true })!;
     const calm = seconds(coast, shore, voyage, true, "Clear");
     const storm = seconds(coast, shore, voyage, true, "Storm");
     assert.ok(calm < storm && storm >= 3 * YEAR && storm <= 4 * YEAR);

@@ -1,4 +1,4 @@
-import { STRIDE, TERRAINS, type Tiles, type World } from "./model";
+import { STRIDE, TERRAINS, type Tiles, type World, xy } from "./model";
 
 const RIVER = TERRAINS.indexOf("river"),
   BRIDGE = TERRAINS.indexOf("bridge");
@@ -96,34 +96,97 @@ function joined(w: World, from: number, to: number, sea: boolean) {
   );
 }
 
-/**
- * A* over 4-connected cells with a Manhattan lower bound. Ties go to the
- * candidate that has walked further. Water cells are `river`; on land routes
- * they block, on sea routes only they (and bridges) are open.
- */
+const AXIAL = 10;
+const DIAGONAL = 14;
+const DIRECTIONS = [
+  [-1, 0], [1, 0], [0, -1], [0, 1],
+  [-1, -1], [1, -1], [-1, 1], [1, 1],
+];
+
+function octile(dx: number, dz: number) {
+  const diagonal = Math.min(dx, dz);
+  return AXIAL * (Math.max(dx, dz) - diagonal) + DIAGONAL * diagonal;
+}
+
+// The two side cells must also be open at a diagonal crossing.
+export function stepOpen(from: number, to: number, open: (at: number) => boolean) {
+  if (!open(to)) return false;
+  const dx = (to % STRIDE) - (from % STRIDE);
+  const dz = Math.floor(to / STRIDE) - Math.floor(from / STRIDE);
+  return !dx || !dz || (open(from + dx) && open(from + dz * STRIDE));
+}
+
+function straightRun(from: number, to: number, open: (at: number) => boolean) {
+  let { x, z } = xy(from);
+  const target = xy(to);
+  const dx = Math.abs(target.x - x), dz = Math.abs(target.z - z);
+  const sx = Math.sign(target.x - x), sz = Math.sign(target.z - z);
+  let error = dx - dz;
+  const path: number[] = [];
+  while (from !== to) {
+    const doubled = 2 * error;
+    if (doubled > -dz) {
+      error -= dz;
+      x += sx;
+    }
+    if (doubled < dx) {
+      error += dx;
+      z += sz;
+    }
+    const next = z * STRIDE + x;
+    if (!stepOpen(from, next, open)) return null;
+    path.push(next);
+    from = next;
+  }
+  return path;
+}
+
+function straighten(from: number, path: number[], open: (at: number) => boolean) {
+  const result: number[] = [];
+  for (let start = 0; start < path.length;) {
+    let end = start, run = [path[start]];
+    // Probe increasingly long runs without rescanning the entire remaining path at each turn.
+    for (let span = 2; end < path.length - 1; span *= 2) {
+      const candidate = Math.min(start + span - 1, path.length - 1);
+      const straight = straightRun(from, path[candidate], open);
+      if (!straight) break;
+      end = candidate;
+      run = straight;
+    }
+    for (const step of run) result.push(step);
+    from = path[end];
+    start = end + 1;
+  }
+  return result;
+}
+
+type RouteOptions = {
+  sea?: boolean;
+  blocked?: (at: number) => boolean;
+  known?: (at: number) => boolean;
+};
+
+/** A* with octile distance. Paths contain every crossed cell, excluding the start. */
 export function route(
   w: World,
   from: number,
   to: number,
-  sea = false,
-  blocked?: (at: number) => boolean,
+  { sea = false, blocked, known }: RouteOptions = {},
 ): number[] | null {
   const length = w.tiles.length;
-  if (
-    !Number.isInteger(to) ||
-    to < 0 ||
-    to >= length ||
-    to % STRIDE >= w.width
-  )
-    return null;
+  const inside = (at: number) =>
+    Number.isInteger(at) && at >= 0 && at < length && at % STRIDE < w.width;
+  if (!inside(from) || !inside(to)) return null;
   const kind = w.tiles.kind;
   const ok = (p: number) =>
-    !blocked?.(p) &&
-    (sea
-      ? kind[p] === RIVER || kind[p] === BRIDGE
-      : kind[p] !== RIVER);
+    (known !== undefined && !known(p)) ||
+    (!blocked?.(p) &&
+      (sea ? kind[p] === RIVER || kind[p] === BRIDGE : kind[p] !== RIVER));
   if (!ok(to)) return null;
-  if (from !== to && !joined(w, from, to, sea)) return null;
+  if (from === to) return [];
+  const straight = straightRun(from, to, ok);
+  if (straight) return straight;
+  if (!known && !joined(w, from, to, sea)) return null;
 
   // A search started from inside `blocked` gets its own memory.
   const own = pool.busy;
@@ -205,7 +268,7 @@ export function route(
     push(
       from,
       1,
-      1 + Math.abs((from % STRIDE) - tx) + Math.abs(((from / STRIDE) | 0) - tz),
+      1 + octile(Math.abs((from % STRIDE) - tx), Math.abs(((from / STRIDE) | 0) - tz)),
     );
     while (size) {
       pop();
@@ -214,27 +277,24 @@ export function route(
       if (p === to) {
         const path: number[] = [];
         for (let step = p; step !== from; step = previous[step]) path.push(step);
-        return path.reverse();
+        return straighten(from, path.reverse(), ok);
       }
-      const walked = top.walked + 1,
-        x = p % STRIDE,
-        z = (p / STRIDE) | 0;
-      // Left, right, up, down: the same order as `neighbors()`.
-      for (let k = 0; k < 4; k++) {
-        const nx = k === 0 ? x - 1 : k === 1 ? x + 1 : x,
-          nz = k === 2 ? z - 1 : k === 3 ? z + 1 : z;
-        if (nx < 0 || nx >= w.width || nz < 0 || nz >= STRIDE) continue;
+      const x = p % STRIDE, z = (p / STRIDE) | 0;
+      for (const [dx, dz] of DIRECTIONS) {
+        const nx = x + dx, nz = z + dz;
+        if (nx < 0 || nx >= w.width || nz < 0) continue;
         const n = nz * STRIDE + nx;
+        const walked = top.walked + (dx && dz ? DIAGONAL : AXIAL);
         if (
           n >= length ||
-          !ok(n) ||
-          (stamp[n] === search && distance[n] <= walked)
+          (stamp[n] === search && distance[n] <= walked) ||
+          !stepOpen(p, n, ok)
         )
           continue;
         previous[n] = p;
         stamp[n] = search;
         distance[n] = walked;
-        push(n, walked, walked + Math.abs(nx - tx) + Math.abs(nz - tz));
+        push(n, walked, walked + octile(Math.abs(nx - tx), Math.abs(nz - tz)));
       }
     }
     return null;

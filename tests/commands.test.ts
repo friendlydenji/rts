@@ -191,7 +191,7 @@ test("founding consumes carried supplies, own towns trade locally, and Conquest 
   assert.equal(game.winner, "B");
 });
 
-test("a mixed land and sea selection moves the company and preserves the ship order on an inland destination", () => {
+test("a mixed land and sea selection moves the company and preserves the ship order on a known inland destination", () => {
   const game = campaign(),
     player = game.getRealm("A"),
     town = game.home(player);
@@ -209,6 +209,7 @@ test("a mixed land and sea selection moves the company and preserves the ship or
   for (let i = 0; i < 12; i++) game.tick();
   const target = spot(game, town, 21, 0),
     prior = vessel.path;
+  player.known.mark([[target, 0]]);
   const outcome = game.action("A", {
     op: "moveGroup",
     ids: [infantry.id, vessel.id],

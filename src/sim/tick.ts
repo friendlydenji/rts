@@ -1,3 +1,4 @@
+import { survey } from "./systems/knowledge";
 import { YEAR, dist } from "../world";
 import { GameState } from "./state";
 import { capture, victory } from "./systems/capture";
@@ -22,6 +23,7 @@ export function tick(game: GameState) {
   victory(game);
   for (const p of game.players.values()) {
     const sources = sightSources(game, p);
+    survey(game, p, sources);
     for (const a of game.parties)
       if (
         a.owner !== p.id &&

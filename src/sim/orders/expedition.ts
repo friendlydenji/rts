@@ -1,3 +1,4 @@
+import { marchPath } from "../systems/knowledge";
 import { proportional } from "../../population";
 import {
   cliff,
@@ -28,7 +29,7 @@ import {
   type Realm,
   uid,
 } from "../state";
-import { domain, findPath, occupiedCells, port } from "../systems/territory";
+import { domain, occupiedCells, port } from "../systems/territory";
 import { canSee } from "../view";
 
 export function dispatch(game: GameState, p: Realm, c: Action, at: number) {
@@ -90,7 +91,7 @@ export function dispatch(game: GameState, p: Realm, c: Action, at: number) {
       "A completed boatyard and a boat are required.",
     );
   const start = sea ? port(game, p) : game.home(p);
-  const path = findPath(game, p, start, at, sea);
+  const path = marchPath(game, p, start, at, sea);
   need(
     path && path.length,
     "Choose a reachable destination away from the town centre.",
@@ -267,7 +268,7 @@ export function moveGroup(game: GameState, p: Realm, c: Action, at: number) {
         : engageTown && combat
           ? game.home(enemyTown!)
           : at;
-    let path = findPath(game, p, army.at, dest, sea);
+    let path = marchPath(game, p, army.at, dest, sea);
     const wall = game.wallWorks.get(dest);
     const attack = Boolean(
       combat &&
@@ -286,7 +287,7 @@ export function moveGroup(game: GameState, p: Realm, c: Action, at: number) {
         : neighbors(dest);
       for (const next of targets) {
         if (!inside(game.world, next)) continue;
-        path = findPath(game, p, army.at, next, sea);
+        path = marchPath(game, p, army.at, next, sea);
         if (path) break;
       }
     }
@@ -295,6 +296,7 @@ export function moveGroup(game: GameState, p: Realm, c: Action, at: number) {
       continue;
     }
     army.path = path;
+    army.pathSurvey = undefined;
     army.destination = dest;
     army.enemy = enemy && combat ? enemy.id : undefined;
     army.target = "";
@@ -306,7 +308,7 @@ export function moveGroup(game: GameState, p: Realm, c: Action, at: number) {
   const replacements: Record<string, string> = {};
   for (const [town, sites] of selectedCivilians)
     for (const [start, people] of sites) {
-      const path = findPath(game, town, start, at);
+      const path = marchPath(game, town, start, at, false);
       if (!path?.length) {
         failures.push("Civilians: no traversable route.");
         continue;

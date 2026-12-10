@@ -1,10 +1,23 @@
 import { ageStrength, proportionalSurvivors } from "../../population";
-import { climate, dist, GOODS, neighbors, stepSeconds } from "../../world";
-import { type Party, GameState } from "../state";
+import { climate, dist, GOODS, neighbors, stepOpen, stepSeconds } from "../../world";
+import { type Party, type Realm, GameState } from "../state";
 import { canSee } from "../view";
 import { dropUnsuppliedMember } from "../service-summary";
 import { combatPower, rationUnits } from "./demography";
-import { findPath, passable, territoryChanged } from "./territory";
+import { marchCellOpen, marchPath, survey } from "./knowledge";
+import { territoryChanged } from "./territory";
+
+function replan(game: GameState, realm: Realm, party: Party, sea: boolean) {
+  const goal = party.path.at(-1);
+  const next = goal === undefined ? null : marchPath(game, realm, party.at, goal, sea);
+  if (next) {
+    party.path = next;
+    return;
+  }
+  party.path = [];
+  party.destination = undefined;
+  game.note(realm, `${party.name} found no route to its destination.`, party.at);
+}
 
 export function march(game: GameState) {
   const traces = new Map<Party, number[]>();
@@ -34,9 +47,10 @@ export function march(game: GameState) {
       (b) => b.id === a.enemy && canSee(game, p, b.at),
     );
     if (enemy && enemy.at !== a.destination) {
-      const path = findPath(game, p, a.at, enemy.at, sea);
+      const path = marchPath(game, p, a.at, enemy.at, sea);
       if (path) {
         a.path = path;
+        a.pathSurvey = undefined;
         a.destination = enemy.at;
       }
     }
@@ -47,8 +61,9 @@ export function march(game: GameState) {
         dist(a.at, target.at) > 1 &&
         target.at !== a.escortDestination
       ) {
-        a.path = findPath(game, p, a.at, target.at, sea) ?? [];
+        a.path = marchPath(game, p, a.at, target.at, sea) ?? [];
         a.escortDestination = target.at;
+        a.pathSurvey = undefined;
       }
     }
     if (a.path.length && game.time >= a.next) {
@@ -58,9 +73,27 @@ export function march(game: GameState) {
       const nearby = game.parties.some(
         (other) => other.owner !== a.owner && dist(a.at, other.at) <= 24,
       );
+      const open = (at: number) => marchCellOpen(game, p, at, sea);
+      const knownOpen = (at: number) => !p.known.has(at) || open(at);
+      if (a.pathSurvey !== p.known.version) {
+        let from = a.at;
+        const obstructed = a.path.some((to) => {
+          const clear = stepOpen(from, to, knownOpen);
+          from = to;
+          return !clear;
+        });
+        if (obstructed) replan(game, p, a, sea);
+        a.pathSurvey = p.known.version;
+      }
       while (a.path.length) {
         const next = a.path[0],
           weather = climate(game.world, a.at, game.time);
+        if (!stepOpen(a.at, next, open)) {
+          survey(game, p);
+          replan(game, p, a, sea);
+          a.pathSurvey = p.known.version;
+          break;
+        }
         const cost = stepSeconds(
           game.world,
           a.at,
@@ -70,13 +103,6 @@ export function march(game: GameState) {
           a.exhaustion > 30,
         );
         if (credit + 1e-9 < cost) break;
-        if (!passable(game, p, next, sea)) {
-          a.path =
-            a.destination === undefined
-              ? []
-              : (findPath(game, p, a.at, a.destination, sea) ?? []);
-          break;
-        }
         credit -= cost;
         a.at = next;
         visited.push(next);
@@ -88,7 +114,7 @@ export function march(game: GameState) {
         }
       }
       a.travelCredit = a.path.length ? credit : 0;
-      if (traveled && !a.path.length && a.mission !== "Escort")
+      if (traveled && !a.path.length && a.destination !== undefined && a.mission !== "Escort")
         game.note(p, `${a.name} arrived.`, a.at);
     }
     if (game.time % 10 === 0) {
@@ -149,7 +175,7 @@ export function march(game: GameState) {
     wall.town.works = wall.town.works.filter((w) => w !== wall.work);
     territoryChanged(game);
     army.path =
-      findPath(game, game.getRealm(army.owner), army.at, army.destination!) ??
+      marchPath(game, game.getRealm(army.owner), army.at, army.destination!, false) ??
       [];
   }
   const losses = new Map<Party, number>();
