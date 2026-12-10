@@ -1,3 +1,4 @@
+import { Explored } from "../world/explored";
 import { randomInt, randomUUID } from "node:crypto";
 import { ADULT_AGE, type Cohort } from "../population";
 import { type Placement } from "../settlement";
@@ -61,6 +62,7 @@ export type Party = {
   rev?: number;
   stock: Stock;
   path: number[];
+  pathSurvey?: number;
   mission: Mission;
   target: string;
   exhaustion: number;
@@ -102,6 +104,8 @@ export type Realm = {
   crops: Crop[];
   guests: Guest[];
   reports: Report[];
+  known: Explored;
+  sightKeys: Set<string>;
   seen: Map<string, { at: number; time: number; types: string[] }>;
   offered: number;
   year: number;
@@ -271,6 +275,8 @@ export class GameState {
       crops: [],
       guests: [],
       reports: [],
+      known: new Explored(this.world.width, this.world.height),
+      sightKeys: new Set(),
       seen: new Map(),
       offered: 0,
       year: 0,

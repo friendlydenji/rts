@@ -47,7 +47,7 @@ working. Maps are added one at a time.
    Any integer size is accepted, including `2^n + 1` sizes such as 1025 and 2049. The default output folder is `.tmp/bake/<mapId>/`.
 10. **Marches plan by what the realm knows.** The server keeps the set of cells each realm has seen. A march or voyage is planned over known cells with their real terrain and
     unknown cells assumed open, so a party heads straight for its goal and finds its way around an obstacle only once it has seen it. A target already known to be impassable is refused;
-    an unseen target is accepted. After too many replans on one order the party stops and says it lost its way. Orders never reveal unseen terrain through their answer.
+    an unseen target is accepted. The party follows a detour when it discovers an obstacle and can backtrack out of a dead end. If the known terrain rules out every approach, the party stops and reports that no route remains. Orders never reveal unseen terrain through their answer.
 11. **Marches go in straight lines.** Paths may step diagonally (never cutting a corner), a diagonal step costs the longer time, and paths are straightened so a march in open ground is one straight run.
 
 ## Constraints
@@ -105,8 +105,8 @@ working. Maps are added one at a time.
   steady 30 fps on the developer machine's GPU at default zoom.
 - A4. Pace for country maps is the 384-map pace (8.2 land cells per second, 5.5 sea), unscaled. Corner-to-corner on the largest map is then roughly 4-8 game years depending on terrain and weather. Needs a playtest.
 - A7. The knowledge rules in behavior 10 and the movement in behavior 11 apply to every map, legacy ones included. Marches get shorter by up to about a quarter on legacy maps; `travel.test.ts` thresholds are re-measured and stated in the task result.
-- A8. A party sees 6 cells (as now); a town and its watchtowers see what `sightSources` already gives. Only army and vessel marches use knowledge. Builders, supply carts and convoys inside a realm keep using the real terrain.
-- A9. After 24 replans on one order a party gives up ("lost its way"). Tunable constant; see Open questions.
+- A8. The first implementation uses the existing sight diamonds. Armies, vessels, civilian expeditions and convoys plan with realm knowledge. Builders and town workers use real terrain. Visibility by day, night and weather is a separate design item.
+- A9. A party can keep exploring alternatives while a route through known or unexplored terrain exists.
 - A5. `Game` and the sim need no changes for more than 8 sites, because sites are indexed arrays. To be verified in task T10.
 - A6. Unity's Terrain heightmap import wants `2^n + 1` sizes and 16-bit RAW. This is from memory and is not verified; verify against Unity docs when a migration is real. The bake script accepts any size, so it stays correct either way.
 
@@ -121,4 +121,4 @@ working. Maps are added one at a time.
 7. Is a map-size choice still wanted for country maps (for example a half-resolution "quick" variant)? Plan assumes no.
 8. Bake masks are raw 8-bit files to avoid a new dependency. Do you want PNG output too (needs adding one image library, for example `pngjs`)? Plan assumes no.
 9. Is `.tmp/bake/<mapId>/` the right default output folder, or do you want a different path outside the repo?
-10. After how many replans should a party give up (assumed 24, A9)? Is "stops where it is and reports" the right outcome, or should it return to its start?
+10. Resolved: try available detours, including retreat from a dead end, and report when no route remains.

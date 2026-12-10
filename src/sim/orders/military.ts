@@ -1,7 +1,8 @@
+import { marchPath } from "../systems/knowledge";
 import { proportional } from "../../population";
 import { GOODS, dist, emptyStock } from "../../world";
 import { type Party, choose, need, range, uid } from "../state";
-import { findPath, port } from "../systems/territory";
+import { port } from "../systems/territory";
 import { type OrderContext } from "./context";
 import { dispatch, form, moveGroup } from "./expedition";
 
@@ -39,13 +40,14 @@ export const militaryOrders = {
       escort = subject.id;
       dest = subject.at;
     }
-    const path = findPath(game, p, a.at, dest, a.kind === "Vessel");
+    const path = mission === "Hold" ? [] : marchPath(game, p, a.at, dest, a.kind === "Vessel");
     need(path, "No traversable route.");
     a.marchGroup = undefined;
     a.enemy = undefined;
     a.destination = dest;
     a.target = escort;
     a.path = path;
+    a.pathSurvey = undefined;
     a.travelCredit = 0;
     a.escortDestination = escort ? dest : undefined;
     a.mission = mission;

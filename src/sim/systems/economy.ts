@@ -226,8 +226,7 @@ export function moveWorker(game: GameState, v: Person, to: number) {
         game.world,
         from,
         target,
-        false,
-        (at) => game.barriers.has(at) || cliff(game.world, at),
+        { blocked: (at) => game.barriers.has(at) || cliff(game.world, at) },
       ) ?? []) {
         directions.set(from, step);
         from = step;

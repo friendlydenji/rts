@@ -65,7 +65,7 @@ test("two islands have distinct landmasses, sandy beaches and connected naval ro
       game.action(id, { op: "build", kind: "Boatyard" });
       assert.ok(game.getRealm(id).works.some((w) => w.kind === "Boatyard"));
     }
-    assert.ok(route(game.world, game.port(a), game.port(b), true));
+    assert.ok(route(game.world, game.port(a), game.port(b), { sea: true }));
   }
 });
 

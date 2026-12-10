@@ -628,8 +628,7 @@ export class MapCommands {
         this.map,
         this.town!,
         v,
-        false,
-        (p) => walls.has(p) || gates.has(p) || cliff(this.map, p),
+        { blocked: (p) => walls.has(p) || gates.has(p) || cliff(this.map, p) },
       ),
     );
     return reach

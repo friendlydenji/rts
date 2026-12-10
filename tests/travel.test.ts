@@ -59,7 +59,7 @@ test("long land and coastal routes reach the requested time scales in adverse we
     const coast = makeWorld(seed, "Tidal Coast", size);
     const shore = cell(size - 2, 4),
       farShore = cell(size - 2, size - 5);
-    const voyage = route(coast, shore, farShore, true)!;
+    const voyage = route(coast, shore, farShore, { sea: true })!;
     const calm = seconds(coast, shore, voyage, true, "Clear");
     const storm = seconds(coast, shore, voyage, true, "Storm");
     assert.ok(calm < storm && storm >= 3 * YEAR && storm <= 4 * YEAR);

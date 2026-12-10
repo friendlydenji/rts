@@ -80,8 +80,9 @@ export function stepSeconds(
   sea: boolean,
   weather: Weather,
   exhausted = false,
+  terrainKnown = true,
 ) {
-  const ground = w.tiles.ground(to);
+  const ground = terrainKnown ? w.tiles.ground(to) : "meadow";
   const start = xy(from), end = xy(to);
   const latitude = end.z - start.z;
   const distance = latitude && end.x !== start.x ? Math.SQRT2 : 1;
@@ -117,7 +118,7 @@ export function stepSeconds(
     (sea ? 5.5 : 8.2) *
     paceOf(w) *
     terrain *
-    (sea
+    (sea || !terrainKnown
       ? 1
       : 1 -
         Math.min(

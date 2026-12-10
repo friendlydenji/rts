@@ -29,7 +29,7 @@ function checkedRoute(world: World, from: number, to: number, sea = false, block
     const terrain = world.tiles.ground(at);
     return !blocked.has(at) && (sea ? terrain === "river" || terrain === "bridge" : terrain !== "river");
   };
-  const path = route(world, from, to, sea, (at) => blocked.has(at));
+  const path = route(world, from, to, { sea, blocked: (at) => blocked.has(at) });
   let at = from;
   for (const next of path ?? []) {
     const a = xy(at), b = xy(next);
@@ -70,7 +70,7 @@ function suite(template: string, size: number) {
   if (best.length) {
     sea.push(checkedRoute(world, best.from, best.to, true));
     // Same shore, ends swapped, and a cell on land (no water route).
-    sea.push(route(world, best.to, best.from, true), route(world, best.from, sites[0], true));
+    sea.push(route(world, best.to, best.from, { sea: true }), route(world, best.from, sites[0], { sea: true }));
   }
   // A blocked callback must be honored and must not leak into the next call.
   const wall = new Set(land[0]?.slice(3, 40));
@@ -174,7 +174,7 @@ test("a route exists exactly when the terrain joins the cells, on islands and on
     }
     for (const sea of [false, true])
       for (let i = 0; i + 1 < cells.length; i += 2) {
-        const found = route(world, cells[i], cells[i + 1], sea) !== null;
+        const found = route(world, cells[i], cells[i + 1], { sea }) !== null;
         assert.equal(found, connected(world, cells[i], cells[i + 1], sea), `${template} ${sea} ${i}`);
       }
   }
@@ -186,10 +186,10 @@ test("a route to the cell you stand on is empty, and a search may start inside t
   assert.deepEqual(route(world, a, a), []);
   const plain = route(world, a, b)!;
   let inner: number[] | null = null;
-  const nested = route(world, a, b, false, () => {
+  const nested = route(world, a, b, { blocked: () => {
     inner ??= route(world, a, b);
     return false;
-  });
+  } });
   assert.deepEqual(nested, plain);
   assert.deepEqual(inner, plain);
   assert.deepEqual(route(world, a, b), plain, "the shared memory is still sound afterwards");

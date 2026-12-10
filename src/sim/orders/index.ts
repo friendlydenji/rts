@@ -1,3 +1,4 @@
+import { survey } from "../systems/knowledge";
 import { xy } from "../../world";
 import { type Action, GameState, need, range } from "../state";
 import { campaignOrders } from "./campaign";
@@ -39,6 +40,7 @@ export function action(
   if (c.op === "start") {
     need(id === game.host, "Only the host can begin.");
     game.start();
+    for (const player of game.players.values()) survey(game, player);
     return;
   }
   need(

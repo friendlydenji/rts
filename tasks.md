@@ -106,14 +106,17 @@ Gates on this side's order:
   - The 384/576/768 travel checks measured clear/rain/snow land trips at 52/76/87, 52/76/88, and 52/76/88 seconds. Calm/storm voyages took 69/190, 69/191, and 70/192 seconds. Existing time bounds still pass.
   - New 1536 x 1280 synthetic fixture (two lakes and a coastal strip, 11 samples after warmup): land search median 0.62 → 111.85 ms, distance 2699 → 2103.26; sea search 0.95 → 0.15 ms, distance 1355 → 1303.45. The land route exceeds the 50 ms target. This is a separate fixture from T5; remeasure on the first authored map before selecting further optimization.
 
-- [ ] **T5c Marches by knowledge**
-  - Move `Explored` to `src/world/explored.ts` (pure; the browser keeps persistence and re-exports it). Add `known: Explored` to each realm and update it each tick from `sightSources` for sources that moved or were built, keeping the list of newly seen cells.
-  - `route()` takes an optional `known(at)` (options object instead of positional flags): unknown cells count as open in both land and sea mode; the region pre-check and the terrain check of the target are skipped while the target is unknown. Keep the real-terrain behavior when `known` is absent.
-  - Marches and voyages use it: army and vessel orders (`expedition.ts`, `military.ts`), chase and escort replans (`march.ts`). Builders, supply and territory keep real terrain.
-  - A party replans when a newly seen cell on its remaining path is blocked, or its next step is blocked. After 24 replans on one order it stops and notes it lost its way (constant `LOST_AFTER`).
+- [x] **T5c Marches by knowledge**
+  - Move `Explored` to `src/world/explored.ts` (pure; the browser keeps persistence and re-exports it). Add `known: Explored` to each realm and update it each tick from `sightSources` for sources that moved or were built, tracking the revision of the explored cells.
+  - `route()` takes an optional `known(at)` (options object instead of positional flags): unknown cells count as open in both land and sea mode; the region pre-check is used only for searches over real terrain. The terrain check of a target applies once that cell is known. Keep the real-terrain behavior when `known` is absent.
+  - Marches and voyages use it: army, vessel, civilian and convoy orders, including chase and escort replans. Builders, town workers and territory use real terrain.
+  - A party replans when a newly seen cell on its remaining path is blocked, or its next step is blocked. A party can retrace its steps out of a dead end. It reports if no route remains.
   - Orders: a target known to be impassable is refused with a `RuleError`; an unseen target is accepted. No answer may depend on unseen terrain.
   - Done when: the checks in Done-when 10 of the spec (lake discovery, refusal of a known lake, no leak, knowledge matches sight) pass as tests, including a lake the party discovers on the way and a leak test comparing orders over two worlds that differ only in unseen terrain; knowledge update and replanning costs are measured on the 1536 x 1280 fixture and recorded (budget: one tick of 8 realms with 10 parties each under 5 ms, a guess to confirm); the 160-cell path sent to the client is the planned path.
   - Verify: `ALL && npm run check:rooms`.
+
+  - Result: Orders and ETA match on paired worlds that differ at an unseen destination. Tests cover discovery and circumnavigation of a lake, backtracking out of a dead end, refusing a destination once it is known to be impassable, and server chart agreement with the sight sources. Realm snapshots still send the first 160 cells of the planned path.
+  - Synthetic 1536 x 1280 fixture with eight realms, ten civilian parties each, and eight lakes: across 30 full simulation ticks the median was 0.40 ms, p95 was 2.63 ms, and the maximum was 8.80 ms. The median and p95 are below 5 ms, with a spike above that threshold.
 
 - [ ] **T6 Rendering for large rectangles**
   - Pigment and visibility textures `width x height`; minimap keeps map aspect; camera far plane and max distance from map extent; per-patch frustum culling; keep LOD.

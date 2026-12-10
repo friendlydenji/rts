@@ -66,7 +66,7 @@ export function findPath(
   to: number,
   sea = false,
 ) {
-  return route(game.world, from, to, sea, (at) => !passable(game, p, at, sea));
+  return route(game.world, from, to, { sea, blocked: (at) => !passable(game, p, at, sea) });
 }
 export function occupiedCells(game: GameState) {
   const occupied = new Map<number, Building | "reserved">();

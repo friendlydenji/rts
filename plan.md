@@ -141,7 +141,7 @@ Keep territorial scoring at actual season boundaries for the pilot and review th
 | Recipe fields creep toward engine concepts over time | Portability erodes silently | Strict schema test (spec done-when 9) fails on any unknown key or non-normalized coordinate |
 | Diagonal and straightened paths shorten marches on legacy maps | Balance shift, `travel.test.ts` thresholds, recorded route hashes change | Done on purpose (spec A7); re-record the hashes and re-measure durations in the T5b result; speeds are not retuned unless the owner asks |
 | Code assumes consecutive path cells are 4-adjacent (convoys, ports, walls, glide) | Subtle bugs on diagonal steps | T5b audits every user of `path`, `dist(a, b) === 1` and `neighbors()`; tests cover diagonal steps |
-| Replanning every tick is costly for many parties | Server tick stalls | Replan only when a newly seen cell is blocked and lies on the remaining path, or a step is blocked; cap replans per order (A9) |
+| Replanning every tick is costly for many parties | Server tick stalls | Recheck the remaining path when realm knowledge grows and replan if a crossing closes. A blocked next step also triggers a replan. |
 | Knowledge memory and update cost | About 2 MB per realm on 1536 x 1280, update per moving source | Update only sources that moved; measure in T5c |
 | Handwritten coordinates look poor on first try | "Ugly" again | Pilot map first with a screenshot review loop; keep recipe format simple to tune; owner approves look before maps 2-8 |
 

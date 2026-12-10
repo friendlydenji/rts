@@ -160,13 +160,18 @@ function straighten(from: number, path: number[], open: (at: number) => boolean)
   return result;
 }
 
+type RouteOptions = {
+  sea?: boolean;
+  blocked?: (at: number) => boolean;
+  known?: (at: number) => boolean;
+};
+
 /** A* with octile distance. Paths contain every crossed cell, excluding the start. */
 export function route(
   w: World,
   from: number,
   to: number,
-  sea = false,
-  blocked?: (at: number) => boolean,
+  { sea = false, blocked, known }: RouteOptions = {},
 ): number[] | null {
   const length = w.tiles.length;
   const inside = (at: number) =>
@@ -174,15 +179,14 @@ export function route(
   if (!inside(from) || !inside(to)) return null;
   const kind = w.tiles.kind;
   const ok = (p: number) =>
-    !blocked?.(p) &&
-    (sea
-      ? kind[p] === RIVER || kind[p] === BRIDGE
-      : kind[p] !== RIVER);
+    (known !== undefined && !known(p)) ||
+    (!blocked?.(p) &&
+      (sea ? kind[p] === RIVER || kind[p] === BRIDGE : kind[p] !== RIVER));
   if (!ok(to)) return null;
   if (from === to) return [];
   const straight = straightRun(from, to, ok);
   if (straight) return straight;
-  if (!joined(w, from, to, sea)) return null;
+  if (!known && !joined(w, from, to, sea)) return null;
 
   // A search started from inside `blocked` gets its own memory.
   const own = pool.busy;
