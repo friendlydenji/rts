@@ -11,13 +11,13 @@ export class Minimap {
     const movePointer = (event: PointerEvent) => {
       if (!this.world) return;
       const bounds = canvas.getBoundingClientRect();
-      const edge = this.world.size - 1;
-      const tile = (value: number) =>
-        Math.max(0, Math.min(edge, Math.floor(value * this.world!.size)));
+      const { width, height } = this.world;
+      const tile = (value: number, extent: number) =>
+        Math.max(0, Math.min(extent - 1, Math.floor(value * extent)));
       move(
         cell(
-          tile((event.clientX - bounds.left) / bounds.width),
-          tile((event.clientY - bounds.top) / bounds.height),
+          tile((event.clientX - bounds.left) / bounds.width, width),
+          tile((event.clientY - bounds.top) / bounds.height, height),
         ),
       );
     };
@@ -38,7 +38,8 @@ export class Minimap {
     const { canvas, terrain } = this;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
-    const scale = canvas.width / world.size;
+    // Square canvas until the T6 renderer gives the minimap the map's aspect.
+    const scale = canvas.width / world.width;
     if (this.world !== world) {
       this.world = world;
       terrain.width = terrain.height = canvas.width;

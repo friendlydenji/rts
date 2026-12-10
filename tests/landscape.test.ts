@@ -7,7 +7,7 @@ test("every founding site, farm, crossing and navigation location remains select
     const world = makeWorld(76392, name),
       land = new Landscape(world);
     for (let i = 0; i < world.tiles.length; i++) {
-      if (xy(i).x >= world.size) continue;
+      if (xy(i).x >= world.width) continue;
       const { x, z } = xy(i),
         point = land.point(x, z);
       assert.equal(land.location(point.x, point.z), i);

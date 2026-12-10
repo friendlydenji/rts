@@ -1,4 +1,5 @@
-import { MAP_SIZES, SEASON, type World, xy, YEAR } from "./model";
+import { mapDef, paceOf } from "../mapdefs";
+import { SEASON, type World, xy, YEAR } from "./model";
 export const WEATHER = [
   "Clear",
   "Rain",
@@ -30,7 +31,7 @@ export function climate(w: World, p: number, t: number): Weather {
   const { name } = seasonAt(w, t),
     { x, z } = xy(p);
   const region =
-    Math.floor(x / (w.size / 4)) + Math.floor(z / (w.size / 4)) * 4;
+    Math.floor(x / (w.width / 4)) + Math.floor(z / (w.height / 4)) * 4;
   let hash =
     w.seed ^
     Math.imul(1 + Math.floor(t / SEASON), 2654435761) ^
@@ -49,7 +50,7 @@ export function climate(w: World, p: number, t: number): Weather {
           ? "Wind"
           : "Clear";
   if (name === "Winter") {
-    const snow = w.template === "Frost Valley" ? 0.82 : 0.43;
+    const snow = mapDef(w.template).weather.snow;
     return r < snow
       ? "Snow"
       : r < snow + 0.06
@@ -112,7 +113,7 @@ export function stepSeconds(
           : 1;
   const speed =
     (sea ? 5.5 : 8.2) *
-    (w.size / MAP_SIZES[0]) *
+    paceOf(w) *
     terrain *
     (sea
       ? 1

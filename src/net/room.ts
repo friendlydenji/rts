@@ -1,7 +1,7 @@
 import { Client, Room } from "@colyseus/core";
 import { Game, type Action, type Options } from "../sim";
 import { roomOptions, RuleError } from "../sim/state";
-import { MAP_SIZES } from "../world";
+import { seatLimit } from "../mapdefs";
 import { loadMap, roomTerrain } from "./maps";
 
 const publicOrders = new Set(["claim", "start", "surrender", "advance"]);
@@ -41,13 +41,7 @@ export class MarchRoom extends Room {
     }
     this.game = new Game(options, undefined, terrain);
     roomTerrain.set(this.roomId, terrain.packed);
-    this.maxClients = options.solo
-      ? 1
-      : options.mapSize === MAP_SIZES[0]
-        ? 2
-        : options.mapSize === MAP_SIZES[1]
-          ? 4
-          : 8;
+    this.maxClients = seatLimit(options);
     this.onMessage("register", (client, page: unknown) => {
       if (
         !this.allow(client) ||

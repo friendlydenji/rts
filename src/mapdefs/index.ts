@@ -1,0 +1,76 @@
+import { MAPS } from "../maps";
+import { MAP_SIZES, sizeScale, TEMPLATES } from "../world/model";
+import type { MapDef } from "./def";
+
+export type { MapDef, MapLook, MapRules, MapWeather, Pace } from "./def";
+
+type LegacyName = (typeof TEMPLATES)[number];
+const plain = { cliffs: false } as const;
+const legacy = (
+  id: LegacyName,
+  rules: MapDef["rules"],
+  weather: MapDef["weather"],
+  look: MapDef["look"],
+): MapDef => ({
+  kind: "procedural",
+  id,
+  climate: MAPS[id].climate,
+  pace: "scaled",
+  rules,
+  weather,
+  look,
+});
+
+/** Every map the lobby can offer. Each legacy template is a procedural definition. */
+export const MAP_DEFS: Record<LegacyName, MapDef> = {
+  "River Basin": legacy(
+    "River Basin",
+    plain,
+    { snow: 0.43 },
+    { alpine: false, conifers: 0.19 },
+  ),
+  "Tidal Coast": legacy(
+    "Tidal Coast",
+    plain,
+    { snow: 0.43 },
+    { alpine: false, conifers: 0.19 },
+  ),
+  "Frost Valley": legacy(
+    "Frost Valley",
+    { cliffs: true },
+    { snow: 0.82 },
+    { alpine: true, conifers: 0.87 },
+  ),
+  "Trade Wind Isles": legacy(
+    "Trade Wind Isles",
+    plain,
+    { snow: 0.43 },
+    { alpine: false, conifers: 0.19 },
+  ),
+};
+export const MAP_IDS = Object.keys(MAP_DEFS) as readonly LegacyName[];
+
+/** The definition for a template name. Unknown names fall back like the generator does. */
+export const mapDef = (template: string): MapDef =>
+  MAP_DEFS[template as LegacyName] ?? MAP_DEFS["River Basin"];
+
+/** Players a room on this map can hold, before solo play is considered. */
+export function maxPlayers(template: string, mapSize: number) {
+  // Procedural maps grow with the player count: 384 for two, 576 for four, 768 for eight.
+  void template;
+  return [2, 4, 8][MAP_SIZES.findIndex((size) => size === mapSize)] ?? 0;
+}
+export const validMapSize = (template: string, mapSize: number) =>
+  maxPlayers(template, mapSize) > 0;
+/** The seat limit of a room: one seat for solo play, otherwise the map's. */
+export const seatLimit = (o: {
+  template: string;
+  mapSize: number;
+  solo: boolean;
+}) => (o.solo ? 1 : maxPlayers(o.template, o.mapSize));
+
+/** Movement pace multiplier for a world: 1 is the 384-cell map's pace. */
+export const paceOf = (
+  world: { template: string; width: number },
+  def: MapDef = mapDef(world.template),
+) => (def.pace === "scaled" ? sizeScale(world) : def.pace);

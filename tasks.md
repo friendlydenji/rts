@@ -1,0 +1,140 @@
+# Tasks: country-scale authored maps
+
+One task at a time, in order. **Execution order from here:** T5b, T5c, T7, T7b, T8, T9, T10, T11, then T6 (it needs a browser on the owner's machine), then the maps T12-T19, then T20-T21. Mark `[x]` only after the verify command passes.
+Commit each task separately (message in English). Never push.
+Verify shorthand: `ALL` = `npm run build && npm test`.
+
+## Phase 0: baseline
+
+- [x] **T0 Baseline numbers**
+  - Done when: `.tmp/country-maps/baseline.txt` records, for the 768 map: generation time in a worker, `Tiles` memory, 10 long `route()` timings, `check:zoom` draw calls and frame time, `terrainHash` time.
+  - Verify: `npm ci && ALL`, then `cat .tmp/country-maps/baseline.txt`.
+
+## Phase 1: engine
+
+- [x] **T1 Rectangular worlds and fixed stride**
+  - Replace `SIZE` with `STRIDE = 1536`; add `World.width` and `World.height`; remove `World.size`. Legacy maps get `width = height = size`.
+  - Fix every compile error: `inside`, `route`, territory, expedition, orders, vegetation, landscape, minimap, panels, main, board map key, tests.
+  - Done when: `tsc` is clean, all existing tests pass with literal cell indices fixed, no `world.size` left, `grep -rn "SIZE\b"` shows only `STRIDE`.
+  - Verify: `ALL`.
+  - Result: 66/66 tests pass, build clean. No test needed literal index fixes. Notes: `Landscape` throws on non-square maps until T6; `Explored` is now rectangular and has `has(at)`
+    (fixes `parchment.ts` reading `explored.seen` with a STRIDE-based cell index, wrong on every map size once STRIDE changed); saved charts are keyed by template and shape,
+    so charts saved by the previous build are not restored once. Legacy tiles arrays are now `size x 1536` cells (double at 768) until T2 compacts them.
+
+- [x] **T2 Compact tiles and pack format v2**
+  - Float32 elevation, fertility, depth; Uint8 kind. Pack only `width x height` cells, add a format version byte and width/height to metadata. Update `map-worker.ts` length check.
+  - Done when: `map-cache.test.ts` round-trips a rectangular fixture; memory per cell is 13 bytes; fingerprint stays stable across two runs.
+  - Verify: `node --import tsx --test tests/map-cache.test.ts`, then `ALL`.
+  - Result: 71/71 tests pass, build clean. Tiles are 13 bytes per cell; the pack starts with a format byte (`PACK_FORMAT = 2`) and unpacking rejects another format or length.
+    768 River Basin: pack 14.7 MB -> 7.7 MB, tiles array 15.3 MB (stride now 1536), terrainHash 191 -> 128 ms, generation unchanged (~1.5 s).
+    The browser worker now checks length with `packedLength()`. `packWorld(world)` is exported so tests can pack any world, including rectangular ones.
+
+- [x] **T3 MapDef registry and flags**
+  - Add `src/mapdefs/def.ts` and `index.ts`. Wrap the four legacy templates as procedural defs. Replace `TEMPLATES`, `MAP_SIZES` checks, player-cap ternaries (`state.ts`, `room.ts`) with `def.seats`. Replace every `template === "Frost Valley"` with def flags (`cliffs`, snow bias, alpine look, forest density).
+  - Done when: legacy behavior is unchanged (cliff, snow odds, tree density identical for Frost Valley); `grep -rn '"Frost Valley"' src web` finds only the def.
+  - Verify: `ALL`.
+  - Result: 78/78 tests pass, build clean. `src/mapdefs/{def,index}.ts` hold the registry (`MAP_DEFS`, `mapDef`, `maxPlayers`, `seatLimit`, `validMapSize`). Flags so far: `rules.cliffs`,
+    `weather.snow`, `look.alpine`, `look.conifers`; `guns` joins in T8. `"Frost Valley"` now appears only in `maps.ts`, `world/model.ts` and the definition.
+    A test fails on any `template === "<name>"` comparison in `src` or `web`. The lobby still lists `TEMPLATES`; it switches to the registry in T11.
+
+- [x] **T4 Per-map pace**
+  - `pace: "scaled" | number`. `stepSeconds` and party sight radius read it. Legacy keeps `size / 384`.
+  - Done when: `travel.test.ts` still passes for legacy; a new test shows a fixed-pace 1024 x 1024 fixture has marches about 2.7x longer than a scaled one of the same size.
+  - Verify: `ALL`.
+  - Result: all tests pass, build clean. `MapDef.pace` is `"scaled" | number`; `paceOf(world)` feeds `stepSeconds` and party sight radius. Legacy defs are `"scaled"`, so behavior is identical.
+    The fixed-number branch is covered by a unit test on a fixture def only; it is exercised end to end once a recipe map exists (T7). Relief thresholds (`cliff`, tropical palm height)
+    still use `sizeScale`: terrain height scales with the generator's map size, so recipe maps will need an explicit relief scale in their definition (T7).
+
+- [x] **T5 Pathfinding budget** (route speed-up done; the 50 ms budget is NOT met for the longest route, see Result)
+  - Reuse typed buffers across `route()` calls (no per-call whole-map allocation). Benchmark a corner-to-corner land route and a sea route on a 1536 x 1280 fixture. Water cells are named `river` in the code, so `route(sea=true)` is the ocean-voyage pathfinder (as `travel.test.ts` uses it); benchmark it between shore cells, not between sites. If over the route budget, add a cluster layer or an expansion cap.
+  - Done when: benchmark in `.tmp/country-maps/route-bench.txt` is within budget; route results on legacy maps are unchanged (same paths in a regression test).
+  - Verify: `ALL`.
+  - Result: 87/87 tests pass, build clean, legacy paths byte-identical to the recorded ones (`tests/route.test.ts`, 5 maps, land, water and blocked-callback cases).
+    `route()` now reuses one pool of typed arrays (stamped per search) instead of allocating two whole-map arrays per call, runs its heap on typed arrays with the same sift rules,
+    compares terrain codes instead of strings, and refuses cells in another connected region at once (regions are labeled once per map and mode, about 35-70 ms the first time on 1536 x 1280).
+    Synthetic 1536 x 1280 fixture (`.tmp/country-maps/route-bench-*.txt`), median ms, before -> after: farthest land route (2499 steps) 162 -> 82; short route 4.4 -> 0.0;
+    unreachable target 361 -> 0.0; sea route 2.9 -> 0.5. Not met: the farthest land route is still above the 50 ms budget (A* expands about 290 k cells around the fixture's lakes).
+    Options if it matters on a real map: a cluster layer (as planned), a smarter heuristic (changes paths, so legacy would need its own), or accept ~80 ms for a rare cross-country order.
+    Re-measure on the first real recipe map (T12) before building anything: the fixture is lake-heavy noise and real maps may be much easier.
+    Pre-warm the labels when a room starts if the first-call stall shows up in play (not done).
+
+- [ ] **T5b Straight movement**
+  - `route()` becomes 8-direction: a diagonal step needs both side cells open (no corner cutting), costs 14 against 10 for a side step in the search, and the heuristic is octile. After the search, straighten the path by line of sight (honoring `blocked` and the terrain rules) and expand each run into cells along the straight line.
+  - `stepSeconds` charges a diagonal step the longer time (x 1.414). Audit every user of `path`, `dist(a, b) === 1`, `neighbors()` and `route()` (convoys, ports, walls, chase and escort, glide in `web/`) for the assumption that consecutive path cells are 4-adjacent.
+  - Region labels (`joined`) stay as they are; add a test that proves labels and routes still agree.
+  - Done when: open-ground routes satisfy the straightness criterion in Done-when 10 of the spec; no path cuts a corner (property test on all four legacy maps); `route.test.ts` golden hashes are re-recorded and the old and new total step cost on the same site pairs is reported (never longer); `travel.test.ts` thresholds are re-measured and the new values written in the result; benchmark rerun on the 1536 x 1280 fixture and recorded.
+  - Verify: `ALL`.
+
+- [ ] **T5c Marches by knowledge**
+  - Move `Explored` to `src/world/explored.ts` (pure; the browser keeps persistence and re-exports it). Add `known: Explored` to each realm and update it each tick from `sightSources` for sources that moved or were built, keeping the list of newly seen cells.
+  - `route()` takes an optional `known(at)` (options object instead of positional flags): unknown cells count as open in both land and sea mode; the region pre-check and the terrain check of the target are skipped while the target is unknown. Keep the real-terrain behavior when `known` is absent.
+  - Marches and voyages use it: army and vessel orders (`expedition.ts`, `military.ts`), chase and escort replans (`march.ts`). Builders, supply and territory keep real terrain.
+  - A party replans when a newly seen cell on its remaining path is blocked, or its next step is blocked. After 24 replans on one order it stops and notes it lost its way (constant `LOST_AFTER`).
+  - Orders: a target known to be impassable is refused with a `RuleError`; an unseen target is accepted. No answer may depend on unseen terrain.
+  - Done when: the checks in Done-when 10 of the spec (lake discovery, refusal of a known lake, no leak, knowledge matches sight) pass as tests, including a lake the party discovers on the way and a leak test comparing orders over two worlds that differ only in unseen terrain; knowledge update and replanning costs are measured on the 1536 x 1280 fixture and recorded (budget: one tick of 8 realms with 10 parties each under 5 ms, a guess to confirm); the 160-cell path sent to the client is the planned path.
+  - Verify: `ALL && npm run check:rooms`.
+
+- [ ] **T6 Rendering for large rectangles**
+  - Pigment and visibility textures `width x height`; minimap keeps map aspect; camera far plane and max distance from map extent; per-patch frustum culling; keep LOD.
+  - Done when: a 1536 x 1280 fixture renders in `check:zoom` with recorded draw calls and frame times in `.tmp/`; legacy maps are visually unchanged.
+  - Verify: `ALL && npm run check:zoom && npm run check:render`.
+
+- [ ] **T7 Recipe format, schema and rasterizer**
+  - Define the portable JSON recipe (see plan "Data model"), `src/mapdefs/schema.ts` strict validator (fixed key list, coordinates in 0..1, known `version`), the `.ts` `MapDef` that imports a recipe, and the rasterizer pipeline from plan.md with smooth site clearing and the shared site-resource placement.
+  - Prove JSON import works in all four runtimes: `tsc` (add `resolveJsonModule` to `tsconfig.json` if needed), `tsx` tests, the esbuild server and worker bundles, and Vite. If one fails, load through `JSON.parse` behind the same schema check.
+  - Determinism rules: no `Math.sin/hypot` in the rasterizer path unless proven identical across Node and browser.
+  - Done when: a 64 x 96 fixture recipe yields identical fingerprint twice; coast, ridge, river and lake each have a unit test; invalid recipes (unknown key, coordinate outside 0..1, unknown version) are rejected with a message naming the field; a 1536 x 1280 fixture generates within the generation budget; the fixture loads in all four runtimes.
+  - Verify: `node --import tsx --test tests/recipe.test.ts`, then `ALL`.
+
+- [ ] **T7b Bake export**
+  - Add `scripts/bake.ts` and `"bake": "node --import tsx scripts/bake.ts"` to `package.json`. Usage: `npm run bake -- <mapId> --size WxH [--seed n] [--out dir]`. It reuses the rasterizer and writes `height16.raw`, the mask files and `bake.json` as described in plan "Data model". Any integer size is accepted (`2^n + 1` included); a clear error for sizes below 33 or above the world limit.
+  - Done when: `tests/bake.test.ts` bakes the fixture at 129 x 129 and at a rectangular size, checks every file length, checks `bake.json` min/max height against the RAW data, and checks two bakes with the same seed are byte-identical.
+  - Verify: `node --import tsx --test tests/bake.test.ts`, then `ALL`.
+
+- [ ] **T8 Rule flags: guns**
+  - Audit `workshop` choice (`orders/economy.ts`, `panels.ts`), Gunner recruitment, economy and march uses. With `guns: false`, the workshop only offers carts and Gunner cannot be recruited or appear.
+  - Done when: a test on a `guns: false` fixture rejects the guns workshop product and Gunner orders with a `RuleError`; `guns: true` unchanged.
+  - Verify: `ALL`.
+
+- [ ] **T9 Climate zones**
+  - Weather reads `def.zones` (rectangles or polygons with snow, drought, storm biases). Legacy defs get a default zone table that reproduces current odds exactly.
+  - Done when: `climate.test.ts` passes unchanged for legacy; a new test shows a two-zone fixture yields different winter snow rates north and south.
+  - Verify: `ALL`.
+
+- [ ] **T10 Many sites, many objectives**
+  - Audit all `world.sites` and `world.objectives` users (about 25). Support N sites >= seats and any objective count. Lobby site choice, scoring, minimap, capture, and view code are tested with 14 sites and 12 objectives.
+  - Done when: a test game with 14 sites and 6 seats starts, claims, and scores; no code assumes 8 or 5.
+  - Verify: `ALL && npm run check:rooms`.
+
+- [ ] **T11 Lobby and docs for fixed-size maps**
+  - Lobby lists legacy and country maps; the card shows size, seats and flags; map-size selector hidden for recipe maps; preview regenerates through the existing worker path.
+  - Done when: a fixture recipe map can be created, joined and started in a room; `check:browser` extended to start one.
+  - Verify: `ALL && npm run check:browser`.
+
+## Phase 2: maps (one per task, in this order)
+
+Each map task: write `src/mapdefs/<id>.recipe.json` (geography only, with `notes`) and `src/mapdefs/<id>.ts` (seats, flags, pace, zone weather), add it to the registry, extend `tests/maps-catalogue.test.ts` (size, seats, sites, objectives, reachability, determinism, schema/portability check), run `npm run bake` once to confirm the map exports, render overview and close-up screenshots to `.tmp/country-maps/shots/<id>-*.png`, add a row to the `docs/rules.md` map table.
+**After T12 stop and show the owner the screenshots and a playtest note (marches, rations). Tune before T13.**
+
+- [ ] **T12 Akitsu Isles** (1024 x 1536, 8 seats, guns). Done when: catalogue test passes; sea lane and high pass both used by a test route; owner approves the look.
+- [ ] **T13 Heptarchy Isles** (896 x 1152, 7 seats, no guns).
+- [ ] **T14 Sea of Isles** (1024 x 768, 6 seats, no guns). Extra check: every island site reachable by sea.
+- [ ] **T15 Middle Kingdoms** (1280 x 1024, 8 seats, no guns). Extra check: bridges or fords exist on both rivers; the pass is the only land link between the west highland and the plain.
+- [ ] **T16 Spine Peninsula** (640 x 1536, 6 seats, guns).
+- [ ] **T17 Ember Coast** (768 x 1792, 8 seats, guns, tropical). Extra check: tropical seasons and zone weather work.
+- [ ] **T18 The Long Realm** (768 x 1792, 8 seats, guns). Extra check: snow gradient north to south; barrier pass and causeway are the only land links.
+- [ ] **T19 Old Continent** (1536 x 1280, 8 seats, guns). Extra check: generation time, route time, frame time inside budgets; record numbers.
+
+Verify for every map task: `ALL && npm run check:render`.
+
+## Phase 3: finish
+
+- [ ] **T20 Full verification and review**
+  - Run the full suite plus `check:rooms`, `check:browser`, `check:zoom`, `check:render`. Review the whole diff for bugs, regressions and leftovers. Run `interrogate` on the final diff.
+  - Done when: all pass and any unverified item is listed honestly in the report.
+  - Verify: `ALL && npm run check:rooms && npm run check:browser`.
+
+- [ ] **T21 Docs and cleanup**
+  - Update `docs/architecture.md`, `docs/rules.md`, README map list and a two-line `npm run bake` note. Add ADRs 0017 (portable recipes and bake), 0018, 0019. Delete `.tmp/country-maps/`.
+  - Done when: docs match the code, no new `.md` outside the allowed list, `.tmp/` is not tracked.
+  - Verify: `git status` shows only intended changes; `git check-ignore .tmp`.

@@ -53,3 +53,39 @@ test("a saved chart comes back for the same game and not for a restarted one", (
   assert.equal(loadExplored(8, 40, "A", 130), undefined, "another map");
   delete (globalThis as any).localStorage;
 });
+
+test("a rectangular chart clips to its own width and height", () => {
+  const e = new Explored(40, 20);
+  assert.equal(e.seen.length, 40 * 20);
+  assert.ok(e.mark([[cell(39, 19), 4]]));
+  assert.equal(e.count, 15);
+  assert.ok(e.seen[19 * 40 + 39]);
+  const copy = Explored.decode(40, e.encode(), 20)!;
+  assert.deepEqual(copy.seen, e.seen);
+  assert.equal(Explored.decode(20, e.encode(), 40)?.count, e.count, "same cell count, other shape, still decodes");
+  assert.equal(Explored.decode(40, e.encode(), 21), undefined, "other cell count is rejected");
+});
+
+test("has() reads world cell indices, which use the fixed row length rather than the chart width", () => {
+  const e = new Explored(40, 20);
+  e.mark([[cell(10, 5), 2]]);
+  assert.ok(e.has(cell(10, 5)) && e.has(cell(12, 5)) && e.has(cell(10, 3)));
+  assert.ok(!e.has(cell(13, 5)) && !e.has(cell(10, 8)));
+  assert.ok(!e.has(cell(45, 5)), "past the chart width");
+  assert.ok(!e.has(cell(5, 25)), "past the chart height");
+});
+
+test("charts of two maps with the same seed and size are kept apart by template", () => {
+  const store = new Map<string, string>();
+  (globalThis as any).localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+  };
+  const e = new Explored(40, 20);
+  e.mark([[cell(5, 5), 3]]);
+  saveExplored(7, "A", 100, e, "River Basin");
+  assert.equal(loadExplored(7, 40, "A", 110, 20, "River Basin")?.count, e.count);
+  assert.equal(loadExplored(7, 40, "A", 110, 20, "Tidal Coast"), undefined);
+  assert.equal(loadExplored(7, 40, "A", 110, 25, "River Basin"), undefined, "other height");
+  delete (globalThis as any).localStorage;
+});

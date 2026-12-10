@@ -3,7 +3,7 @@ import { inside, land } from "../../settlement";
 import {
   BUILDINGS,
   GOODS,
-  SIZE,
+  STRIDE,
   dist,
   emptyStock,
   neighbors,
@@ -70,9 +70,9 @@ export const settlementOrders = {
       if (
         ["Smithy", "Workshop", "Stable", "Barracks", "Granary"].includes(kind)
       )
-        pos = (center.z + 2) * SIZE + center.x + 4;
+        pos = (center.z + 2) * STRIDE + center.x + 4;
       if (kind === "Gate" || kind === "Walls")
-        pos = (center.z + 7) * SIZE + center.x;
+        pos = (center.z + 7) * STRIDE + center.x;
       if (kind === "Boatyard") pos = port(game, p);
       need(
         !p.works.some((w) => w.kind === kind),

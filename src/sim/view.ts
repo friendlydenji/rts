@@ -5,7 +5,6 @@ import {
 } from "../population";
 import {
   JOBS,
-  MAP_SIZES,
   REGISTER_SIZE,
   SEASON,
   TROOPS,
@@ -15,6 +14,7 @@ import {
   seasonAt,
   stepSeconds,
 } from "../world";
+import { paceOf } from "../mapdefs";
 import { GameState, efficiency, type Realm } from "./state";
 import { serviceSummary } from "./service-summary";
 import { domain, townRadius } from "./systems/territory";
@@ -38,7 +38,7 @@ export function sightSources(game: GameState, p: Realm): [number, number][] {
     if (party.owner === p.id)
       sources.push([
         party.at,
-        Math.min(14, Math.round((6 * game.world.size) / MAP_SIZES[0])),
+        Math.min(14, Math.round(6 * paceOf(game.world))),
       ]);
   return sources;
 }

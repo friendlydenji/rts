@@ -1,10 +1,12 @@
+import { mapDef } from "./mapdefs";
 import {
   cell,
   xy,
   dist,
   neighbors,
   COST,
-  SIZE,
+  STRIDE,
+  sizeScale,
   type World,
   type Building,
 } from "./world";
@@ -27,13 +29,13 @@ export interface Placement {
 export const inside = (world: World, at: number) =>
   Number.isInteger(at) &&
   at >= 0 &&
-  xy(at).x < world.size &&
-  xy(at).z < world.size;
+  xy(at).x < world.width &&
+  xy(at).z < world.height;
 
 export const cliff = (world: World, at: number) =>
-  world.template === "Frost Valley" &&
+  mapDef(world.template).rules.cliffs &&
   world.tiles.ground(at) === "rock" &&
-  world.tiles.elevation[at] >= 30 * (world.size / 384);
+  world.tiles.elevation[at] >= 30 * sizeScale(world);
 
 export const land = (world: World, at: number) =>
   inside(world, at) && world.tiles.ground(at) !== "river" && !cliff(world, at);
@@ -57,7 +59,7 @@ export function footprint(kind: Building, at: number) {
   for (let dz = -(dimensions[1] >> 1); dz <= dimensions[1] >> 1; dz++)
     for (let dx = -(dimensions[0] >> 1); dx <= dimensions[0] >> 1; dx++)
       result.push(
-        x + dx < 0 || x + dx >= SIZE || z + dz < 0 ? -1 : cell(x + dx, z + dz),
+        x + dx < 0 || x + dx >= STRIDE || z + dz < 0 ? -1 : cell(x + dx, z + dz),
       );
   return result;
 }

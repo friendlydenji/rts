@@ -370,9 +370,9 @@ export function found(game: GameState, p: Realm, c: Action, at: number) {
         for (const dx of span ? [-span, span] : [0]) {
           if (
             point.x + dx < 0 ||
-            point.x + dx >= game.world.size ||
+            point.x + dx >= game.world.width ||
             point.z + dz < 0 ||
-            point.z + dz >= game.world.size
+            point.z + dz >= game.world.height
           )
             continue;
           const v = cell(point.x + dx, point.z + dz);

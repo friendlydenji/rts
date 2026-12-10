@@ -1,6 +1,6 @@
 import { checkPlacement, cliff, enclosure } from "../../settlement";
 import {
-  SIZE,
+  STRIDE,
   TOWN_RADIUS,
   dist,
   emptyStock,
@@ -133,8 +133,8 @@ export function port(game: GameState, p: Realm) {
   let closest = -1,
     distance = Infinity;
   for (let at = 0; at < game.world.tiles.length; at++) {
-    const x = at % SIZE;
-    if (x >= game.world.size || game.world.tiles.ground(at) !== "river")
+    const x = at % STRIDE;
+    if (x >= game.world.width || game.world.tiles.ground(at) !== "river")
       continue;
     const next = dist(at, base);
     if (
@@ -142,7 +142,7 @@ export function port(game: GameState, p: Realm) {
       neighbors(at).some(
         (n) =>
           n < game.world.tiles.length &&
-          n % SIZE < game.world.size &&
+          n % STRIDE < game.world.width &&
           game.world.tiles.ground(n) === "river",
       )
     ) {

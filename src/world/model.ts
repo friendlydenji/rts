@@ -1,4 +1,5 @@
-export const SIZE = 768;
+/** Row length of every cell index. Maps narrower than this carry unused padding cells. */
+export const STRIDE = 1536;
 export const MAP_SIZES = [384, 576, 768] as const;
 export const TEMPLATES = [
   "River Basin",
@@ -113,8 +114,10 @@ export function random(seed: number) {
     return n / 4294967296;
   };
 }
-export const cell = (x: number, z: number) => z * SIZE + x;
-export const xy = (p: number) => ({ x: p % SIZE, z: Math.floor(p / SIZE) });
+/** Legacy maps scale distances, speeds and relief with their edge length. */
+export const sizeScale = (world: { width: number }) => world.width / MAP_SIZES[0];
+export const cell = (x: number, z: number) => z * STRIDE + x;
+export const xy = (p: number) => ({ x: p % STRIDE, z: Math.floor(p / STRIDE) });
 export function dist(a: number, b: number) {
   const p = xy(a),
     q = xy(b);
@@ -124,9 +127,9 @@ export function neighbors(p: number) {
   const { x, z } = xy(p);
   return [
     x > 0 ? p - 1 : -1,
-    x < SIZE - 1 ? p + 1 : -1,
-    z > 0 ? p - SIZE : -1,
-    z < SIZE - 1 ? p + SIZE : -1,
+    x < STRIDE - 1 ? p + 1 : -1,
+    z > 0 ? p - STRIDE : -1,
+    z < STRIDE - 1 ? p + STRIDE : -1,
   ].filter((i) => i >= 0);
 }
 export const TERRAINS = [
@@ -151,14 +154,14 @@ const TERRAIN_CODE = Object.fromEntries(
  */
 export class Tiles {
   readonly kind: Uint8Array;
-  readonly elevation: Float64Array;
-  readonly fertility: Float64Array;
-  readonly depth: Float64Array;
+  readonly elevation: Float32Array;
+  readonly fertility: Float32Array;
+  readonly depth: Float32Array;
   constructor(readonly length: number) {
     this.kind = new Uint8Array(length).fill(TERRAIN_CODE.river);
-    this.elevation = new Float64Array(length);
-    this.fertility = new Float64Array(length);
-    this.depth = new Float64Array(length).fill(1);
+    this.elevation = new Float32Array(length);
+    this.fertility = new Float32Array(length);
+    this.depth = new Float32Array(length).fill(1);
   }
   /** The terrain at a cell, or undefined for an index outside the map. */
   ground(at: number): Terrain {
@@ -179,7 +182,8 @@ export interface Site {
   forage: number;
 }
 export interface World {
-  size: number;
+  width: number;
+  height: number;
   seed: number;
   template: string;
   climateType: "Temperate" | "Tropical";

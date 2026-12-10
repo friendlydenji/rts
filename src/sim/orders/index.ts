@@ -1,4 +1,4 @@
-import { SIZE } from "../../world";
+import { xy } from "../../world";
 import { type Action, GameState, need, range } from "../state";
 import { campaignOrders } from "./campaign";
 import { type OrderHandler, type OrderResult } from "./context";
@@ -47,7 +47,11 @@ export function action(
   );
   const at = () => {
     const position = range(c.at, 0, game.world.tiles.length - 1);
-    need(position % SIZE < game.world.size, "Choose a location on the map.");
+    const { x, z } = xy(position);
+    need(
+      x < game.world.width && z < game.world.height,
+      "Choose a location on the map.",
+    );
     return position;
   };
   const handle = handlers.get(c.op);

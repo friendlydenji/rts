@@ -98,7 +98,7 @@ export class Parchment {
       u = (((clientX - r.left) / r.width) * this.canvas.width - x) / side,
       v = (((clientY - r.top) / r.height) * this.canvas.height - y) / side;
     if (u < 0 || v < 0 || u >= 1 || v >= 1) return undefined;
-    return cell(Math.floor(u * this.world.size), Math.floor(v * this.world.size));
+    return cell(Math.floor(u * this.world.width), Math.floor(v * this.world.height));
   }
 
   /** Redraw when what is known, the units or the window changed. */
@@ -142,7 +142,7 @@ export class Parchment {
   }
 
   private paintLand(world: World) {
-    const size = world.size,
+    const size = world.width,
       px = size * SCALE,
       { land } = this,
       names = Object.keys(GROUND),
@@ -288,7 +288,7 @@ export class Parchment {
     this.frame = { x, y, side };
     const toPx = (at: number) => {
       const p = xy(at);
-      return [x + ((p.x + 0.5) / world.size) * side, y + ((p.z + 0.5) / world.size) * side];
+      return [x + ((p.x + 0.5) / world.width) * side, y + ((p.z + 0.5) / world.height) * side];
     };
     // Faint graticule, so the blank parchment still reads as a chart.
     ctx.strokeStyle = "rgba(74,56,32,.14)";
@@ -314,7 +314,7 @@ export class Parchment {
     ctx.strokeRect(x - 6 * dpr, y - 6 * dpr, side + 12 * dpr, side + 12 * dpr);
     ctx.lineWidth = dpr;
     ctx.strokeRect(x - 11 * dpr, y - 11 * dpr, side + 22 * dpr, side + 22 * dpr);
-    const known = (at: number) => explored.seen[at] > 0,
+    const known = (at: number) => explored.has(at),
       r = snapshot?.realm,
       mark = (at: number, color: string, radius: number, diamond = false) => {
         const [px, py] = toPx(at);
@@ -351,7 +351,7 @@ export class Parchment {
     ctx.font = `italic 600 ${Math.round(20 * dpr)}px Georgia, "Times New Roman", serif`;
     ctx.fillText("The Known Lands", x + 18 * dpr, y + 34 * dpr);
     ctx.font = `${Math.round(12 * dpr)}px Georgia, serif`;
-    const share = Math.round((100 * explored.count) / (world.size * world.size));
+    const share = Math.round((100 * explored.count) / (world.width * world.height));
     ctx.fillText(`Surveyed ${share || explored.count ? Math.max(1, share) : 0}%`, x + 18 * dpr, y + 54 * dpr);
     const cx = x + side - 46 * dpr,
       cy = y + side - 46 * dpr,

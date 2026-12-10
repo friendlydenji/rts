@@ -7,7 +7,7 @@ import {
 } from "../maps";
 import {
   MAP_SIZES,
-  SIZE,
+  STRIDE,
   cell,
   random,
   type Site,
@@ -21,7 +21,7 @@ export function makeWorld(
   size = MAP_SIZES[0] as number,
 ): World {
   const rng = random(seed),
-    tiles = new Tiles(size * SIZE);
+    tiles = new Tiles(size * STRIDE);
   const layout = MAPS[template as keyof typeof MAPS] ?? MAPS["River Basin"];
   const mid = Math.floor(size / 2);
   const scaled = (n: number) => Math.round((n * (size - 1)) / 28);
@@ -40,8 +40,7 @@ export function makeWorld(
         26 * noise(size, z, 0.027, 258) +
         10 * Math.sin((z * 0.07) / scale));
   for (let z = 0; z < size; z++)
-    for (let x = 0; x < SIZE; x++) {
-      if (x >= size) continue;
+    for (let x = 0; x < size; x++) {
       const u = (x * 28) / (size - 1),
         v = (z * 28) / (size - 1);
       const relief = noise(x, z, 0.02, 720),
@@ -149,7 +148,7 @@ export function makeWorld(
             ),
           )
         : 0.35;
-      const index = z * SIZE + x;
+      const index = z * STRIDE + x;
       tiles.setGround(index, ground);
       tiles.elevation[index] = elevation;
       tiles.depth[index] = water ? depth : 0;
@@ -223,7 +222,8 @@ export function makeWorld(
   for (const p of objectives)
     if (tiles.ground(p) === "river") tiles.setGround(p, "bridge");
   return {
-    size,
+    width: size,
+    height: size,
     seed,
     template,
     climateType: layout.climate,

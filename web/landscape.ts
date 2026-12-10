@@ -1,5 +1,6 @@
 import * as T from "three";
 import { cell, xy, type World } from "../src/world";
+import { mapDef } from "../src/mapdefs";
 import { terrainNoise as noise } from "../src/maps";
 
 const smooth = (v: number) => v * v * (3 - 2 * v);
@@ -44,7 +45,9 @@ export class Landscape {
     public world: World,
     detail?: T.Texture,
   ) {
-    const { size, seed } = world;
+    if (world.width !== world.height)
+      throw new Error("The landscape renders square maps until the rectangular renderer lands.");
+    const { width: size, seed } = world;
     const tropical = world.climateType === "Tropical";
     const pigment = new Uint8Array(size * size * 4);
     this.visibleCells = new Uint8Array(size * size);
@@ -53,7 +56,7 @@ export class Landscape {
     const forest = tropical ? [48, 84, 53] : [64, 88, 56];
     const water = tropical ? [73, 153, 146] : [85, 132, 130];
     const deep = tropical ? [27, 75, 99] : [43, 77, 91];
-    const alpine = world.template === "Frost Valley";
+    const alpine = mapDef(world.template).look.alpine;
     for (let z = 0; z < size; z++)
       for (let x = 0; x < size; x++) {
         const index = cell(x, z),
@@ -176,10 +179,10 @@ export class Landscape {
     return this.veil;
   }
   private get half() {
-    return (this.world.size - 1) / 2;
+    return (this.world.width - 1) / 2;
   }
   private clamp(v: number) {
-    return Math.min(this.world.size - 1, Math.max(0, v));
+    return Math.min(this.world.width - 1, Math.max(0, v));
   }
   private blend(x: number, z: number) {
     x = this.clamp(x);
@@ -254,7 +257,7 @@ export class Landscape {
     if (key === this.previous) return false;
     this.previous = key;
     this.visibleCells.fill(0);
-    const size = this.world.size;
+    const size = this.world.width;
     for (const [at, radius] of sight ?? []) {
       const { x, z } = xy(at);
       for (

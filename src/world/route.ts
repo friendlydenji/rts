@@ -1,4 +1,106 @@
-import { SIZE, type World, dist, neighbors, xy } from "./model";
+import { STRIDE, TERRAINS, type Tiles, type World } from "./model";
+
+const RIVER = TERRAINS.indexOf("river"),
+  BRIDGE = TERRAINS.indexOf("bridge");
+
+/**
+ * Working memory shared by every search so a long route does not allocate
+ * two whole-map arrays. A cell counts as visited in this search only if its
+ * stamp equals the current search number.
+ */
+const pool = {
+  busy: false,
+  search: 0,
+  stamp: new Uint32Array(0),
+  previous: new Int32Array(0),
+  distance: new Uint32Array(0),
+  at: new Int32Array(1024),
+  walked: new Int32Array(1024),
+  score: new Int32Array(1024),
+};
+function fit(length: number) {
+  if (pool.stamp.length < length) {
+    pool.stamp = new Uint32Array(length);
+    pool.previous = new Int32Array(length);
+    pool.distance = new Uint32Array(length);
+    pool.search = 0;
+  }
+  if (pool.search === 0xffffffff) {
+    pool.stamp.fill(0);
+    pool.search = 0;
+  }
+  return ++pool.search;
+}
+
+/**
+ * Connected regions of open terrain, one labeling per terrain array and
+ * travel mode. Terrain never changes after generation and `blocked` only
+ * closes cells, so two cells in different regions can never be joined by a
+ * route, and a search toward such a cell can be refused without flooding the
+ * map. Labels saturate at 65535 (cells of later regions share it), which can
+ * only make a search run that did not need to, never refuse one that could
+ * succeed. Label 0 marks cells that are not open.
+ */
+const regions = new WeakMap<Tiles, { land?: Uint16Array; sea?: Uint16Array }>();
+function labels(w: World, sea: boolean) {
+  const mine = regions.get(w.tiles) ?? {};
+  regions.set(w.tiles, mine);
+  const found = sea ? mine.sea : mine.land;
+  if (found) return found;
+  const { kind } = w.tiles,
+    length = w.tiles.length,
+    label = new Uint16Array(length),
+    open = (p: number) =>
+      sea ? kind[p] === RIVER || kind[p] === BRIDGE : kind[p] !== RIVER;
+  const queue = new Int32Array(length);
+  let next = 0;
+  for (let z = 0; z * STRIDE < length; z++)
+    for (let x = 0; x < w.width; x++) {
+      const start = z * STRIDE + x;
+      if (label[start] || !open(start)) continue;
+      const id = Math.min(++next, 0xffff);
+      let head = 0,
+        tail = 0;
+      queue[tail++] = start;
+      label[start] = id;
+      while (head < tail) {
+        const p = queue[head++],
+          px = p % STRIDE;
+        const around = [
+          px > 0 ? p - 1 : -1,
+          px + 1 < w.width ? p + 1 : -1,
+          p - STRIDE,
+          p + STRIDE,
+        ];
+        for (const n of around)
+          if (n >= 0 && n < length && !label[n] && open(n)) {
+            label[n] = id;
+            queue[tail++] = n;
+          }
+      }
+    }
+  if (sea) mine.sea = label;
+  else mine.land = label;
+  return label;
+}
+/** Whether any open cell next to `from` lies in the region of `to`. */
+function joined(w: World, from: number, to: number, sea: boolean) {
+  const label = labels(w, sea),
+    want = label[to],
+    x = from % STRIDE;
+  return (
+    (x > 0 && label[from - 1] === want) ||
+    (x + 1 < w.width && label[from + 1] === want) ||
+    (from >= STRIDE && label[from - STRIDE] === want) ||
+    (from + STRIDE < w.tiles.length && label[from + STRIDE] === want)
+  );
+}
+
+/**
+ * A* over 4-connected cells with a Manhattan lower bound. Ties go to the
+ * candidate that has walked further. Water cells are `river`; on land routes
+ * they block, on sea routes only they (and bridges) are open.
+ */
 export function route(
   w: World,
   from: number,
@@ -6,77 +108,137 @@ export function route(
   sea = false,
   blocked?: (at: number) => boolean,
 ): number[] | null {
+  const length = w.tiles.length;
   if (
     !Number.isInteger(to) ||
     to < 0 ||
-    to >= w.tiles.length ||
-    xy(to).x >= w.size
+    to >= length ||
+    to % STRIDE >= w.width
   )
     return null;
+  const kind = w.tiles.kind;
   const ok = (p: number) =>
     !blocked?.(p) &&
     (sea
-      ? ["river", "bridge"].includes(w.tiles.ground(p))
-      : w.tiles.ground(p) !== "river");
+      ? kind[p] === RIVER || kind[p] === BRIDGE
+      : kind[p] !== RIVER);
   if (!ok(to)) return null;
-  const previous = new Int32Array(w.tiles.length);
-  const distance = new Uint32Array(w.tiles.length);
-  // Manhattan distance is a lower bound on traversable steps.
-  type Candidate = { at: number; walked: number; score: number };
-  const open: Candidate[] = [];
-  const less = (a: Candidate, b: Candidate) =>
-    a.score < b.score || (a.score === b.score && a.walked > b.walked);
-  const push = (node: Candidate) => {
-    let i = open.length;
-    open.push(node);
-    while (i > 0) {
-      const parent = (i - 1) >> 1;
-      if (!less(node, open[parent])) break;
-      open[i] = open[parent];
-      i = parent;
+  if (from !== to && !joined(w, from, to, sea)) return null;
+
+  // A search started from inside `blocked` gets its own memory.
+  const own = pool.busy;
+  const mem = own
+    ? {
+        stamp: new Uint32Array(length),
+        previous: new Int32Array(length),
+        distance: new Uint32Array(length),
+        search: 1,
+        at: new Int32Array(1024),
+        walked: new Int32Array(1024),
+        score: new Int32Array(1024),
+      }
+    : pool;
+  const search = own ? 1 : fit(length);
+  if (!own) pool.busy = true;
+  try {
+    const { stamp, previous, distance } = mem;
+    const tx = to % STRIDE,
+      tz = (to / STRIDE) | 0;
+    let size = 0;
+    const less = (
+      sa: number,
+      wa: number,
+      sb: number,
+      wb: number,
+    ) => sa < sb || (sa === sb && wa > wb);
+    const push = (at: number, walked: number, score: number) => {
+      if (size === mem.at.length) {
+        for (const key of ["at", "walked", "score"] as const) {
+          const grown = new Int32Array(size * 2);
+          grown.set(mem[key]);
+          mem[key] = grown;
+        }
+      }
+      const { at: A, walked: W, score: S } = mem;
+      let i = size++;
+      while (i > 0) {
+        const parent = (i - 1) >> 1;
+        if (!less(score, walked, S[parent], W[parent])) break;
+        A[i] = A[parent];
+        W[i] = W[parent];
+        S[i] = S[parent];
+        i = parent;
+      }
+      A[i] = at;
+      W[i] = walked;
+      S[i] = score;
+    };
+    // Removes the best candidate; returns it through `top`.
+    const top = { at: 0, walked: 0 };
+    const pop = () => {
+      const { at: A, walked: W, score: S } = mem;
+      top.at = A[0];
+      top.walked = W[0];
+      size--;
+      if (!size) return;
+      const la = A[size],
+        lw = W[size],
+        ls = S[size];
+      let i = 0;
+      while (2 * i + 1 < size) {
+        let child = 2 * i + 1;
+        if (child + 1 < size && less(S[child + 1], W[child + 1], S[child], W[child]))
+          child++;
+        if (!less(S[child], W[child], ls, lw)) break;
+        A[i] = A[child];
+        W[i] = W[child];
+        S[i] = S[child];
+        i = child;
+      }
+      A[i] = la;
+      W[i] = lw;
+      S[i] = ls;
+    };
+
+    stamp[from] = search;
+    distance[from] = 1;
+    push(
+      from,
+      1,
+      1 + Math.abs((from % STRIDE) - tx) + Math.abs(((from / STRIDE) | 0) - tz),
+    );
+    while (size) {
+      pop();
+      const p = top.at;
+      if (top.walked !== distance[p]) continue;
+      if (p === to) {
+        const path: number[] = [];
+        for (let step = p; step !== from; step = previous[step]) path.push(step);
+        return path.reverse();
+      }
+      const walked = top.walked + 1,
+        x = p % STRIDE,
+        z = (p / STRIDE) | 0;
+      // Left, right, up, down: the same order as `neighbors()`.
+      for (let k = 0; k < 4; k++) {
+        const nx = k === 0 ? x - 1 : k === 1 ? x + 1 : x,
+          nz = k === 2 ? z - 1 : k === 3 ? z + 1 : z;
+        if (nx < 0 || nx >= w.width || nz < 0 || nz >= STRIDE) continue;
+        const n = nz * STRIDE + nx;
+        if (
+          n >= length ||
+          !ok(n) ||
+          (stamp[n] === search && distance[n] <= walked)
+        )
+          continue;
+        previous[n] = p;
+        stamp[n] = search;
+        distance[n] = walked;
+        push(n, walked, walked + Math.abs(nx - tx) + Math.abs(nz - tz));
+      }
     }
-    open[i] = node;
-  };
-  const pop = () => {
-    const node = open[0],
-      last = open.pop()!;
-    if (!open.length) return node;
-    let i = 0;
-    while (2 * i + 1 < open.length) {
-      let child = 2 * i + 1;
-      if (child + 1 < open.length && less(open[child + 1], open[child]))
-        child++;
-      if (!less(open[child], last)) break;
-      open[i] = open[child];
-      i = child;
-    }
-    open[i] = last;
-    return node;
-  };
-  distance[from] = 1;
-  push({ at: from, walked: 1, score: dist(from, to) });
-  while (open.length) {
-    const node = pop(),
-      p = node.at;
-    if (node.walked !== distance[p]) continue;
-    if (p === to) {
-      const path: number[] = [];
-      for (let step = p; step !== from; step = previous[step]) path.push(step);
-      return path.reverse();
-    }
-    const walked = node.walked + 1;
-    for (const n of neighbors(p)) {
-      if (
-        n >= w.tiles.length ||
-        n % SIZE >= w.size ||
-        !ok(n) ||
-        (distance[n] && distance[n] <= walked)
-      )
-        continue;
-      previous[n] = p;
-      distance[n] = walked;
-      push({ at: n, walked, score: walked + dist(n, to) });
-    }
+    return null;
+  } finally {
+    if (!own) pool.busy = false;
   }
-  return null;
 }

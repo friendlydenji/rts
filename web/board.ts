@@ -301,7 +301,7 @@ export class Board {
     return this.landscape.point(v.x, v.z);
   }
   setMap(w: World) {
-    const key = w.seed + w.template + w.size;
+    const key = `${w.seed}:${w.template}:${w.width}x${w.height}`;
     if (this.key === key) return;
     this.key = key;
     this.map = w;
@@ -346,7 +346,7 @@ export class Board {
     };
     for (let i = 0; i < w.tiles.length; i++) {
       const { x, z } = xy(i);
-      if (x >= w.size) continue;
+      if (x >= w.width) continue;
       const ground = w.tiles.ground(i);
       if (
         ground !== "bridge" &&
@@ -422,12 +422,18 @@ export class Board {
   }
   private trackExplored(s?: Snapshot) {
     if (!s?.realm || !this.map) return;
-    const id = `${this.map.seed}:${this.map.size}:${s.you}`;
+    const id = `${this.map.seed}:${this.map.template}:${this.map.width}x${this.map.height}:${s.you}`;
     if (this.exploredFor !== id) {
       this.exploredFor = id;
       this.explored =
-        loadExplored(this.map.seed, this.map.size, s.you, s.time) ??
-        new Explored(this.map.size);
+        loadExplored(
+          this.map.seed,
+          this.map.width,
+          s.you,
+          s.time,
+          this.map.height,
+          this.map.template,
+        ) ?? new Explored(this.map.width, this.map.height);
       // Paint the chart while the player is busy, not at the moment they zoom out.
       window.setTimeout(() => {
         if (this.explored) this.parchment.render(this.map, this.explored, this.snap);
@@ -442,11 +448,20 @@ export class Board {
     const s = this.snap;
     if (!this.explored || !this.map || !s) return;
     window.clearTimeout(this.saveTimer);
-    saveExplored(this.map.seed, s.you, s.time, this.explored);
+    saveExplored(
+      this.map.seed,
+      s.you,
+      s.time,
+      this.explored,
+      this.map.template,
+    );
   }
   private groundAt(x: number, z: number) {
-    const half = this.map.size / 2;
-    return Math.max(0, this.landscape.sample(x + half, z + half).height);
+    return Math.max(
+      0,
+      this.landscape.sample(x + this.map.width / 2, z + this.map.height / 2)
+        .height,
+    );
   }
   /** Camera behaviour that runs every frame: the chart, panning and staying above ground. */
   private cameraRules(now: number) {
@@ -551,7 +566,8 @@ export class Board {
     );
   }
   private mapLimit(direction: T.Vector3) {
-    const half = (this.map.size + 2) / 2;
+    // Square-map limit; the rectangular camera limit comes with the T6 renderer.
+    const half = (Math.max(this.map.width, this.map.height) + 2) / 2;
     const height = this.elevation + 0.25;
     const right = new T.Vector3()
       .crossVectors(new T.Vector3(0, 1, 0), direction)
@@ -588,9 +604,10 @@ export class Board {
   }
   private translate(delta: T.Vector3) {
     const target = this.controls.target.clone().add(delta),
-      half = this.map.size / 2;
-    target.x = T.MathUtils.clamp(target.x, -half, half);
-    target.z = T.MathUtils.clamp(target.z, -half, half);
+      halfX = this.map.width / 2,
+      halfZ = this.map.height / 2;
+    target.x = T.MathUtils.clamp(target.x, -halfX, halfX);
+    target.z = T.MathUtils.clamp(target.z, -halfZ, halfZ);
     this.camera.position.add(target.clone().sub(this.controls.target));
     this.controls.target.copy(target);
     this.dirty = true;
@@ -1224,7 +1241,8 @@ export class Board {
   chartCorners() {
     const plane = new T.Plane(new T.Vector3(0, 1, 0));
     this.camera.updateMatrixWorld();
-    const half = (this.map?.size ?? 0) / 2;
+    const halfX = (this.map?.width ?? 0) / 2,
+      halfZ = (this.map?.height ?? 0) / 2;
     return [
       [-1, 1],
       [1, 1],
@@ -1236,7 +1254,7 @@ export class Board {
       const p =
         ray.ray.intersectPlane(plane, new T.Vector3()) ??
         ray.ray.at(this.camera.far, new T.Vector3());
-      return { x: p.x + half, z: p.z + half };
+      return { x: p.x + halfX, z: p.z + halfZ };
     });
   }
   panTo(at: number) {
