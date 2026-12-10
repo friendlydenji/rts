@@ -4,6 +4,43 @@ One task at a time, in order. **Execution order from here:** T5b, T5c, T7, T7b, 
 Commit each task separately (message in English). Never push.
 Verify shorthand: `ALL` = `npm run build && npm test`.
 
+## Sync with the refactor branch (read before every task)
+
+The `refactor` branch restructures `web/` (its own `tasks.md`, T0 to T13). Both streams edit
+client files, so they meet only at sync points, never in between. `refactor` merges `main`
+into itself, so this side is the one being merged and this side is the one that stops. The
+sides do not talk directly: the owner relays messages and does every push (never push from
+here).
+
+When the owner says "Sync Sk: stop":
+1. Finish the task you are on, commit it with `ALL` green, and stop. Do not start the next task.
+2. Report the commit hash. The owner pushes `main`.
+3. Commit nothing to the files frozen for that window until the owner says "resume". At the
+   sync itself, do not touch `web/**` at all.
+4. After "resume", re-read this section: the frozen list changes between windows.
+
+If a task needs a frozen file, stop and tell the owner what you need. Do not edit it.
+
+| Window | From | Until | Frozen for this side |
+|---|---|---|---|
+| W1 | S0 pushed | S1 pushed | `web/shapes.ts`, `pieces.ts`, `units.ts`, `actors.ts`, `mounts.ts`, `crowd.ts` |
+| W2 | S1 pushed | S2 pushed | `web/board.ts`, `gestures.ts`, `landscape.ts`, `web/ui/commands.ts` |
+| W3 | S2 pushed | S3 pushed | no file moves or renames under `web/` (edits are fine) |
+| W4 | S3 pushed | S4 pushed | `web/render/three/renderer.ts`, `web/render/three/gestures.ts`, `web/ui/main.ts`, `web/ui/commands.ts` |
+| W5 | S4 pushed | F starts | `web/render/three/renderer.ts`, `web/core/quality.ts`, `docs/architecture.md`, `AGENTS.md` |
+| F | final sync | `refactor` is in `main` | all of `web/**` |
+
+Gates on this side's order:
+- T5b and T5c go first and must be pushed before S1 (they touch path steps, glide and
+  `Explored`, which the refactor extracts next). The refactor side waits for them.
+- T6 (rendering for large rectangles: camera limits, minimap, textures) must not start before
+  S2 is pushed, because the refactor moves the camera limits into `web/core/camera.ts` in its
+  T8. If T6 is next and S2 is not pushed, stop and tell the owner. Do not skip ahead.
+- Until F: do not edit `web/core/**`, `web/render/port.ts`, `web/render/create.ts`,
+  `web/render/recording.ts` or `tests/layers.test.ts` (refactor-owned). A new file under `web/`
+  that imports `three` is fine; tell the owner so the refactor side lists it.
+- After F, read `AGENTS.md` (Client layers) before the next task: the rules for `web/` change.
+
 ## Phase 0: baseline
 
 - [x] **T0 Baseline numbers**
