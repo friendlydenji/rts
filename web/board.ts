@@ -7,16 +7,8 @@ import { buildCrowd, FIGURE_SCALE, type Crowd } from "./crowd";
 import { actorsReady, loadActors } from "./actors";
 import { Explored, loadExplored, saveExplored } from "./explored";
 import { Parchment } from "./parchment";
-import {
-  box,
-  colors,
-  cone,
-  figure as figureModel,
-  flagParts,
-  paint,
-  sphere,
-  trunk,
-} from "./shapes";
+import { box, paint, sphere } from "./shapes";
+import { colors, figure as figureModel, vesselHull } from "./core/looks";
 import { Gestures } from "./gestures";
 import { Pieces } from "./pieces";
 import { UnitLayer, type UnitSpec } from "./units";
@@ -1139,7 +1131,7 @@ export class Board {
           }
         } else {
           if (w.vessel)
-            this.build.shape(m.body, sphere, "#795936", 0, 0.13, 0, 0.35, 0.18, 0.6);
+            this.build.model(m.body, new T.Vector3(), [vesselHull]);
           this.build.figure(m.body, new T.Vector3(), w.color, w.scale);
           if (w.flag) this.build.flag(m.group, new T.Vector3(), w.color, 0.31);
         }

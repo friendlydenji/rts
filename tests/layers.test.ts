@@ -37,7 +37,7 @@ const LEGACY: readonly string[] = [
   "web/landscape.ts three-outside-adapter",
   "web/mounts.ts three-outside-adapter",
   "web/pieces.ts three-outside-adapter",
-  "web/shapes.ts three-outside-adapter",
+  "web/shapes.ts adapter-import", // T10 removes the legacy geometry bridge.
   "web/units.ts three-outside-adapter",
   "web/vegetation.ts three-outside-adapter",
 ];

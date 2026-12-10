@@ -1,16 +1,17 @@
 import * as T from "three";
-import { type Part, partMatrix } from "./shapes";
+import { geometryFor, partMatrix } from "./shapes";
+import type { Part, ShapeKind } from "./core/looks";
 
 export type UnitSpec = {
   key: string;
   /** Where the unit stands. */
   at: T.Vector3;
   /** The model. The same array means the same look. */
-  parts: Part[];
+  parts: readonly Part[];
 };
 
 type Slot = { mesh: T.InstancedMesh; index: number; local: T.Matrix4 };
-type Entry = { parts: Part[]; at: T.Vector3; slots: Slot[] };
+type Entry = { parts: readonly Part[]; at: T.Vector3; slots: Slot[] };
 
 const colorCache = new Map<string, T.Color>();
 const colorOf = (c: string) => {
@@ -77,23 +78,23 @@ export class UnitLayer {
     for (const mesh of this.meshes) mesh.dispose();
     this.group.clear();
     this.meshes = [];
-    const counts = new Map<T.BufferGeometry, number>();
+    const counts = new Map<ShapeKind, number>();
     for (const { parts } of this.entries.values())
-      for (const p of parts) counts.set(p.geo, (counts.get(p.geo) ?? 0) + 1);
-    const meshes = new Map<T.BufferGeometry, T.InstancedMesh>();
-    for (const [geo, count] of counts) {
-      const mesh = new T.InstancedMesh(geo, this.material, count);
+      for (const p of parts) counts.set(p.shape, (counts.get(p.shape) ?? 0) + 1);
+    const meshes = new Map<ShapeKind, T.InstancedMesh>();
+    for (const [shape, count] of counts) {
+      const mesh = new T.InstancedMesh(geometryFor(shape), this.material, count);
       mesh.castShadow = true;
-      meshes.set(geo, mesh);
+      meshes.set(shape, mesh);
       this.meshes.push(mesh);
       this.group.add(mesh);
     }
-    const next = new Map<T.BufferGeometry, number>();
+    const next = new Map<ShapeKind, number>();
     for (const entry of this.entries.values())
       entry.slots = entry.parts.map((p) => {
-        const index = next.get(p.geo) ?? 0,
-          mesh = meshes.get(p.geo)!;
-        next.set(p.geo, index + 1);
+        const index = next.get(p.shape) ?? 0,
+          mesh = meshes.get(p.shape)!;
+        next.set(p.shape, index + 1);
         mesh.setColorAt(index, colorOf(p.c));
         return { mesh, index, local: partMatrix(p) };
       });

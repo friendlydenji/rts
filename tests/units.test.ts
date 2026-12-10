@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as T from "three";
 import { UnitLayer, type UnitSpec } from "../web/units";
-import { figure } from "../web/shapes";
+import { figure } from "../web/core/looks";
+import { geometryFor } from "../web/render/three/shapes";
 
 const at = (x: number, z = 0) => new T.Vector3(x, 0, z);
 const layer = () => new UnitLayer(new T.MeshBasicMaterial());
@@ -33,7 +34,7 @@ test("a unit that moves updates its instances without a rebuild", () => {
   for (const mesh of meshes(units)) {
     const index = 0;
     mesh.getMatrixAt(index, matrix);
-    const first = parts.find((p) => p.geo === mesh.geometry)!;
+    const first = parts.find((p) => geometryFor(p.shape) === mesh.geometry)!;
     assert.ok(
       Math.abs(new T.Vector3().setFromMatrixPosition(matrix).x - (4 + first.x)) <
         1e-6,
@@ -45,7 +46,7 @@ test("there is one mesh per geometry and one instance per part", () => {
   const units = layer(),
     parts = figure("#fff");
   units.sync([unit("a", 0), unit("b", 1)]);
-  assert.equal(meshes(units).length, new Set(parts.map((p) => p.geo)).size);
+  assert.equal(meshes(units).length, new Set(parts.map((p) => p.shape)).size);
   assert.equal(
     meshes(units).reduce((sum, m) => sum + m.count, 0),
     parts.length * 2,
