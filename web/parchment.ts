@@ -66,18 +66,18 @@ export class Parchment {
   private drawn = { version: -1, stamp: "", at: 0 };
   private opacity = 0;
 
-  constructor(host: HTMLElement) {
+  /** The chart sits beside the map element rather than inside it, so anything
+   * that looks for the map's canvas still finds only the 3D view. */
+  constructor(private host: HTMLElement) {
+    this.canvas.id = "parchment";
     Object.assign(this.canvas.style, {
       position: "absolute",
-      inset: "0",
-      width: "100%",
-      height: "100%",
       pointerEvents: "none",
       opacity: "0",
-      visibility: "hidden",
+      display: "none",
     });
     this.canvas.setAttribute("aria-hidden", "true");
-    host.append(this.canvas);
+    host.after(this.canvas);
   }
 
   get visible() {
@@ -87,7 +87,7 @@ export class Parchment {
   setOpacity(value: number) {
     this.opacity = value;
     this.canvas.style.opacity = String(value);
-    this.canvas.style.visibility = value > 0 ? "visible" : "hidden";
+    this.canvas.style.display = value > 0 ? "block" : "none";
   }
 
   /** The map cell under a screen position, if it lies on the chart. */
@@ -103,8 +103,13 @@ export class Parchment {
 
   /** Redraw when what is known, the units or the window changed. */
   render(world: World, explored: Explored, snapshot?: Snapshot) {
-    const host = this.canvas.parentElement;
-    if (!host) return;
+    const host = this.host;
+    Object.assign(this.canvas.style, {
+      left: `${host.offsetLeft}px`,
+      top: `${host.offsetTop}px`,
+      width: `${host.offsetWidth}px`,
+      height: `${host.offsetHeight}px`,
+    });
     const dpr = Math.min(
         window.devicePixelRatio || 1,
         Math.sqrt(4e6 / Math.max(1, host.clientWidth * host.clientHeight)),

@@ -452,3 +452,6 @@ body[data-screen="realm"] :is(#atlas,#maptools,#rts-command), body[data-screen="
   .brand small, .standard { display:none; }
   .realm-layout { grid-template-columns:190px minmax(0,1fr); }
 }
+
+/* The explored-land chart covers the map only on the battlefield. */
+body[data-screen="realm"] #parchment { visibility: hidden !important; }

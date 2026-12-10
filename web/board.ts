@@ -490,7 +490,7 @@ export class Board {
     if (forward.lengthSq() < 1e-8) return;
     forward.normalize();
     const right = new T.Vector3(-forward.z, 0, forward.x),
-      speed = Math.max(4, distance) * 0.9 * dt;
+      speed = Math.max(6, distance) * 0.9 * dt;
     this.translate(
       right.multiplyScalar(x * speed).addScaledVector(forward, y * speed),
     );

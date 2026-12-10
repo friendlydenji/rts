@@ -10,7 +10,7 @@ The browser remembers every cell the realm has seen. `web/explored.ts` adds the 
 
 When the camera is zoomed out to the whole map, a parchment chart fades in over the 3D view (`web/parchment.ts`). Terrain is painted once. The explored set decides what shows, with a softened ragged edge, and unexplored land stays blank paper. Towns, objectives and units are drawn on top. While the chart fully covers the view the 3D scene is not drawn. Clicking the chart flies the camera down to that spot.
 
-The camera also changed. It can come about 5 tiles from the ground, so soldiers fill the screen. Every frame the focus point follows the terrain and the camera is kept above the ground below it. A cursor held for a moment near the edge of the map pushes the view that way, faster the farther the camera is out.
+The camera also changed. It can come about 5 tiles from the ground, so soldiers fill the screen. Every frame the focus point follows the terrain and the camera is kept above the ground below it. A cursor held for a moment near the edge of the window pushes the view that way, faster the farther the camera is out. The title bar above the map counts as the top edge, and a cursor that slips out of the window at the sides or bottom keeps pushing until it returns or the page loses focus. The chart canvas sits beside the map element rather than inside it, so code that looks for the map's canvas still finds only the 3D view.
 
 ## Consequences
 

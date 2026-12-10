@@ -74,19 +74,36 @@ export class Gestures {
       },
       true,
     );
-    canvas.addEventListener("pointermove", (e) => {
-      if (e.pointerType !== "mouse" || e.buttons) return host.edge(0, 0);
-      const r = canvas.getBoundingClientRect(),
-        band = Math.min(36, Math.min(r.width, r.height) * 0.05),
-        ramp = (distance: number) =>
-          T.MathUtils.clamp((band - distance) / band, 0, 1);
-      host.edge(
-        ramp(r.right - e.clientX) - ramp(e.clientX - r.left),
-        ramp(e.clientY - r.top) - ramp(r.bottom - e.clientY),
+    // The edge is the edge of the window, not of the canvas: the title bar
+    // above the map counts as the top edge, and a cursor that slips out of the
+    // window while pushing keeps pushing until it comes back or the page loses focus.
+    const BAND = 36;
+    let pushing = { x: 0, y: 0 };
+    const push = (x: number, y: number) => {
+      pushing = { x, y };
+      host.edge(x, y);
+    };
+    document.addEventListener("pointermove", (e) => {
+      if (e.pointerType !== "mouse" || e.buttons) return push(0, 0);
+      const target = e.target;
+      if (
+        target !== canvas &&
+        !(target instanceof Element && target.closest("header"))
+      )
+        return push(0, 0);
+      const ramp = (distance: number) =>
+        T.MathUtils.clamp((BAND - distance) / BAND, 0, 1);
+      push(
+        ramp(window.innerWidth - 1 - e.clientX) - ramp(e.clientX),
+        ramp(e.clientY) - ramp(window.innerHeight - 1 - e.clientY),
       );
     });
-    canvas.addEventListener("pointerleave", () => host.edge(0, 0));
-    window.addEventListener("blur", () => host.edge(0, 0));
+    // Leaving through the title bar means heading for the browser's own controls.
+    document.documentElement.addEventListener("pointerleave", () =>
+      push(pushing.x, Math.min(0, pushing.y)),
+    );
+    window.addEventListener("blur", () => push(0, 0));
+    document.addEventListener("visibilitychange", () => push(0, 0));
     canvas.addEventListener(
       "wheel",
       (e) => {
