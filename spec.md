@@ -40,7 +40,7 @@ working. Maps are added one at a time.
 4. Movement pace is a per-map value. Legacy maps keep today's `size / 384` behavior. Country maps use a fixed pace, so a larger map means longer marches.
 5. A map can have more founding sites than seats. Players choose among them. A map can have any number of objectives.
 6. Each map carries rule flags (at least: guns allowed or not, cliff terrain, snow bias, summer drought bias). Hard-coded `"Frost Valley"` checks go away.
-7. Climate varies by zone inside one map (for example snowy north, warm south). One season system per map (temperate or tropical) is kept.
+7. Climate varies by zone within one map. The Japan pilot uses four temperate seasons. Campaign years, seasons and regional weather events have independent clocks. At normal speed a year takes one minute. The pilot starts with five minutes per season and five minutes per event, independently tunable. An event may start mid-season and continue into the next. Tropical maps retain their wet/dry cycle.
 8. Maps look authored: coherent coastlines, ridge lines, rivers that run from high ground to the sea, no flat discs around sites.
 9. `npm run bake -- <mapId> --size <W>x<H> [--seed <n>] [--out <dir>]` exports a map without starting the game: a 16-bit little-endian RAW heightmap,
    8-bit RAW mask layers (water, river, forest, rock, beach, buildable), and `bake.json` (size, seed, sea level, height range, sites, objectives, zones, recipe version).
@@ -56,8 +56,8 @@ working. Maps are added one at a time.
   It carries a `version` field, and a loader rejects unknown versions. Game rules live in the `.ts` definition, never in the recipe.
 - A bake script exports any recipe to engine-neutral files (see Expected behavior 9) so the maps survive a change of engine or renderer.
 
-- No tracing, copying or re-skinning of any existing real-world, game or fictional-world map. Shapes are drawn from scratch and deliberately altered.
-  Names are original. No franchise names or terms. Real history and geography are loose inspiration only.
+- Use real Japanese geography and place names for the first review map. Use original shapes for every subsequent map, without tracing existing maps.
+  Subsequent maps use fictional names. No franchise names or terms. Real history and geography are loose inspiration only.
 - The server stays authoritative. The browser keeps importing only pure shared logic from `src/world`, `src/maps.ts`, `src/settlement.ts`.
 - Never mutate cached terrain (rooms share it).
 - Players see only `RuleError` text.
@@ -67,7 +67,7 @@ working. Maps are added one at a time.
 ## Out of scope
 
 - AI opponents, neutral NPC factions, a strategic or province layer, more than 8 seats.
-- Real elevation datasets or bitmap import. The bake script only exports; nothing imports bitmaps.
+- Importing elevation datasets or bitmaps into the game at runtime. The offline Japan preview may use geographic data. The bake script only exports; nothing imports bitmaps.
 - Writing any importer for another engine (Unity or otherwise).
 - Mixed temperate and tropical season systems inside one map.
 - Rewriting combat, economy or population rules, other than the flag-gated guns rule and the marching rules in behaviors 10 and 11.
@@ -114,7 +114,7 @@ working. Maps are added one at a time.
 
 1. Stride: fixed 1536 (small diff, some padding) or per-world stride (cleaner, touches about 140 call sites)? Plan recommends fixed.
 2. Resolved: recipes are portable JSON (geography only) plus a `.ts` game definition, with a bake export. Bitmap import stays out of scope.
-3. Site and city names: fictional for every map, or real historical names for the real-world-inspired maps? Plan assumes fictional.
+3. Resolved: use real place names for the Japan pilot and fictional names for subsequent maps.
 4. Confirm the budgets in A3 and the target machine for the 30 fps goal.
 5. Confirm pace (A4), or choose a target corner-to-corner time in game years.
 6. Long marches need food and water. Is relying on Field depots and convoys enough, or should country maps get a gentler ration rule? Needs a playtest after the first map.

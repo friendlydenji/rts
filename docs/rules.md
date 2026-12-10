@@ -72,6 +72,10 @@ The fixed `COST.Walls` entry applies to construction without a segment endpoint.
 
 Temperate maps have four 15-second seasons and winter snow. Tropical maps have 30-second wet and dry seasons with no snow. Weather varies by region. Rain helps crops, drought reduces water yield, and snow slows growth and overland travel. Wind direction and storms affect sea crossings. The travel estimate uses current route conditions. [Map templates](../src/maps.ts) · [Weather and travel rates](../src/world/weather.ts)
 
+### Planned Japan pilot
+
+The pilot keeps one campaign year per minute of normal play. Spring, summer, autumn and winter each last five minutes in the initial playtest, giving a twenty-minute cycle. Regional rain, storms, drought and blizzards have their own duration, initially five minutes from onset. A storm starting four minutes into spring therefore ends four minutes into summer. Regions may have clear weather between events. Both durations are provisional. [Pilot plan](../plan.md#japan-pilot-climate-clock)
+
 ## Visitors and scouting
 
 Each realm checks for natural visitors once a year through its eligible open gate with the highest arrival probability. Ties go to the lowest map coordinate ID. Equal road and river access give equal arrival probabilities. Most natural arrivals seek settlement. Groups offer one or two people. All towns in the realm share a cap on people offered, determined by the initial population. Declining a group does not replenish it. Some visits are merchants who bring no settlers. Once the cap is reached, visits continue at a reduced rate and bring merchants only.

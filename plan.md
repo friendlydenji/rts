@@ -97,12 +97,11 @@ tests/                      recipe.test.ts, bake.test.ts, maps-catalogue.test.ts
 
 ## Map catalogue (implementation order)
 
-All shapes are original and deliberately altered. All site names are fictional
-(open question 3). Sizes are multiples of 32. Seat count never exceeds 8.
+The Japan pilot uses real geography and place names. Subsequent maps use fictional names and original geography. Sizes are multiples of 32. Seat count never exceeds 8.
 
 | # | Working name | Loose inspiration | Size (w x h) | Seats / sites | Climate | Guns | What it exercises |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | **Akitsu Isles** | Warring-states Japan | 1024 x 1536 | 8 / 12 | Temperate, snowy north, mild south | yes | Pilot. Long crescent main island, two satellite islands, an inland sea for boats, central highland split by a high pass, one capital city, six objectives |
+| 1 | **Akitsu Isles** | Warring-states Japan | 1024 x 1536 | 8 / 12 | Temperate, snowy north, mild south | yes | Pilot. Four main islands, Kantō Plain and Tone River, mountain passes and sea lanes, one capital city and six objectives |
 | 2 | **Heptarchy Isles** | Early-medieval England | 896 x 1152 | 7 / 9 | Temperate, wet west | no | Smallest recipe. One main island plus a western isle, marshes, a channel, seven rival regions |
 | 3 | **Sea of Isles** | Aegean city-state wars | 1024 x 768 | 6 / 10 | Temperate, dry summers | no | Naval play. Two rival peninsulas, a scatter of islands, a long strait, divers and boats |
 | 4 | **Middle Kingdoms** | Spring-and-Autumn / Warring-States China | 1280 x 1024 | 8 / 12 | Temperate, cold north-west | no | Two big rivers with fords and bridges, a loess highland, one fortified pass, southern lakes, a central royal city |
@@ -116,6 +115,14 @@ Per-map notes:
 - Every map has a capital for "Hold the Capital" and 5-14 objectives for "Territorial Control".
 - Maps with `guns: false` hide the guns workshop product and the Gunner recruit option. The audit is task T8.
 - Recipe silhouettes get a smoothing and a small random warp from the seed so no two rooms look pixel-identical, but site cells do not move.
+
+## Japan pilot climate clock
+
+Keep annual aging, residence and visitor checks on the 60-second year. Give the pilot separate settings for season length and regional event lifetime. Start each at 300 seconds of simulation time. Spring, summer, autumn and winter then span 20 campaign years in total. Legacy maps keep their climate schedules.
+
+Allow clear intervals and seed event onset per region. Rain, storms, drought and blizzards can begin during a season. An active event expires at its scheduled end even if the season changes. The next event uses the new season's probabilities. Model a blizzard separately from ordinary snow.
+
+Keep territorial scoring at actual season boundaries for the pilot and review the slower scoring cadence during play. Preserve the existing duration of fever and last-seen contacts when separating the clocks. Check food, water and movement during a sustained event before tuning the two settings.
 
 ## Main components and risks
 

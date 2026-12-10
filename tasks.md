@@ -135,6 +135,7 @@ Gates on this side's order:
 
 - [ ] **T9 Climate zones**
   - Weather reads `def.zones` (rectangles or polygons with snow, drought, storm biases). Legacy defs get a default zone table that reproduces current odds exactly.
+  - For the Japan pilot, implement the independent clocks in [the climate plan](plan.md#japan-pilot-climate-clock). Test all four season boundaries, including the return to spring at second 1200. Start a storm at second 240 and verify expiry at 540 across the season change at 300. Compare normal ticks and solo advance, repeated seeds and independent regions. Verify annual systems, season-end scoring and the existing lifetimes of fever and contacts.
   - Done when: `climate.test.ts` passes unchanged for legacy; a new test shows a two-zone fixture yields different winter snow rates north and south.
   - Verify: `ALL`.
 
@@ -153,7 +154,7 @@ Gates on this side's order:
 Each map task: write `src/mapdefs/<id>.recipe.json` (geography only, with `notes`) and `src/mapdefs/<id>.ts` (seats, flags, pace, zone weather), add it to the registry, extend `tests/maps-catalogue.test.ts` (size, seats, sites, objectives, reachability, determinism, schema/portability check), run `npm run bake` once to confirm the map exports, render overview and close-up screenshots to `.tmp/country-maps/shots/<id>-*.png`, add a row to the `docs/rules.md` map table.
 **After T12 stop and show the owner the screenshots and a playtest note (marches, rations). Tune before T13.**
 
-- [ ] **T12 Akitsu Isles** (1024 x 1536, 8 seats, guns). Done when: catalogue test passes; sea lane and high pass both used by a test route; owner approves the look.
+- [ ] **T12 Akitsu Isles** (1024 x 1536, 8 seats, guns). Done when: catalogue test passes; sea lane and high pass both used by a test route; owner approves the look after reviewing the four-island relief overview and a Kantō close-up showing the Tone River, the plain, mountains, the starting point and a sample Kumagaya–Takasaki march. Record the impact of a sustained drought and blizzard on town supplies and movement before tuning.
 - [ ] **T13 Heptarchy Isles** (896 x 1152, 7 seats, no guns).
 - [ ] **T14 Sea of Isles** (1024 x 768, 6 seats, no guns). Extra check: every island site reachable by sea.
 - [ ] **T15 Middle Kingdoms** (1280 x 1024, 8 seats, no guns). Extra check: bridges or fords exist on both rivers; the pass is the only land link between the west highland and the plain.
