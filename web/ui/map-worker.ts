@@ -3,7 +3,7 @@ import {
   terrainHash,
   type MapSpec,
   type PackedMap,
-} from "../src/world/transfer";
+} from "../../src/world/transfer";
 
 type Request = { spec: MapSpec; room?: { id: string; hash: string } };
 async function getTerrain({ spec, room }: Request): Promise<PackedMap> {

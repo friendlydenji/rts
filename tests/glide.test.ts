@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Glide, GLIDE_SECONDS, traveled } from "../web/glide";
+import { Glide, GLIDE_SECONDS, traveled } from "../web/core/glide";
 import { Game } from "../src/sim";
 import { cell, dist, xy, YEAR } from "../src/world";
 

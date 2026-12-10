@@ -9,7 +9,7 @@ import {
   isCrowd,
   layout,
   signature,
-} from "../web/formation";
+} from "../web/core/formation";
 
 const count = (figures: ReturnType<typeof layout>, role: string) =>
   figures.filter((f) => f.role === role).length;

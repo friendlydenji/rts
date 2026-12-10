@@ -1,4 +1,4 @@
-import { xy } from "../src/world";
+import { xy } from "../../src/world";
 
 export const el = <T extends HTMLElement = HTMLElement>(s: string) =>
   document.querySelector<T>(s)!;

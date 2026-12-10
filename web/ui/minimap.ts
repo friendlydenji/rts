@@ -1,5 +1,5 @@
-import { cell, xy, type World } from "../src/world";
-import type { Snapshot } from "../src/sim";
+import { cell, xy, type World } from "../../src/world";
+import type { Snapshot } from "../../src/sim";
 
 export class Minimap {
   private terrain = document.createElement("canvas");

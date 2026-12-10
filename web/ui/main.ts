@@ -1,11 +1,11 @@
-import "./style.css";
+import "../style.css";
 import { Minimap } from "./minimap";
 import { loadMap } from "./map-loader";
 import { Client, type Room } from "colyseus.js";
-import { Board } from "./board";
+import { Board } from "../board";
 import { MapCommands } from "./commands";
-import { YEAR, seasonAt, MAP_SIZES, TEMPLATES, climate } from "../src/world";
-import type { Snapshot, Action } from "../src/sim";
+import { YEAR, seasonAt, MAP_SIZES, TEMPLATES, climate } from "../../src/world";
+import type { Snapshot, Action } from "../../src/sim";
 import { button, clock, coords, el, h, input, num, select, val } from "./ui";
 import { campaign, landing, lobby, type PanelState } from "./panels";
 const client = new Client(location.origin.replace(/^http/, "ws"));
@@ -16,7 +16,7 @@ let room: Room | undefined,
   unit = "",
   land = -1;
 let revision = 0;
-let world: import("../src/world").World, board: Board | undefined;
+let world: import("../../src/world").World, board: Board | undefined;
 let msgTimer: number,
   joining = false,
   connected = false;

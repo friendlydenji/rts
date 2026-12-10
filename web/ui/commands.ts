@@ -1,4 +1,4 @@
-import type { Action, Snapshot } from "../src/sim";
+import type { Action, Snapshot } from "../../src/sim";
 import {
   buildingCost,
   checkPlacement,
@@ -10,7 +10,7 @@ import {
   FOUNDING_PEOPLE,
   TOWN_SPACING,
   cliff,
-} from "../src/settlement";
+} from "../../src/settlement";
 import {
   BUILDINGS,
   COST,
@@ -21,8 +21,8 @@ import {
   route,
   type Building,
   type World,
-} from "../src/world";
-import type { Board } from "./board";
+} from "../../src/world";
+import type { Board } from "../board";
 
 type Result = {
   select?: string;

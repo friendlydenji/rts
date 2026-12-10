@@ -5,9 +5,9 @@ import {
   MATCH_MINUTES,
   MAP_SIZES,
   TEMPLATES,
-} from "../src/world";
-import type { World } from "../src/world";
-import type { Snapshot } from "../src/sim";
+} from "../../src/world";
+import type { World } from "../../src/world";
+import type { Snapshot } from "../../src/sim";
 import {
   button,
   clock,

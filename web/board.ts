@@ -1,8 +1,8 @@
 import type { Placement } from "../src/settlement";
 import { Vegetation, cropGeometry, seedbedMaterial } from "./vegetation";
 import { Landscape } from "./landscape";
-import { Glide, traveled, type Pt } from "./glide";
-import { convoyLoad, isCrowd, layout, signature } from "./formation";
+import { Glide, traveled, type Pt } from "./core/glide";
+import { convoyLoad, isCrowd, layout, signature } from "./core/formation";
 import { buildCrowd, FIGURE_SCALE, type Crowd } from "./crowd";
 import { actorsReady, loadActors } from "./actors";
 import {

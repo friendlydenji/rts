@@ -1,5 +1,5 @@
 import * as T from "three";
-import type { Figure } from "./formation";
+import type { Figure } from "./core/formation";
 import { Actor } from "./actors";
 import { buildCart, buildHorse, type Mount } from "./mounts";
 

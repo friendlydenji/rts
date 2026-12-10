@@ -4,7 +4,7 @@ import {
   type LoadedMap,
   type MapSpec,
   type PackedMap,
-} from "../src/world/transfer";
+} from "../../src/world/transfer";
 const cache = new Map<string, LoadedMap>();
 let pending:
   | { key: string; promise: Promise<LoadedMap>; cancel: () => void }

@@ -3,25 +3,25 @@
 Server for browser checks: `npm run build && npm start` in another shell (default
 `http://127.0.0.1:2574`). "Baseline" means the screenshots and counters from T0.
 
-- [ ] **T0 Baseline.** Script in `.tmp/render-port/` (not committed) that loads a fixed
+- [x] **T0 Baseline.** Script in `.tmp/render-port/` (not committed) that loads a fixed
   seed (76392), fixed camera presets, summer and winter, and saves screenshots plus
   `stats()` counters to `.tmp/render-port/baseline/`.
   Done when: baseline files exist and two runs agree within a tolerance written in a comment
   at the top of the script (or the script says the images are not stable).
   Verify: run the script twice; run its compare mode.
 
-- [ ] **T1 Layers test.** Create `tests/layers.test.ts` with the rules from AGENTS.md and an
+- [x] **T1 Layers test.** Create `tests/layers.test.ts` with the rules from AGENTS.md and an
   explicit allowlist of today's violators. Add empty target folders only when a file moves in.
   Done when: test passes; adding `import "three"` to a scratch file under `web/core/` makes it fail
   (shown once, then reverted); a stale allowlist entry fails.
   Verify: `npm test`.
 
-- [ ] **T2 Move pure files to core.** `git mv web/formation.ts web/glide.ts web/core/`; fix imports
+- [x] **T2 Move pure files to core.** `git mv web/formation.ts web/glide.ts web/core/`; fix imports
   and tests.
   Done when: no behavior change; layers allowlist shrinks.
   Verify: `npm run build && npm test`.
 
-- [ ] **T3 Move DOM files to ui.** `main.ts panels.ts ui.ts commands.ts minimap.ts map-loader.ts
+- [x] **T3 Move DOM files to ui.** `main.ts panels.ts ui.ts commands.ts minimap.ts map-loader.ts
   map-worker.ts` into `web/ui/`; fix `index.html`, worker URL, imports.
   Done when: app loads and plays as before.
   Verify: `npm run build && npm test`, then `npm run check:browser` against a running server.
