@@ -1,5 +1,5 @@
 import { ageStrength, proportionalSurvivors } from "../../population";
-import { climate, dist, GOODS, neighbors, stepSeconds } from "../../world";
+import { climate, dist, GOODS, neighbors, stepOpen, stepSeconds } from "../../world";
 import { type Party, GameState } from "../state";
 import { canSee } from "../view";
 import { dropUnsuppliedMember } from "../service-summary";
@@ -58,6 +58,12 @@ export function march(game: GameState) {
       const nearby = game.parties.some(
         (other) => other.owner !== a.owner && dist(a.at, other.at) <= 24,
       );
+      const open = (at: number) => {
+        const ground = game.world.tiles.ground(at);
+        return sea
+          ? ground === "river" || ground === "bridge"
+          : ground !== "river" && passable(game, p, at);
+      };
       while (a.path.length) {
         const next = a.path[0],
           weather = climate(game.world, a.at, game.time);
@@ -70,7 +76,7 @@ export function march(game: GameState) {
           a.exhaustion > 30,
         );
         if (credit + 1e-9 < cost) break;
-        if (!passable(game, p, next, sea)) {
+        if (!stepOpen(a.at, next, open)) {
           a.path =
             a.destination === undefined
               ? []

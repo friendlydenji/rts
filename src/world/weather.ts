@@ -82,7 +82,9 @@ export function stepSeconds(
   exhausted = false,
 ) {
   const ground = w.tiles.ground(to);
-  const latitude = xy(to).z - xy(from).z;
+  const start = xy(from), end = xy(to);
+  const latitude = end.z - start.z;
+  const distance = latitude && end.x !== start.x ? Math.SQRT2 : 1;
   const terrain = sea
     ? 1
     : ground === "rock"
@@ -124,5 +126,5 @@ export function stepSeconds(
         )) *
     conditions *
     (exhausted ? 0.6 : 1);
-  return 1 / speed;
+  return distance / speed;
 }

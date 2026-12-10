@@ -24,6 +24,26 @@ function digest(paths: (number[] | null)[]) {
   return (h >>> 0).toString(16);
 }
 
+function checkedRoute(world: World, from: number, to: number, sea = false, blocked = new Set<number>()) {
+  const passable = (at: number) => {
+    const terrain = world.tiles.ground(at);
+    return !blocked.has(at) && (sea ? terrain === "river" || terrain === "bridge" : terrain !== "river");
+  };
+  const path = route(world, from, to, sea, (at) => blocked.has(at));
+  let at = from;
+  for (const next of path ?? []) {
+    const a = xy(at), b = xy(next);
+    assert.ok(Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z)) === 1);
+    assert.ok(passable(next));
+    if (a.x !== b.x && a.z !== b.z) {
+      assert.ok(passable(cell(a.x, b.z)));
+      assert.ok(passable(cell(b.x, a.z)));
+    }
+    at = next;
+  }
+  return path;
+}
+
 /** Land routes between every pair of sites, plus water routes between shore cells. */
 function suite(template: string, size: number) {
   const world = makeWorld(76392, template, size);
@@ -31,7 +51,7 @@ function suite(template: string, size: number) {
   const land: (number[] | null)[] = [];
   for (let i = 0; i < sites.length; i++)
     for (let j = i + 1; j < sites.length; j++)
-      land.push(route(world, sites[i], sites[j]));
+      land.push(checkedRoute(world, sites[i], sites[j]));
   // The longest unbroken run of water in any row: a voyage that must exist.
   const sea: (number[] | null)[] = [];
   let best = { from: 0, to: 0, length: 0 };
@@ -48,24 +68,24 @@ function suite(template: string, size: number) {
     }
   }
   if (best.length) {
-    sea.push(route(world, best.from, best.to, true));
+    sea.push(checkedRoute(world, best.from, best.to, true));
     // Same shore, ends swapped, and a cell on land (no water route).
     sea.push(route(world, best.to, best.from, true), route(world, best.from, sites[0], true));
   }
   // A blocked callback must be honored and must not leak into the next call.
   const wall = new Set(land[0]?.slice(3, 40));
-  const around = route(world, sites[0], sites[1], false, (at) => wall.has(at));
+  const around = checkedRoute(world, sites[0], sites[1], false, wall);
   const again = route(world, sites[0], sites[1]);
   return { sea, landHash: digest(land), seaHash: digest(sea), aroundHash: digest([around, again]), world, around, again, wall };
 }
 
-// Recorded from the original pathfinder (a fresh pair of arrays per call).
+// Recorded with eight-direction search and straightening.
 const GOLDEN: Record<string, [string, string, string]> = {
-  "River Basin:384": ["f1a45198", "7e9a4868", "a320a3f3"],
-  "Tidal Coast:384": ["cccc6c34", "fe45d653", "eb0b7399"],
-  "Frost Valley:384": ["1c7ff143", "ab428167", "5b8134e3"],
+  "River Basin:384": ["a00e845e", "7e9a4868", "3e926e45"],
+  "Tidal Coast:384": ["df3167cf", "fe45d653", "f0a65845"],
+  "Frost Valley:384": ["50c5d6f", "ab428167", "2ec0577d"],
   "Trade Wind Isles:384": ["3996deed", "3894ec20", "774df9b1"],
-  "River Basin:576": ["e7950f31", "7c248d7b", "da732624"],
+  "River Basin:576": ["2d2b0383", "7c248d7b", "2af144cc"],
 };
 
 test("routes on legacy maps are exactly the recorded ones", () => {
@@ -103,7 +123,15 @@ test("routes reject targets outside the map and padding columns", () => {
   assert.equal(route(world, cell(1, 1), cell(5, 40)), null, "below the map");
   assert.equal(route(world, cell(1, 1), -4), null);
   const path = route(world, cell(1, 1), cell(98, 38))!;
-  assert.equal(path.length, 97 + 37);
+  assert.equal(path.length, 97);
+  for (const at of path) {
+    const { x, z } = xy(at);
+    assert.ok(Math.abs(z - (1 + (x - 1) * 37 / 97)) <= 0.5);
+  }
+  const short = cell(2, 2);
+  const side = cell(2, 1);
+  assert.deepEqual(checkedRoute(world, cell(1, 1), short, false, new Set([side])), [cell(1, 2), short]);
+  assert.equal(checkedRoute(world, cell(1, 1), short, false, new Set([side, cell(1, 2), cell(0, 1), cell(1, 0)])), null);
   for (const step of path) assert.ok(xy(step).x < 100 && xy(step).z < 40);
 });
 
