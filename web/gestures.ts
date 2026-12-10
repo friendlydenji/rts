@@ -33,12 +33,20 @@ export type GestureHost = {
   right: (at: number | undefined, enemy: string | undefined) => void;
   hover: (at: number | undefined) => void;
   redraw: () => void;
+  /** The parchment chart covers the map. */
+  chartOpen: () => boolean;
+  chartClick: (x: number, y: number) => void;
+  /** Push the view toward an edge: -1 to 1 on each axis, 0 when away from the edges. */
+  edge: (x: number, y: number) => void;
+  stopFlight: () => void;
 };
 
 /**
  * Mouse and wheel handling for the map: wheel zoom toward the cursor, middle or
- * double-click-and-hold panning, Alt-drag rotation, box selection, and left and
- * right clicks that become orders. Touch input is left to OrbitControls.
+ * double-click-and-hold panning, a cursor held at the edge of the map pushing
+ * the view, Alt-drag rotation, box selection, and left and right clicks that
+ * become orders. While the parchment chart covers the map a click flies to
+ * that place instead. Touch input is left to OrbitControls.
  */
 export class Gestures {
   private drag?: {
@@ -56,11 +64,36 @@ export class Gestures {
     const canvas = host.canvas;
     canvas.addEventListener("contextmenu", (e) => e.preventDefault());
     canvas.addEventListener(
+      "pointerdown",
+      (e) => {
+        if (!host.chartOpen()) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (e.pointerType === "mouse" && e.button === 0)
+          host.chartClick(e.clientX, e.clientY);
+      },
+      true,
+    );
+    canvas.addEventListener("pointermove", (e) => {
+      if (e.pointerType !== "mouse" || e.buttons) return host.edge(0, 0);
+      const r = canvas.getBoundingClientRect(),
+        band = Math.min(36, Math.min(r.width, r.height) * 0.05),
+        ramp = (distance: number) =>
+          T.MathUtils.clamp((band - distance) / band, 0, 1);
+      host.edge(
+        ramp(r.right - e.clientX) - ramp(e.clientX - r.left),
+        ramp(e.clientY - r.top) - ramp(r.bottom - e.clientY),
+      );
+    });
+    canvas.addEventListener("pointerleave", () => host.edge(0, 0));
+    window.addEventListener("blur", () => host.edge(0, 0));
+    canvas.addEventListener(
       "wheel",
       (e) => {
         if (host.commanding() || !host.mapped()) return;
         e.preventDefault();
         e.stopImmediatePropagation();
+        host.stopFlight();
         const anchor = host.rayAt(e.clientX, e.clientY);
         const angle = host.camera.position
           .clone()
@@ -103,6 +136,7 @@ export class Gestures {
       "pointerdown",
       (e) => {
         if (e.pointerType !== "mouse" || e.button > 2) return;
+        host.stopFlight();
         const now = performance.now(),
           previous = this.lastClick;
         const double =

@@ -5,6 +5,8 @@ import { Glide, traveled, type Pt } from "./glide";
 import { convoyLoad, isCrowd, layout, signature } from "./formation";
 import { buildCrowd, FIGURE_SCALE, type Crowd } from "./crowd";
 import { actorsReady, loadActors } from "./actors";
+import { Explored, loadExplored, saveExplored } from "./explored";
+import { Parchment } from "./parchment";
 import {
   box,
   colors,
@@ -77,6 +79,21 @@ export class Board {
   };
   private lastMode = "";
   private glides = new Map<string, Mover>();
+  private parchment!: Parchment;
+  private explored?: Explored;
+  private exploredFor = "";
+  private saveTimer?: number;
+  private chartOpacity = 0;
+  private rulesAt = performance.now();
+  private edge = { x: 0, y: 0, since: 0 };
+  private flight?: {
+    start: number;
+    from: T.Vector3;
+    to: T.Vector3;
+    fromDistance: number;
+    toDistance: number;
+    direction: T.Vector3;
+  };
   private rings = new Map<string, T.Line>();
   private trails = new Map<string, T.Line>();
   private frameAt = performance.now();
@@ -138,6 +155,7 @@ export class Board {
       if (ok) this.syncMovers(this.snap);
     });
     el.append(this.renderer.domElement);
+    this.parchment = new Parchment(el);
     this.scene.fog = new T.FogExp2(0x132b2b, 0.00045);
     this.scene.add(new T.HemisphereLight(0xffefd4, 0x496678, 1.65));
     const sun = new T.DirectionalLight(0xffedce, 2.15);
@@ -213,7 +231,15 @@ export class Board {
       right: (at, enemy) => this.onRight(at, enemy),
       hover: (at) => this.onHover(at),
       redraw: () => (this.dirty = true),
+      chartOpen: () => this.chartOpacity >= 0.95,
+      chartClick: (x, y) => {
+        const at = this.parchment.cellAt(x, y);
+        if (at !== undefined) this.flyTo(at);
+      },
+      edge: (x, y) => this.setEdge(x, y),
+      stopFlight: () => (this.flight = undefined),
     });
+    window.addEventListener("pagehide", () => this.saveExploredNow());
     new ResizeObserver(() => {
       this.camera.aspect = el.clientWidth / el.clientHeight;
       this.camera.updateProjectionMatrix();
@@ -231,6 +257,7 @@ export class Board {
     const draw = () => {
       this.controls.update();
       const now = performance.now();
+      this.cameraRules(now);
       this.glideFrame(now);
       const frameTime = now - previousFrame;
       // Measure a frame that drew during this gesture. A late wheel event by itself
@@ -254,9 +281,13 @@ export class Board {
         this.counters.frames++;
         this.dirty = false;
         this.landscape?.detail(this.controls.getDistance());
-        const pending = this.woodland?.update(this.camera, this.winter);
+        // Nothing of the 3D view shows while the chart covers it.
+        const hidden = this.chartOpacity >= 0.999;
+        const pending = hidden
+          ? false
+          : this.woodland?.update(this.camera, this.winter);
         const drawStart = performance.now();
-        this.renderer.render(this.scene, this.camera);
+        if (!hidden) this.renderer.render(this.scene, this.camera);
         this.counters.renderMs += performance.now() - drawStart;
         this.onCameraDraw?.();
         if (pending) this.dirty = true;
@@ -383,9 +414,140 @@ export class Board {
   cancelGesture() {
     this.gestures.cancel();
   }
+  private setEdge(x: number, y: number) {
+    if ((x || y) && !(this.edge.x || this.edge.y))
+      this.edge.since = performance.now();
+    this.edge.x = x;
+    this.edge.y = y;
+  }
+  private trackExplored(s?: Snapshot) {
+    if (!s?.realm || !this.map) return;
+    const id = `${this.map.seed}:${this.map.size}:${s.you}`;
+    if (this.exploredFor !== id) {
+      this.exploredFor = id;
+      this.explored =
+        loadExplored(this.map.seed, this.map.size, s.you, s.time) ??
+        new Explored(this.map.size);
+      // Paint the chart while the player is busy, not at the moment they zoom out.
+      window.setTimeout(() => {
+        if (this.explored) this.parchment.render(this.map, this.explored, this.snap);
+      }, 1500);
+    }
+    if (this.explored!.mark(s.realm.sight)) {
+      window.clearTimeout(this.saveTimer);
+      this.saveTimer = window.setTimeout(() => this.saveExploredNow(), 4000);
+    }
+  }
+  private saveExploredNow() {
+    const s = this.snap;
+    if (!this.explored || !this.map || !s) return;
+    window.clearTimeout(this.saveTimer);
+    saveExplored(this.map.seed, s.you, s.time, this.explored);
+  }
+  private groundAt(x: number, z: number) {
+    const half = this.map.size / 2;
+    return Math.max(0, this.landscape.sample(x + half, z + half).height);
+  }
+  /** Camera behaviour that runs every frame: the chart, panning and staying above ground. */
+  private cameraRules(now: number) {
+    const dt = Math.min(0.1, Math.max(0, (now - this.rulesAt) / 1000));
+    this.rulesAt = now;
+    if (!this.map || !this.landscape) return;
+    if (this.lastMode) {
+      this.setChart(0);
+      this.keepAboveGround(dt, 0);
+      return;
+    }
+    const angle = this.camera.position
+        .clone()
+        .sub(this.controls.target)
+        .normalize(),
+      limit = this.mapLimit(angle),
+      distance = this.controls.getDistance(),
+      ratio = distance / limit;
+    this.setChart(
+      this.explored && this.snap?.realm
+        ? T.MathUtils.smoothstep(ratio, 0.9, 0.99)
+        : 0,
+    );
+    if (this.flight) this.fly(now);
+    else this.edgeScroll(dt, distance, ratio);
+    this.keepAboveGround(dt, ratio);
+  }
+  private setChart(opacity: number) {
+    if (opacity > 0 && this.explored)
+      this.parchment.render(this.map, this.explored, this.snap);
+    if (opacity === this.chartOpacity) return;
+    this.chartOpacity = opacity;
+    this.parchment.setOpacity(opacity);
+    this.dirty = true;
+  }
+  private edgeScroll(dt: number, distance: number, ratio: number) {
+    const { x, y, since } = this.edge;
+    if ((!x && !y) || ratio > 0.95 || performance.now() - since < 160) return;
+    const forward = this.controls.target.clone().sub(this.camera.position);
+    forward.y = 0;
+    if (forward.lengthSq() < 1e-8) return;
+    forward.normalize();
+    const right = new T.Vector3(-forward.z, 0, forward.x),
+      speed = Math.max(4, distance) * 0.9 * dt;
+    this.translate(
+      right.multiplyScalar(x * speed).addScaledVector(forward, y * speed),
+    );
+  }
+  /** Fly from the chart down to a place on the map. */
+  private flyTo(at: number) {
+    const direction = this.camera.position.clone().sub(this.controls.target);
+    direction.normalize();
+    if (!Number.isFinite(direction.x) || direction.y < 0.2)
+      direction.set(0.55, 0.65, 0.55).normalize();
+    const distance = this.controls.getDistance();
+    this.flight = {
+      start: performance.now(),
+      from: this.controls.target.clone(),
+      to: this.pos(at),
+      fromDistance: distance,
+      toDistance: Math.max(this.nearLimit() * 3, distance * 0.22),
+      direction,
+    };
+  }
+  private fly(now: number) {
+    const f = this.flight!,
+      t = T.MathUtils.clamp((now - f.start) / 650, 0, 1),
+      eased = t * t * (3 - 2 * t),
+      target = f.from.clone().lerp(f.to, eased),
+      distance = f.fromDistance * Math.pow(f.toDistance / f.fromDistance, eased);
+    this.controls.target.copy(target);
+    this.camera.position.copy(target).addScaledVector(f.direction, distance);
+    this.dirty = true;
+    if (t >= 1) this.flight = undefined;
+  }
+  /** Keep the focus on the ground and the camera above it, so hills never swallow the view. */
+  private keepAboveGround(dt: number, ratio: number) {
+    const camera = this.camera.position,
+      target = this.controls.target;
+    if (!this.lastMode) {
+      const follow = 1 - T.MathUtils.smoothstep(ratio, 0.55, 0.85),
+        gap = this.groundAt(target.x, target.z) * follow - target.y,
+        dy = Math.abs(gap) < 0.02 ? gap : gap * Math.min(1, dt * 6);
+      if (Math.abs(dy) > 1e-5) {
+        target.y += dy;
+        camera.y += dy;
+        this.dirty = true;
+      }
+    }
+    const clearance = this.lastMode
+        ? 0.4
+        : 0.7 + this.controls.getDistance() * 0.01,
+      lowest = this.groundAt(camera.x, camera.z) + clearance;
+    if (camera.y < lowest) {
+      camera.y = lowest;
+      this.dirty = true;
+    }
+  }
   private nearLimit() {
     return (
-      2.1 / (2 * Math.tan(T.MathUtils.degToRad(this.camera.fov / 2)) * 0.125)
+      2.1 / (2 * Math.tan(T.MathUtils.degToRad(this.camera.fov / 2)) * 0.65)
     );
   }
   private mapLimit(direction: T.Vector3) {
@@ -731,6 +893,7 @@ export class Board {
     this.snap = s;
     this.selected = selected;
     const r = s?.realm;
+    this.trackExplored(s);
     const winter = seasonAt(w, s?.time ?? 0).name === "Winter";
     const sightChanged = this.landscape.fog(r?.sight, winter);
     if (this.winter !== winter || sightChanged) this.dirty = true;

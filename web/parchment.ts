@@ -1,0 +1,367 @@
+import { cell, xy, type World } from "../src/world";
+import type { Snapshot } from "../src/sim";
+import type { Explored } from "./explored";
+
+// A hand-drawn chart of the whole map. Terrain is painted once; the explored
+// mask decides what shows, so land the realm has walked stays on the chart
+// even after nobody is there any more.
+
+const INK = "#4a3820";
+const PAPER = ["#ead9ad", "#d9c08c"];
+const GROUND: Record<string, [number, number, number]> = {
+  meadow: [207, 192, 139],
+  forest: [151, 164, 111],
+  rock: [171, 157, 136],
+  river: [134, 163, 162],
+  bridge: [216, 191, 142],
+  field: [205, 184, 114],
+  beach: [227, 208, 159],
+};
+/** Pixels per cell on the painted land. */
+const SCALE = 2;
+const MIN_REDO_MS = 800;
+
+function noise(x: number, z: number, salt = 0) {
+  let h = (x * 374761393 + z * 668265263 + salt * 2246822519) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+}
+const smooth = (a: number, b: number, v: number) => {
+  const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+/** Blur a 0/1 field so the edge of what is known fades instead of stepping. */
+export function soften(seen: Uint8Array, size: number, radius = 2) {
+  const edge = (i: number) => Math.min(size - 1, Math.max(0, i)),
+    width = radius * 2 + 1;
+  const blur = (source: Float32Array, horizontal: boolean) => {
+    const out = new Float32Array(source.length);
+    for (let line = 0; line < size; line++) {
+      const at = (i: number) =>
+        horizontal ? line * size + edge(i) : edge(i) * size + line;
+      let sum = 0;
+      for (let i = -radius; i <= radius; i++) sum += source[at(i)];
+      for (let i = 0; i < size; i++) {
+        out[horizontal ? line * size + i : i * size + line] = sum / width;
+        sum += source[at(i + radius + 1)] - source[at(i - radius)];
+      }
+    }
+    return out;
+  };
+  let field = Float32Array.from(seen, (v) => (v ? 1 : 0));
+  for (let pass = 0; pass < 2; pass++) field = blur(blur(field, true), false);
+  return field;
+}
+
+export class Parchment {
+  readonly canvas = document.createElement("canvas");
+  private world?: World;
+  private land = document.createElement("canvas");
+  private landPixels?: ImageData;
+  private shown = document.createElement("canvas");
+  private paper = document.createElement("canvas");
+  private paperSize = "";
+  private frame = { x: 0, y: 0, side: 0 };
+  private drawn = { version: -1, stamp: "", at: 0 };
+  private opacity = 0;
+
+  constructor(host: HTMLElement) {
+    Object.assign(this.canvas.style, {
+      position: "absolute",
+      inset: "0",
+      width: "100%",
+      height: "100%",
+      pointerEvents: "none",
+      opacity: "0",
+      visibility: "hidden",
+    });
+    this.canvas.setAttribute("aria-hidden", "true");
+    host.append(this.canvas);
+  }
+
+  get visible() {
+    return this.opacity > 0;
+  }
+
+  setOpacity(value: number) {
+    this.opacity = value;
+    this.canvas.style.opacity = String(value);
+    this.canvas.style.visibility = value > 0 ? "visible" : "hidden";
+  }
+
+  /** The map cell under a screen position, if it lies on the chart. */
+  cellAt(clientX: number, clientY: number) {
+    if (!this.world) return undefined;
+    const r = this.canvas.getBoundingClientRect(),
+      { x, y, side } = this.frame,
+      u = (((clientX - r.left) / r.width) * this.canvas.width - x) / side,
+      v = (((clientY - r.top) / r.height) * this.canvas.height - y) / side;
+    if (u < 0 || v < 0 || u >= 1 || v >= 1) return undefined;
+    return cell(Math.floor(u * this.world.size), Math.floor(v * this.world.size));
+  }
+
+  /** Redraw when what is known, the units or the window changed. */
+  render(world: World, explored: Explored, snapshot?: Snapshot) {
+    const host = this.canvas.parentElement;
+    if (!host) return;
+    const dpr = Math.min(
+        window.devicePixelRatio || 1,
+        Math.sqrt(4e6 / Math.max(1, host.clientWidth * host.clientHeight)),
+      ),
+      width = Math.max(2, Math.round(host.clientWidth * dpr)),
+      height = Math.max(2, Math.round(host.clientHeight * dpr));
+    const resized = this.canvas.width !== width || this.canvas.height !== height;
+    if (resized) {
+      this.canvas.width = width;
+      this.canvas.height = height;
+    }
+    if (this.world !== world) {
+      this.world = world;
+      this.paintLand(world);
+      this.drawn.version = -1;
+    }
+    const now = performance.now();
+    if (
+      explored.version !== this.drawn.version &&
+      (this.drawn.version < 0 || now - this.drawn.at > MIN_REDO_MS)
+    ) {
+      this.revealExplored(explored);
+      this.drawn.version = explored.version;
+      this.drawn.at = now;
+    }
+    const stamp = [width, height, this.drawn.version, snapshot?.time].join();
+    if (stamp === this.drawn.stamp) return;
+    this.drawn.stamp = stamp;
+    this.compose(world, explored, snapshot, dpr);
+  }
+
+  private paintLand(world: World) {
+    const size = world.size,
+      px = size * SCALE,
+      { land } = this,
+      names = Object.keys(GROUND),
+      colors = names.map((name) => GROUND[name]),
+      water = names.indexOf("river"),
+      bridge = names.indexOf("bridge"),
+      forest = names.indexOf("forest");
+    // Look every cell up once; the rest of the painting reads this array.
+    const kind = new Uint8Array(size * size);
+    for (let z = 0; z < size; z++)
+      for (let x = 0; x < size; x++)
+        kind[z * size + x] = names.indexOf(world.tiles.ground(cell(x, z)));
+    const at = (x: number, z: number) =>
+      x < 0 || z < 0 || x >= size || z >= size ? water : kind[z * size + x];
+    land.width = land.height = px;
+    const ctx = land.getContext("2d", { willReadFrequently: true })!,
+      data = ctx.createImageData(px, px);
+    for (let z = 0; z < size; z++)
+      for (let x = 0; x < size; x++) {
+        const [r, g, b] = colors[kind[z * size + x]],
+          shade = (noise(x, z) - 0.5) * 14;
+        for (let dz = 0; dz < SCALE; dz++)
+          for (let dx = 0; dx < SCALE; dx++) {
+            const i = ((z * SCALE + dz) * px + x * SCALE + dx) * 4;
+            data.data[i] = r + shade;
+            data.data[i + 1] = g + shade;
+            data.data[i + 2] = b + shade;
+            data.data[i + 3] = 255;
+          }
+      }
+    // Ink along every shore, and a scatter of little trees on forest. Written
+    // straight into the pixels: building vector paths for this is far slower.
+    const ink = (x: number, z: number, r: number, g: number, b: number, a: number) => {
+      if (x < 0 || z < 0 || x >= px || z >= px) return;
+      const i = (z * px + x) * 4,
+        d = data.data;
+      d[i] += (r - d[i]) * a;
+      d[i + 1] += (g - d[i + 1]) * a;
+      d[i + 2] += (b - d[i + 2]) * a;
+    };
+    const TREE = [[0, -2], [-1, -1], [0, -1], [1, -1], [-1, 0], [0, 0], [1, 0], [-2, 1], [-1, 1], [0, 1], [1, 1], [2, 1]];
+    for (let z = 0; z < size; z++)
+      for (let x = 0; x < size; x++) {
+        const here = kind[z * size + x];
+        if (here === water || here === bridge) continue;
+        const left = x * SCALE,
+          top = z * SCALE;
+        for (let k = 0; k < SCALE; k++) {
+          if (at(x + 1, z) === water) ink(left + SCALE - 1, top + k, 74, 56, 32, 0.75);
+          if (at(x - 1, z) === water) ink(left, top + k, 74, 56, 32, 0.75);
+          if (at(x, z + 1) === water) ink(left + k, top + SCALE - 1, 74, 56, 32, 0.75);
+          if (at(x, z - 1) === water) ink(left + k, top, 74, 56, 32, 0.75);
+        }
+        if (here === forest && noise(x, z, 5) < 0.22)
+          for (const [dx, dz] of TREE) ink(left + dx + 1, top + dz + 1, 60, 84, 48, 0.8);
+      }
+    ctx.putImageData(data, 0, 0);
+    this.landPixels = data;
+  }
+
+  /** Cut the painted land down to the explored area, with a ragged washed edge. */
+  private revealExplored(explored: Explored) {
+    const land = this.landPixels;
+    if (!land) return;
+    const size = explored.size,
+      px = size * SCALE,
+      field = soften(explored.seen, size),
+      { shown } = this;
+    shown.width = shown.height = px;
+    const ctx = shown.getContext("2d")!,
+      out = ctx.createImageData(px, px);
+    out.data.set(land.data);
+    for (let j = 0; j < px; j++) {
+      const fz = Math.min(size - 1, Math.max(0, (j + 0.5) / SCALE - 0.5)),
+        z0 = Math.floor(fz),
+        z1 = Math.min(size - 1, z0 + 1),
+        tz = fz - z0;
+      for (let i = 0; i < px; i++) {
+        const fx = Math.min(size - 1, Math.max(0, (i + 0.5) / SCALE - 0.5)),
+          x0 = Math.floor(fx),
+          x1 = Math.min(size - 1, x0 + 1),
+          tx = fx - x0,
+          top = field[z0 * size + x0] * (1 - tx) + field[z0 * size + x1] * tx,
+          bottom = field[z1 * size + x0] * (1 - tx) + field[z1 * size + x1] * tx,
+          value = top * (1 - tz) + bottom * tz,
+          rough = (noise(i >> 2, j >> 2, 9) - 0.5) * 0.3;
+        out.data[(j * px + i) * 4 + 3] = 255 * smooth(0.3, 0.62, value + rough);
+      }
+    }
+    ctx.putImageData(out, 0, 0);
+  }
+
+  private makePaper(width: number, height: number) {
+    const key = `${width}x${height}`;
+    if (key === this.paperSize) return;
+    this.paperSize = key;
+    const { paper } = this;
+    paper.width = width;
+    paper.height = height;
+    const ctx = paper.getContext("2d")!,
+      gradient = ctx.createRadialGradient(
+        width / 2,
+        height / 2,
+        Math.min(width, height) * 0.25,
+        width / 2,
+        height / 2,
+        Math.hypot(width, height) / 2,
+      );
+    gradient.addColorStop(0, PAPER[0]);
+    gradient.addColorStop(1, PAPER[1]);
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, width, height);
+    const grain = ctx.createImageData(width, height);
+    for (let i = 0; i < width * height; i++) {
+      const v = noise(i % width, (i / width) | 0, 3);
+      grain.data[i * 4] = 90;
+      grain.data[i * 4 + 1] = 62;
+      grain.data[i * 4 + 2] = 30;
+      grain.data[i * 4 + 3] = v < 0.5 ? 0 : (v - 0.5) * 44;
+    }
+    const layer = document.createElement("canvas");
+    layer.width = width;
+    layer.height = height;
+    layer.getContext("2d")!.putImageData(grain, 0, 0);
+    ctx.drawImage(layer, 0, 0);
+  }
+
+  private compose(
+    world: World,
+    explored: Explored,
+    snapshot: Snapshot | undefined,
+    dpr: number,
+  ) {
+    const { canvas } = this,
+      ctx = canvas.getContext("2d")!,
+      w = canvas.width,
+      h = canvas.height;
+    this.makePaper(w, h);
+    ctx.drawImage(this.paper, 0, 0);
+    const side = Math.floor(Math.min(w, h) * 0.9),
+      x = Math.floor((w - side) / 2),
+      y = Math.floor((h - side) / 2);
+    this.frame = { x, y, side };
+    const toPx = (at: number) => {
+      const p = xy(at);
+      return [x + ((p.x + 0.5) / world.size) * side, y + ((p.z + 0.5) / world.size) * side];
+    };
+    // Faint graticule, so the blank parchment still reads as a chart.
+    ctx.strokeStyle = "rgba(74,56,32,.14)";
+    ctx.lineWidth = dpr;
+    ctx.beginPath();
+    for (let i = 1; i < 8; i++) {
+      ctx.moveTo(x + (side * i) / 8, y);
+      ctx.lineTo(x + (side * i) / 8, y + side);
+      ctx.moveTo(x, y + (side * i) / 8);
+      ctx.lineTo(x + side, y + (side * i) / 8);
+    }
+    ctx.stroke();
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.shadowColor = "rgba(70,45,20,.4)";
+    ctx.shadowBlur = 9 * dpr;
+    ctx.drawImage(this.shown, x, y, side, side);
+    ctx.restore();
+    // Two ruled lines frame the sheet.
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2 * dpr;
+    ctx.strokeRect(x - 6 * dpr, y - 6 * dpr, side + 12 * dpr, side + 12 * dpr);
+    ctx.lineWidth = dpr;
+    ctx.strokeRect(x - 11 * dpr, y - 11 * dpr, side + 22 * dpr, side + 22 * dpr);
+    const known = (at: number) => explored.seen[at] > 0,
+      r = snapshot?.realm,
+      mark = (at: number, color: string, radius: number, diamond = false) => {
+        const [px, py] = toPx(at);
+        ctx.save();
+        ctx.translate(px, py);
+        if (diamond) ctx.rotate(Math.PI / 4);
+        ctx.fillStyle = color;
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = dpr * 1.2;
+        const s = radius * dpr;
+        ctx.fillRect(-s, -s, s * 2, s * 2);
+        ctx.strokeRect(-s, -s, s * 2, s * 2);
+        ctx.restore();
+      };
+    for (const at of world.objectives) if (known(at)) mark(at, "#e6c46a", 5, true);
+    for (const town of r?.foreignTowns ?? []) mark(town.at, "#b5604e", 5, true);
+    ctx.font = `italic 600 ${Math.round(14 * dpr)}px Georgia, "Times New Roman", serif`;
+    ctx.textAlign = "center";
+    for (const town of r?.towns ?? []) {
+      mark(town.at, "#fff6da", 6, true);
+      const [px, py] = toPx(town.at);
+      ctx.lineWidth = 3 * dpr;
+      ctx.strokeStyle = "rgba(234,217,173,.9)";
+      ctx.strokeText(town.name, px, py - 11 * dpr);
+      ctx.fillStyle = INK;
+      ctx.fillText(town.name, px, py - 11 * dpr);
+    }
+    for (const unit of r?.contacts ?? [])
+      if (unit.live) mark(unit.at, "#c25d48", 3);
+    for (const unit of r?.parties ?? []) mark(unit.at, "#5f8a45", 3.5);
+    // Title, how much is surveyed, and a compass rose.
+    ctx.textAlign = "left";
+    ctx.fillStyle = INK;
+    ctx.font = `italic 600 ${Math.round(20 * dpr)}px Georgia, "Times New Roman", serif`;
+    ctx.fillText("The Known Lands", x + 18 * dpr, y + 34 * dpr);
+    ctx.font = `${Math.round(12 * dpr)}px Georgia, serif`;
+    const share = Math.round((100 * explored.count) / (world.size * world.size));
+    ctx.fillText(`Surveyed ${share || explored.count ? Math.max(1, share) : 0}%`, x + 18 * dpr, y + 54 * dpr);
+    const cx = x + side - 46 * dpr,
+      cy = y + side - 46 * dpr,
+      arm = 26 * dpr;
+    ctx.fillStyle = INK;
+    for (const [dx, dy, s] of [[0, -1, 1], [1, 0, 0.6], [0, 1, 0.6], [-1, 0, 0.6]] as const) {
+      ctx.beginPath();
+      ctx.moveTo(cx + dy * 5 * dpr, cy - dx * 5 * dpr);
+      ctx.lineTo(cx + dx * arm * s, cy + dy * arm * s);
+      ctx.lineTo(cx - dy * 5 * dpr, cy + dx * 5 * dpr);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.textAlign = "center";
+    ctx.font = `italic 700 ${Math.round(13 * dpr)}px Georgia, serif`;
+    ctx.fillText("N", cx, cy - arm - 6 * dpr);
+  }
+}
