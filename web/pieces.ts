@@ -2,9 +2,9 @@ import * as T from "three";
 import type { Landscape } from "./landscape";
 import { cropGeometry, seedbedMaterial } from "./vegetation";
 import { geometryFor, paint } from "./shapes";
-import { cityLook, colors, districtParts, figure as figureModel, flagParts, hutParts, type Part, wallTile } from "./core/looks";
-import { xy, type World } from "../src/world";
-import type { Snapshot } from "../src/sim";
+import { cityLook, districtParts, figure as figureModel, flagParts, hutParts, type Part, wallTile } from "./core/looks";
+import { xy } from "../src/world";
+import type { ScenePiece } from "./render/port";
 
 /** Builds the static pieces of a town: houses, walls, fields and flags. */
 export class Pieces {
@@ -173,96 +173,33 @@ export class Pieces {
     parent.add(g);
     this.model(g, new T.Vector3(), figureModel(c, scale));
   }
-  /** Flags, houses, works and fields for the world and the player's view of it. */
-  populate(
-    parent: T.Object3D,
-    w: World,
-    s: Snapshot | undefined,
-    pos: (at: number) => T.Vector3,
-  ) {
-    const r = s?.realm;
-    w.sites.forEach((site, i) => {
-      const player = s?.members.find((p) => p.site === i);
-      if (!s?.active)
-        this.flag(
-          parent,
-          pos(site.at),
-          player ? colors[s!.members.indexOf(player)] : "#d4bc8a",
-        );
-    });
-    for (const at of w.objectives) {
-      if (at === w.capital) continue;
-      const owner = r?.control.find(([p]) => p === at)?.[1];
-      this.flag(
-        parent,
-        pos(at),
-        owner ? colors[s!.members.findIndex((m) => m.id === owner)] : "#d4bc8a",
-      );
-    }
-    if (r && s) {
-      const color = colors[s.members.findIndex((m) => m.id === s.you)];
-      for (const town of r.towns) {
-        this.flag(parent, pos(town.at), color);
-        if (town.housing !== undefined) {
-          const legacy = town.works.some(
-            (w) => w.kind === "Housing" && !w.cells,
-          );
-          if (legacy)
-            this.city(
-              parent,
-              town.at,
-              true,
-              town.works.some(
-                (w) =>
-                  w.kind === "Walls" && w.end === undefined && w.progress === 1,
-              ),
-              town.population,
-            );
-          else {
-            const center = xy(town.housing);
-            for (
-              let i = 0;
-              i < Math.min(20, 4 + Math.floor(town.population / 10));
-              i++
-            )
-              this.hut(
-                parent,
-                this.landscape.point(
-                  center.x - 2.5 + (i % 4) * 1.65,
-                  center.z - 3.3 + Math.floor(i / 4) * 1.65,
-                ),
-                i % 3 ? "#94614a" : "#704c3b",
-                "House",
-              );
+  populate(parent: T.Object3D, pieces: readonly ScenePiece[], pos: (at: number) => T.Vector3) {
+    for (const piece of pieces) {
+      switch (piece.kind) {
+        case "flag":
+          this.flag(parent, pos(piece.at), piece.color);
+          break;
+        case "city":
+          this.city(parent, piece.at, true, piece.fortified, piece.population);
+          break;
+        case "house":
+          this.hut(parent, this.landscape.point(piece.at.x, piece.at.z), piece.color, "House");
+          break;
+        case "district":
+          if (piece.building === "Walls") {
+            const parts = [wallTile(piece.complete)];
+            for (const tile of piece.cells) this.model(parent, pos(tile), parts);
+          } else {
+            const point = pos(piece.at);
+            if (!piece.complete) point.y -= 0.34;
+            this.model(parent, point, districtParts(piece.building, piece.complete));
           }
+          break;
+        case "field": {
+          const { x, z } = xy(piece.at);
+          this.field(x, z, piece.stage, piece.rye);
+          break;
         }
-      }
-      for (const town of r.foreignTowns) {
-        this.flag(
-          parent,
-          pos(town.at),
-          colors[s.members.findIndex((m) => m.id === town.owner)],
-        );
-        if (town.housing !== undefined)
-          this.city(parent, town.housing, true, town.walls, 60);
-      }
-      for (const v of [...r.towns.flatMap((t) => t.works), ...r.foreignWorks]) {
-        if (v.kind === "Walls") {
-          const parts = [wallTile(v.progress === 1)];
-          for (const tile of v.cells ?? []) this.model(parent, pos(tile), parts);
-          continue;
-        }
-        const point = pos(v.at);
-        if (v.progress < 1) point.y -= 0.34;
-        this.model(parent, point, districtParts(v.kind, v.progress === 1));
-      }
-      for (const f of r.towns.flatMap((t) => t.crops)) {
-        this.field(
-          xy(f.at).x,
-          xy(f.at).z,
-          Math.min(3, Math.floor(f.growth * 4)),
-          f.kind === "rye",
-        );
       }
     }
   }

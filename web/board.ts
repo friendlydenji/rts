@@ -8,13 +8,15 @@ import { actorsReady, loadActors } from "./actors";
 import { Explored, loadExplored, saveExplored } from "./explored";
 import { Parchment } from "./parchment";
 import { box, paint, sphere } from "./shapes";
+import { deriveScene } from "./core/scene";
+import type { StandingPerson } from "./render/port";
 import { colors, figure as figureModel, vesselHull } from "./core/looks";
 import { Gestures } from "./gestures";
 import { Pieces } from "./pieces";
 import { UnitLayer, type UnitSpec } from "./units";
 import * as T from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { seasonAt, random, xy, type World } from "../src/world";
+import { random, xy, type World } from "../src/world";
 import type { Snapshot } from "../src/sim";
 
 // A formation drawn on the map. Its position is animated every frame; the
@@ -869,29 +871,16 @@ export class Board {
     }
   }
   /** Workers on their tiles and civilians away from home, drawn apart from the town. */
-  private syncUnits(s?: Snapshot) {
-    const r = s?.realm,
-      specs: UnitSpec[] = [];
-    if (r && s) {
-      const color = colors[s.members.findIndex((m) => m.id === s.you)];
-      for (const [at, count] of r.occupiedTiles)
-        for (let i = 0; i < count; i++) {
-          const v = this.pos(at);
-          v.x += i * 0.24 - 0.24;
-          specs.push({
-            key: `slot:${at}:${i}`,
-            at: v,
-            parts: figureModel(color, 0.78),
-          });
-        }
-      for (const c of r.civilians)
-        if (c.town !== r.town)
-          specs.push({
-            key: "civil:" + c.id,
-            at: this.pos(c.at),
-            parts: figureModel(color, 0.78),
-          });
-    }
+  private syncUnits(people: readonly StandingPerson[]) {
+    const specs: UnitSpec[] = people.map((person) => {
+      const at = this.pos(person.at);
+      at.x += person.offsetX;
+      return {
+        key: person.id,
+        at,
+        parts: figureModel(person.color, person.scale),
+      };
+    });
     if (this.units.sync(specs)) {
       this.renderer.shadowMap.needsUpdate = true;
       this.dirty = true;
@@ -903,36 +892,25 @@ export class Board {
     this.selected = selected;
     const r = s?.realm;
     this.trackExplored(s);
-    const winter = seasonAt(w, s?.time ?? 0).name === "Winter";
-    const sightChanged = this.landscape.fog(r?.sight, winter);
+    const scene = deriveScene(w, s, {
+      selection: {
+        units: this.highlights,
+        town: this.highlightTown,
+        ground: selected >= 0 ? selected : undefined,
+        route: [],
+      },
+    });
+    const winter = scene.season === "Winter";
+    const sightChanged = this.landscape.fog(scene.sight, winter);
     if (this.winter !== winter || sightChanged) this.dirty = true;
     this.winter = winter;
-    const visual = JSON.stringify([
-      this.key,
-      s?.active,
-      s?.you,
-      s?.members.map((m) => [m.id, m.site]),
-      r?.town,
-      r?.control,
-      r?.foreignTowns,
-      r?.towns.map((t) => [
-        t.at,
-        t.housing,
-        Math.min(24, Math.floor(t.population / 10)),
-        t.crops.map((f) => [f.at, f.kind, Math.floor(f.growth * 4)]),
-      ]),
-      [
-        ...(r?.towns.flatMap((t) => t.works) ?? []),
-        ...(r?.foreignWorks ?? []),
-      ].map((v) => [v.kind, v.at, v.progress === 1, v.cells]),
-    ]);
-    if (visual !== this.pieceKey) {
+    if (scene.key !== this.pieceKey) {
       const rebuildStart = performance.now();
-      this.pieceKey = visual;
+      this.pieceKey = scene.key;
       for (const mesh of this.pieces.children)
         if (mesh instanceof T.InstancedMesh) mesh.dispose();
       this.pieces.clear();
-      this.build.populate(this.pieces, w, s, (at) => this.pos(at));
+      this.build.populate(this.pieces, scene.pieces, (at) => this.pos(at));
       this.build.batch(this.pieces);
       this.build.flush(this.pieces);
       this.renderer.shadowMap.needsUpdate = true;
@@ -940,7 +918,7 @@ export class Board {
       this.counters.rebuilds++;
       this.counters.rebuildMs += performance.now() - rebuildStart;
     }
-    this.syncUnits(s);
+    this.syncUnits(scene.people);
     this.syncMovers(s);
     if (
       this.highlights.length ||

@@ -1,0 +1,223 @@
+[
+  {
+    "season": "Spring",
+    "sight": [
+      [
+        84563,
+        9
+      ]
+    ],
+    "pieces": [
+      {
+        "kind": "flag",
+        "at": 295008,
+        "color": "#d4bc8a"
+      },
+      {
+        "kind": "flag",
+        "at": 295213,
+        "color": "#d4bc8a"
+      },
+      {
+        "kind": "flag",
+        "at": 63113,
+        "color": "#d4bc8a"
+      },
+      {
+        "kind": "flag",
+        "at": 525558,
+        "color": "#d4bc8a"
+      },
+      {
+        "kind": "flag",
+        "at": 84563,
+        "color": "#f3c168"
+      }
+    ],
+    "people": [
+      {
+        "id": "slot:84563:0",
+        "at": 84563,
+        "offsetX": -0.24,
+        "color": "#f3c168",
+        "scale": 0.78
+      },
+      {
+        "id": "slot:84563:1",
+        "at": 84563,
+        "offsetX": 0,
+        "color": "#f3c168",
+        "scale": 0.78
+      },
+      {
+        "id": "slot:84563:2",
+        "at": 84563,
+        "offsetX": 0.24,
+        "color": "#f3c168",
+        "scale": 0.78
+      }
+    ],
+    "selection": {
+      "ground": 84563,
+      "units": [],
+      "route": []
+    }
+  },
+  {
+    "season": "Spring",
+    "sight": [
+      [
+        84563,
+        9
+      ]
+    ],
+    "pieces": [
+      {
+        "kind": "flag",
+        "at": 295008,
+        "color": "#d4bc8a"
+      },
+      {
+        "kind": "flag",
+        "at": 295213,
+        "color": "#d4bc8a"
+      },
+      {
+        "kind": "flag",
+        "at": 63113,
+        "color": "#d4bc8a"
+      },
+      {
+        "kind": "flag",
+        "at": 525558,
+        "color": "#d4bc8a"
+      },
+      {
+        "kind": "flag",
+        "at": 84563,
+        "color": "#f3c168"
+      },
+      {
+        "kind": "district",
+        "building": "Barracks",
+        "at": 84564,
+        "complete": false,
+        "cells": [
+          84564
+        ]
+      },
+      {
+        "kind": "district",
+        "building": "Walls",
+        "at": 84565,
+        "complete": false,
+        "cells": [
+          84565,
+          84566
+        ]
+      },
+      {
+        "kind": "field",
+        "at": 84567,
+        "stage": 2,
+        "rye": true
+      }
+    ],
+    "people": [
+      {
+        "id": "slot:84567:0",
+        "at": 84567,
+        "offsetX": -0.24,
+        "color": "#f3c168",
+        "scale": 0.78
+      },
+      {
+        "id": "slot:84567:1",
+        "at": 84567,
+        "offsetX": 0,
+        "color": "#f3c168",
+        "scale": 0.78
+      }
+    ],
+    "selection": {
+      "ground": 84563,
+      "units": [],
+      "route": []
+    }
+  },
+  {
+    "season": "Winter",
+    "sight": [
+      [
+        84563,
+        6
+      ],
+      [
+        84565,
+        2
+      ]
+    ],
+    "pieces": [
+      {
+        "kind": "flag",
+        "at": 295008,
+        "color": "#d4bc8a"
+      },
+      {
+        "kind": "flag",
+        "at": 295213,
+        "color": "#d4bc8a"
+      },
+      {
+        "kind": "flag",
+        "at": 63113,
+        "color": "#d4bc8a"
+      },
+      {
+        "kind": "flag",
+        "at": 525558,
+        "color": "#d4bc8a"
+      },
+      {
+        "kind": "flag",
+        "at": 84563,
+        "color": "#f3c168"
+      }
+    ],
+    "people": [
+      {
+        "id": "slot:84563:0",
+        "at": 84563,
+        "offsetX": -0.24,
+        "color": "#f3c168",
+        "scale": 0.78
+      },
+      {
+        "id": "slot:84563:1",
+        "at": 84563,
+        "offsetX": 0,
+        "color": "#f3c168",
+        "scale": 0.78
+      },
+      {
+        "id": "slot:84563:2",
+        "at": 84563,
+        "offsetX": 0.24,
+        "color": "#f3c168",
+        "scale": 0.78
+      },
+      {
+        "id": "civil:remote",
+        "at": 84566,
+        "offsetX": 0,
+        "color": "#f3c168",
+        "scale": 0.78
+      }
+    ],
+    "selection": {
+      "ground": 84563,
+      "units": [],
+      "route": []
+    }
+  }
+]

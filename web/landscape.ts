@@ -250,7 +250,7 @@ export class Landscape {
     }
     return cell(this.clamp(Math.round(u)), this.clamp(Math.round(v)));
   }
-  fog(sight?: [number, number][], winter = false) {
+  fog(sight?: readonly (readonly [number, number])[], winter = false) {
     this.winter.value = Number(winter);
     this.veil.value = sight?.length ? 1 : 0;
     const key = sight?.join(";") ?? "";

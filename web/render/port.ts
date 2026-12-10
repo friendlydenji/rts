@@ -16,6 +16,7 @@ export type ScenePiece =
 export type StandingPerson = Readonly<{
   id: UnitId;
   at: CellId;
+  offsetX: number;
   color: string;
   scale: number;
 }>;
