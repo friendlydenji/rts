@@ -1,3 +1,5 @@
+import { mapLimit, nearLimit, overview, translate } from "./core/camera";
+import { deriveSelection, ownUnitTargets } from "./core/selection";
 import type { Placement } from "../src/settlement";
 import { Vegetation, cropGeometry, seedbedMaterial } from "./vegetation";
 import { Landscape } from "./landscape";
@@ -544,55 +546,37 @@ export class Board {
     }
   }
   private nearLimit() {
-    return (
-      2.1 / (2 * Math.tan(T.MathUtils.degToRad(this.camera.fov / 2)) * 0.65)
-    );
+    return nearLimit(this.camera.fov);
+  }
+  private framing() {
+    return {
+      width: this.map.width,
+      height: this.map.height,
+      elevation: this.elevation,
+      fov: this.camera.fov,
+      aspect: this.camera.aspect,
+    };
   }
   private mapLimit(direction: T.Vector3) {
-    // Square-map limit; the rectangular camera limit comes with the T6 renderer.
-    const half = (Math.max(this.map.width, this.map.height) + 2) / 2;
-    const height = this.elevation + 0.25;
-    const right = new T.Vector3()
-      .crossVectors(new T.Vector3(0, 1, 0), direction)
-      .normalize();
-    const up = new T.Vector3().crossVectors(direction, right);
-    const span = Math.tan(T.MathUtils.degToRad(this.camera.fov / 2)) * 0.9;
-    let distance = 0;
-    for (const x of [-half, half])
-      for (const z of [-half, half])
-        for (const y of [-1, height]) {
-          const p = new T.Vector3(x, y, z);
-          distance = Math.max(
-            distance,
-            p.dot(direction) + Math.abs(p.dot(up)) / span,
-            p.dot(direction) +
-              Math.abs(p.dot(right)) / (span * this.camera.aspect),
-          );
-        }
-    return distance;
+    return mapLimit(this.framing(), direction);
   }
   overview() {
     if (!this.map) return;
-    const direction = this.camera.position
-      .clone()
-      .sub(this.controls.target)
-      .normalize();
-    if (!Number.isFinite(direction.x) || direction.y < 0.1)
-      direction.set(0.55, 0.65, 0.55).normalize();
-    this.controls.target.set(0, 0, 0);
-    this.camera.position
-      .copy(direction)
-      .multiplyScalar(this.mapLimit(direction));
+    const state = overview(this.framing(), {
+      position: this.camera.position,
+      target: this.controls.target,
+    });
+    this.camera.position.copy(state.position);
+    this.controls.target.copy(state.target);
     this.dirty = true;
   }
   private translate(delta: T.Vector3) {
-    const target = this.controls.target.clone().add(delta),
-      halfX = this.map.width / 2,
-      halfZ = this.map.height / 2;
-    target.x = T.MathUtils.clamp(target.x, -halfX, halfX);
-    target.z = T.MathUtils.clamp(target.z, -halfZ, halfZ);
-    this.camera.position.add(target.clone().sub(this.controls.target));
-    this.controls.target.copy(target);
+    const state = translate(this.map, {
+      position: this.camera.position,
+      target: this.controls.target,
+    }, delta);
+    this.camera.position.copy(state.position);
+    this.controls.target.copy(state.target);
     this.dirty = true;
   }
   private pointerRay(x: number, y: number) {
@@ -636,21 +620,11 @@ export class Board {
   private ownTargets(includeTownParties = false) {
     const realm = this.snap?.realm;
     if (!realm) return [];
-    return [
-      ...realm.parties
-        .filter((a) => a.insideTown === undefined || (includeTownParties && a.kind === "Civilians"))
-        .map((a) => ({
-          id: a.id,
-          at: a.at,
-          p: this.visual(a.id) ?? this.partyPosition(a.id, a.at),
-        })),
-      ...realm.civilians.map((v) => ({
-        id: "civil:" + v.id,
-        at: v.at,
-        p: this.pos(v.at),
-      })),
-    ];
+    return ownUnitTargets(realm, includeTownParties).map(({ id, at }) => ({
+      id, at, p: this.visual(id) ?? this.partyPosition(id, at),
+    }));
   }
+
   private partyPosition(id: string, at: number) {
     const o = this.motion.offset(id),
       p = this.pos(at);
@@ -719,23 +693,13 @@ export class Board {
     this.drawSelection();
   }
   private drawSelection() {
-    const residents = this.snap?.realm?.residentGroups ?? [];
-    const targets = [...this.ownTargets(true), ...residents.map((group) => ({
-      ...group, p: this.pos(group.at),
-    }))].filter((t) =>
-      this.highlights.includes(t.id),
-    );
-    const parties =
-      this.snap?.realm?.parties.filter((a) => this.highlights.includes(a.id)) ??
-      [];
-    const key = JSON.stringify([
-      this.highlightTown,
-      this.orderPoint,
-      targets.map((t) => [t.id, this.drawnMovers.has(t.id) ? 1 : t.p.toArray()]),
-      parties.map((a) => [a.id, a.path]),
-    ]);
-    if (key === this.selectionKey) return;
-    this.selectionKey = key;
+    const selection = deriveSelection(this.snap?.realm, {
+      units: this.highlights,
+      town: this.highlightTown,
+      destination: this.orderPoint,
+    }, (id) => this.drawnMovers.has(id));
+    if (selection.key === this.selectionKey) return;
+    this.selectionKey = selection.key;
     for (const node of this.selection.children)
       if (node instanceof T.Line) {
         node.geometry.dispose();
@@ -744,30 +708,27 @@ export class Board {
     this.selection.clear();
     this.rings.clear();
     this.trails.clear();
-    for (const id of this.highlights) {
-      const target = targets.find((t) => t.id === id);
-      if (!target) continue;
-      const ring = this.ring(target.p, 0.38, "#f7d983");
-      if (this.drawnMovers.has(id)) this.rings.set(id, ring);
-      const party = parties.find((a) => a.id === id);
-      if (party?.path.length) {
-        const points = [target.p, ...party.path.map((at) => this.pos(at))].map(
+    for (const { id, at, path, followsPose } of selection.units) {
+      const point = this.visual(id) ?? this.partyPosition(id, at);
+      const ring = this.ring(point, 0.38, "#f7d983");
+      if (followsPose) this.rings.set(id, ring);
+      if (path?.length) {
+        const points = [point, ...path.map((cell) => this.pos(cell))].map(
           (p) => p.clone().add(new T.Vector3(0, 0.21, 0)),
         );
         const trail = new T.Line(
           new T.BufferGeometry().setFromPoints(points),
           new T.LineBasicMaterial({ color: "#d5ba6a" }),
         );
-        // Its first point follows the figure every frame.
         trail.frustumCulled = false;
         this.selection.add(trail);
-        if (this.drawnMovers.has(id)) this.trails.set(id, trail);
+        if (followsPose) this.trails.set(id, trail);
       }
     }
-    if (this.highlightTown !== undefined)
-      this.ring(this.pos(this.highlightTown), 0.82, "#e6cb79");
-    if (this.orderPoint !== undefined)
-      this.ring(this.pos(this.orderPoint), 0.65, "#9dda9e");
+    if (selection.town !== undefined)
+      this.ring(this.pos(selection.town), 0.82, "#e6cb79");
+    if (selection.destination !== undefined)
+      this.ring(this.pos(selection.destination), 0.65, "#9dda9e");
     this.dirty = true;
   }
   private ring(p: T.Vector3, radius: number, color: string) {
