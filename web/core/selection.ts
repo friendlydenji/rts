@@ -13,10 +13,16 @@ type Units = {
 type Target = { id: UnitId; at: CellId; path?: readonly CellId[] };
 type Selection = { units: readonly UnitId[]; town?: CellId; destination?: CellId };
 
+export function canSelectParty(
+  party: Pick<Party, "insideTown" | "kind">, includeTownCivilians: boolean,
+) {
+  return party.insideTown === undefined || (includeTownCivilians && party.kind === "Civilians");
+}
+
 export function ownUnitTargets(realm: Units, includeTownCivilians: boolean): Target[] {
   return [
     ...realm.parties
-      .filter((party) => party.insideTown === undefined || (includeTownCivilians && party.kind === "Civilians"))
+      .filter((party) => canSelectParty(party, includeTownCivilians))
       .map(({ id, at, path }) => ({ id, at, path })),
     ...realm.civilians.map(({ id, at }) => ({ id: "civil:" + id, at })),
   ];

@@ -1,5 +1,6 @@
 import { mapLimit, nearLimit, overview, translate } from "./core/camera";
-import { deriveSelection, ownUnitTargets } from "./core/selection";
+import { deriveSelection } from "./core/selection";
+import { boxUnits, primaryPick, secondaryPick, townsAt } from "./core/pick";
 import type { Placement } from "../src/settlement";
 import { Vegetation, cropGeometry, seedbedMaterial } from "./vegetation";
 import { Landscape } from "./landscape";
@@ -10,7 +11,7 @@ import { Explored, loadExplored, saveExplored } from "./explored";
 import { Parchment } from "./parchment";
 import { box, paint, sphere } from "./shapes";
 import { deriveScene } from "./core/scene";
-import type { Pose, StandingPerson } from "./render/port";
+import type { PickResult, Pose, StandingPerson } from "./render/port";
 import { figure as figureModel, vesselHull } from "./core/looks";
 import { Gestures } from "./gestures";
 import { Pieces } from "./pieces";
@@ -98,7 +99,7 @@ export class Board {
   private orderPoint?: number;
   private elevation = 0;
   private selectionBox = document.createElement("div");
-  onLeft: (at: number, unit: string | undefined, shift: boolean) => void =
+  onLeft: (at: number, unit: string | undefined, shift: boolean, town?: number) => void =
     () => {};
   onRight: (at: number | undefined, enemy: string | undefined) => void =
     () => {};
@@ -205,15 +206,20 @@ export class Board {
       mapped: () => Boolean(this.map),
       playing: () => Boolean(this.snap?.active),
       at: (x, y) => this.at(x, y),
-      hit: (x, y, enemy) => this.hit(x, y, enemy),
       boxSelect: (a, b, x, y, shift) => this.boxSelect(a, b, x, y, shift),
       rayAt: (x, y) => this.rayAt(x, y),
       planeAt: (x, y, height) => this.planeAt(x, y, height),
       translate: (delta) => this.translate(delta),
       nearLimit: () => this.nearLimit(),
       mapLimit: (direction) => this.mapLimit(direction),
-      left: (at, unit, shift) => this.onLeft(at, unit, shift),
-      right: (at, enemy) => this.onRight(at, enemy),
+      left: (at, x, y, shift) => {
+        const pick = primaryPick(this.pickAt(x, y, at), this.snap?.realm);
+        if (pick) this.onLeft(pick.ground, pick.unit, shift, pick.town);
+      },
+      right: (at, x, y) => {
+        const pick = secondaryPick(this.pickAt(x, y, at), this.snap?.realm);
+        this.onRight(pick.ground, pick.enemy);
+      },
       hover: (at) => this.onHover(at),
       redraw: () => (this.dirty = true),
       chartOpen: () => this.chartOpacity >= 0.95,
@@ -617,12 +623,18 @@ export class Board {
       visible: v.z >= -1 && v.z <= 1,
     };
   }
-  private ownTargets(includeTownParties = false) {
+  private unitPoints() {
     const realm = this.snap?.realm;
     if (!realm) return [];
-    return ownUnitTargets(realm, includeTownParties).map(({ id, at }) => ({
-      id, at, p: this.visual(id) ?? this.partyPosition(id, at),
-    }));
+    return [
+      ...realm.parties.map(({ id, at }) => ({
+        id, point: this.visual(id) ?? this.partyPosition(id, at),
+      })),
+      ...realm.civilians.map(({ id, at }) => ({ id: "civil:" + id, point: this.pos(at) })),
+      ...realm.contacts.map(({ key, at }) => ({
+        id: key, point: this.visual("seen:" + key) ?? this.pos(at),
+      })),
+    ];
   }
 
   private partyPosition(id: string, at: number) {
@@ -636,27 +648,23 @@ export class Board {
   private visual(id: string) {
     return this.drawnMovers.get(id)?.group.position.clone();
   }
-  private hit(x: number, y: number, enemy = false) {
-    const targets = enemy
-      ? (this.snap?.realm?.contacts
-          .filter((v) => v.live)
-          .map((v) => ({
-              id: v.key,
-              p: this.visual("seen:" + v.key) ?? this.pos(v.at),
-            })) ?? [])
-      : this.ownTargets();
-    let best = 14,
-      result: string | undefined;
-    for (const target of targets) {
-      const p = this.project(target.p.clone().add(new T.Vector3(0, 0.48, 0)));
-      const distance = Math.hypot(x - p.x, y - p.y);
-      if (p.visible && distance < best) {
-        best = distance;
-        result = target.id;
-      }
-    }
-    return result;
+  pick(x: number, y: number): PickResult {
+    const point = this.rayAt(x, y);
+    return this.pickAt(x, y, point && this.landscape.location(point.x, point.z));
   }
+
+  private pickAt(x: number, y: number, ground: number | undefined): PickResult {
+    const hits: { id: string; distance: number }[] = [];
+    for (const { id, point } of this.unitPoints()) {
+      point.y += 0.48;
+      const projected = this.project(point);
+      const distance = Math.hypot(x - projected.x, y - projected.y);
+      if (projected.visible && distance < 14) hits.push({ id, distance });
+    }
+    hits.sort((a, b) => a.distance - b.distance);
+    return { ground, units: hits.map(({ id }) => ({ id })), towns: townsAt(this.snap?.realm?.towns ?? [], ground) };
+  }
+
   private boxSelect(
     a: number,
     b: number,
@@ -674,17 +682,16 @@ export class Board {
         p.y <= Math.max(b, y)
       );
     };
-    const residents = this.snap?.realm?.residentGroups ?? [];
-    const units = [...this.ownTargets(true), ...residents.map((group) => ({
-      ...group, p: this.pos(group.at),
-    }))]
-      .filter((v) => contains(v.p))
-      .map((v) => v.id);
-    const towns =
-      this.snap?.realm?.towns
-        .filter((t) => [t.at, ...t.region].some((at) => contains(this.pos(at))))
-        .map((t) => t.at) ?? [];
-    this.onBox(units, towns, shift);
+    const realm = this.snap?.realm;
+    const units = [
+      ...this.unitPoints(),
+      ...(realm?.residentGroups ?? []).map(({ id, at }) => ({ id, point: this.pos(at) })),
+    ].filter(({ point }) => contains(point)).map(({ id }) => ({ id }));
+    const towns = realm?.towns
+      .filter((town) => [town.at, ...town.region].some((at) => contains(this.pos(at))))
+      .map((town) => town.at) ?? [];
+    const pick = { units, towns };
+    this.onBox(boxUnits(pick, realm), pick.towns, shift);
   }
   select(ids: string[], town?: number, destination?: number) {
     this.highlights = ids;

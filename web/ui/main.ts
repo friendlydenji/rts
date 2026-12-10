@@ -448,8 +448,8 @@ async function startClient() {
     : undefined;
   if (board) {
     board.onCameraDraw = drawChart;
-    board.onLeft = (at, id, shift) => {
-      if (!commands?.left(at, id, shift)) pick(at);
+    board.onLeft = (at, id, shift, town) => {
+      if (!commands?.left(at, id, shift, town)) pick(at);
     };
     board.onRight = (at, enemy) => {
       const commander = s?.realm?.command;

@@ -16,7 +16,6 @@ export type GestureHost = {
   /** True while a campaign is running. */
   playing: () => boolean;
   at: (x: number, y: number) => number | undefined;
-  hit: (x: number, y: number, enemy?: boolean) => string | undefined;
   boxSelect: (
     a: number,
     b: number,
@@ -29,8 +28,8 @@ export type GestureHost = {
   translate: (delta: T.Vector3) => void;
   nearLimit: () => number;
   mapLimit: (direction: T.Vector3) => number;
-  left: (at: number, unit: string | undefined, shift: boolean) => void;
-  right: (at: number | undefined, enemy: string | undefined) => void;
+  left: (at: number, x: number, y: number, shift: boolean) => void;
+  right: (at: number | undefined, x: number, y: number) => void;
   hover: (at: number | undefined) => void;
   redraw: () => void;
   /** The parchment chart covers the map. */
@@ -236,13 +235,13 @@ export class Gestures {
         y = e.clientY,
         at = host.at(x, y);
       if (g.button === 2) {
-        host.right(at, host.hit(x, y, true));
+        host.right(at, x, y);
         return;
       }
       if (at === undefined) return;
       const click = () => {
         this.lastClick = undefined;
-        host.left(at, host.hit(x, y), g.shift);
+        host.left(at, x, y, g.shift);
       };
       if (host.placing() || host.commanding() || g.shift || !host.playing())
         click();
@@ -251,7 +250,8 @@ export class Gestures {
           window.clearTimeout(this.clickTimer);
           host.left(
             host.at(this.lastClick.x, this.lastClick.y) ?? at,
-            host.hit(this.lastClick.x, this.lastClick.y),
+            this.lastClick.x,
+            this.lastClick.y,
             false,
           );
         }

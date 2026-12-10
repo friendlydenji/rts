@@ -1,3 +1,4 @@
+import { selectUnits } from "../core/pick";
 import type { Action, Snapshot } from "../../src/sim";
 import {
   buildingCost,
@@ -440,7 +441,7 @@ export class MapCommands {
     this.selectTown(at);
     this.render();
   }
-  left(at: number, id: string | undefined, shift: boolean) {
+  left(at: number, id: string | undefined, shift: boolean, town?: number) {
     if (
       !this.snapshot?.realm ||
       this.snapshot.ended ||
@@ -504,11 +505,8 @@ export class MapCommands {
       this.setUnits([id], shift);
       return true;
     }
-    const town = this.snapshot.realm.towns.find((t) =>
-      t.region.length ? t.region.includes(at) : dist(t.at, at) <= t.radius,
-    );
-    if (town) {
-      this.chooseTown(town.at);
+    if (town !== undefined) {
+      this.chooseTown(town);
       return false;
     }
     this.setUnits([], false);
@@ -560,12 +558,7 @@ export class MapCommands {
   get selectedFormation() { return this.ids.length === 1 ? this.ids[0] : undefined; }
   setUnits(ids: string[], shift: boolean) {
     this.cancel();
-    const choice = new Set(shift ? this.ids : []);
-    for (const id of ids) {
-      if (shift && choice.has(id)) choice.delete(id);
-      else choice.add(id);
-    }
-    this.ids = [...choice].slice(0, 150);
+    this.ids = selectUnits(this.ids, ids, shift);
     this.townChoices = [];
     this.point = undefined;
     this.board.select(this.ids, this.ids.length ? undefined : this.town);
