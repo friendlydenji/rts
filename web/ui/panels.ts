@@ -50,7 +50,7 @@ export function landing(ui: PanelState) {
     (setup === "join"
       ? input("code", "Room code", "", "text") +
         button("join", "Join room", "primary")
-      : `<p>${h(world.template)} · ${h(world.climateType)} · ${world.size} × ${world.size}</p>` +
+      : `<p>${h(world.template)} · ${h(world.climateType)} · ${world.width} × ${world.height}</p>` +
         select("mode", "Victory condition", MODES) +
         select("template", "Map", TEMPLATES) +
         select(
@@ -60,7 +60,7 @@ export function landing(ui: PanelState) {
             String(size),
             size + " × " + size + " · up to " + [2, 4, 8][i] + " players",
           ]),
-          String(world.size),
+          String(world.width),
         ) +
         '<details id="campaign-settings"><summary>Campaign settings</summary>' +
         select(

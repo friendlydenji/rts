@@ -6,7 +6,6 @@ import {
   MAP_SIZES,
   MATCH_MINUTES,
   MODES,
-  TEMPLATES,
   TRAINING_STEP,
   YEAR,
   dist,
@@ -19,6 +18,7 @@ import {
   type Stock,
   type World,
 } from "../world";
+import { MAP_IDS, seatLimit, validMapSize } from "../mapdefs";
 import { serviceSummary } from "./service-summary";
 import { port } from "./systems/territory";
 
@@ -167,7 +167,7 @@ export function stockAdd(s: Stock, k: Good, n: number) {
 export function roomOptions(o: Partial<Options>): Options {
   const opts = {
     mode: choose(o.mode ?? MODES[0], MODES),
-    template: choose(o.template ?? TEMPLATES[0], TEMPLATES),
+    template: choose(o.template ?? MAP_IDS[0], MAP_IDS),
     population: range(o.population ?? 24, 8, 120),
     minutes: o.minutes ?? 80,
     solo: o.solo === true,
@@ -178,10 +178,7 @@ export function roomOptions(o: Partial<Options>): Options {
     MATCH_MINUTES.some((n) => n === opts.minutes),
     "Invalid campaign time limit.",
   );
-  need(
-    MAP_SIZES.some((size) => size === opts.mapSize),
-    "Invalid map size.",
-  );
+  need(validMapSize(opts.template, opts.mapSize), "Invalid map size.");
   return opts;
 }
 export class GameState {
@@ -259,14 +256,7 @@ export class GameState {
   add(id: string, name: string) {
     need(
       !this.active &&
-        this.players.size <
-          (this.opts.solo
-            ? 1
-            : this.opts.mapSize === MAP_SIZES[0]
-              ? 2
-              : this.opts.mapSize === MAP_SIZES[1]
-                ? 4
-                : 8),
+        this.players.size < seatLimit(this.opts),
       "Room is full or already started.",
     );
     const p: Realm = {

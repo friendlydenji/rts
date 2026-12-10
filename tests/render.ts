@@ -1,6 +1,6 @@
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
-import { MAP_SIZES, SIZE, TEMPLATES, makeWorld, route, xy } from "../src/world";
+import { MAP_SIZES, STRIDE, TEMPLATES, makeWorld, route, xy } from "../src/world";
 
 // Plays a solo campaign, sends parties on long marches and reports how much work
 // the browser does per second while they move. Needs a running server.
@@ -15,10 +15,10 @@ const origin = xy(home);
 // Reachable land destinations far enough away to keep a party walking.
 const destinations: number[] = [];
 for (let i = 0; i < 600 && destinations.length < PARTIES; i++) {
-  const x = 12 + ((i * 97) % (world.size - 24)),
-    z = 12 + ((i * 53) % (world.size - 24));
+  const x = 12 + ((i * 97) % (world.width - 24)),
+    z = 12 + ((i * 53) % (world.height - 24));
   if (Math.abs(x - origin.x) + Math.abs(z - origin.z) < 110) continue;
-  const at = z * SIZE + x;
+  const at = z * STRIDE + x;
   const path = route(world, home, at);
   if (path && path.length > 140 && path.length < 400) destinations.push(at);
 }
@@ -29,7 +29,7 @@ const FIELDS = Number(process.env.FIELDS ?? 0);
 const fields: number[] = [];
 for (let dz = -5; dz <= 5 && fields.length < FIELDS; dz++)
   for (let dx = -5; dx <= 5 && fields.length < FIELDS; dx++) {
-    const at = (origin.z + dz) * SIZE + origin.x + dx;
+    const at = (origin.z + dz) * STRIDE + origin.x + dx;
     if (
       Math.abs(dx) + Math.abs(dz) <= 5 &&
       Math.abs(dx) + Math.abs(dz) > 1 &&

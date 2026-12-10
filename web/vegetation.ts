@@ -1,6 +1,7 @@
 import * as T from "three";
+import { mapDef } from "../src/mapdefs";
 import { terrainNoise } from "../src/maps";
-import { cell, random, SIZE } from "../src/world";
+import { cell, random, sizeScale, STRIDE } from "../src/world";
 import type { Landscape } from "./landscape";
 
 const WIDTH = 24;
@@ -42,7 +43,7 @@ export class Vegetation {
     private land: Landscape,
     canopy: T.Texture,
   ) {
-    const { size } = land.world;
+    const size = land.world.width;
     this.material = new T.ShaderMaterial({
       uniforms: {
         canopy: { value: canopy },
@@ -126,7 +127,7 @@ export class Vegetation {
         z = grove.z + rng() * WIDTH - 0.5;
       const i = Math.round(x),
         j = Math.round(z);
-      if (i < 0 || j < 0 || i >= world.size || j >= world.size) continue;
+      if (i < 0 || j < 0 || i >= world.width || j >= world.height) continue;
       const ground = world.tiles.ground(cell(i, j));
       if (ground !== "forest" && ground !== "meadow" && ground !== "field")
         continue;
@@ -141,8 +142,8 @@ export class Vegetation {
         understorey &&
         world.sites.some(
           (s) =>
-            Math.abs(i - (s.at % SIZE)) < 9 &&
-            Math.abs(j - Math.floor(s.at / SIZE)) < 9,
+            Math.abs(i - (s.at % STRIDE)) < 9 &&
+            Math.abs(j - Math.floor(s.at / STRIDE)) < 9,
         ) &&
         ground !== "field"
       )
@@ -151,10 +152,10 @@ export class Vegetation {
       const pos = this.land.point(x, z);
       const type = tropical
         ? rng() < 0.4 &&
-          world.tiles.elevation[cell(i, j)] < (8 * world.size) / 384
+          world.tiles.elevation[cell(i, j)] < 8 * sizeScale(world)
           ? 2
           : 0
-        : (world.template === "Frost Valley" ? rng() < 0.87 : rng() < 0.19)
+        : rng() < mapDef(world.template).look.conifers
           ? 1
           : 0;
       const height =
@@ -163,8 +164,8 @@ export class Vegetation {
       const elevation = (dx: number, dz: number) =>
         world.tiles.elevation[
           cell(
-            Math.min(world.size - 1, Math.max(0, i + dx)),
-            Math.min(world.size - 1, Math.max(0, j + dz)),
+            Math.min(world.width - 1, Math.max(0, i + dx)),
+            Math.min(world.height - 1, Math.max(0, j + dz)),
           )
         ];
       slopes.push(

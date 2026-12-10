@@ -252,9 +252,9 @@ function render() {
     "</div><h2>" +
     h(world.template) +
     " · " +
-    world.size +
+    world.width +
     " × " +
-    world.size +
+    world.height +
     "</h2>" +
     (ground
       ? "<p>" +

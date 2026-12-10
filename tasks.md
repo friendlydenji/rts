@@ -1,189 +1,178 @@
-# Tasks (one at a time, in order; mark [x] only after the verify passes)
+# Tasks: country-scale authored maps
 
-Server for browser checks: `npm run build && npm start` in another shell (default
-`http://127.0.0.1:2574`). "Baseline" means the screenshots and counters from T0.
+One task at a time, in order. **Execution order from here:** T5b, T5c, T7, T7b, T8, T9, T10, T11, then T6 (it needs a browser on the owner's machine), then the maps T12-T19, then T20-T21. Mark `[x]` only after the verify command passes.
+Commit each task separately (message in English). Never push.
+Verify shorthand: `ALL` = `npm run build && npm test`.
 
-## Sync with main (read before every task)
+## Sync with the refactor branch (read before every task)
 
-`main` carries another stream of work (country-scale maps, its own `tasks.md`). Both
-streams edit client files, so they meet only at the sync rows below (S0 to S4, then F),
-never in between. Between two sync rows neither branch merges the other.
+The `refactor` branch restructures `web/` (its own `tasks.md`, T0 to T13). Both streams edit
+client files, so they meet only at sync points, never in between. `refactor` merges `main`
+into itself, so this side is the one being merged and this side is the one that stops. The
+sides do not talk directly: the owner relays messages and does every push (never push from
+here).
 
-- Direction: `main` into `refactor`, done on `refactor` with `git merge` (no rebase, no
-  force-push). After F, `refactor` goes into `main` once.
-- Main side: whoever works from main's `tasks.md`. It is the side being merged, so it is
-  the side that stops. Refactor side: whoever works from this file. It does the merge.
-- The sides never talk directly. The owner relays "stop", "pushed" and "resume", and does
-  every push (neither side pushes).
+When the owner says "Sync Sk: stop":
+1. Finish the task you are on, commit it with `ALL` green, and stop. Do not start the next task.
+2. Report the commit hash. The owner pushes `main`.
+3. Commit nothing to the files frozen for that window until the owner says "resume". At the
+   sync itself, do not touch `web/**` at all.
+4. After "resume", re-read this section: the frozen list changes between windows.
 
-At a sync row, in this order:
-1. Refactor side finishes the task it is on, commits green and stops at the row. It tells
-   the owner: "Sync Sk: main side, finish your task and stop."
-2. Main side finishes the task it is on, commits with build and test green, and stops
-   committing to the files named for this row. The owner pushes `main` and gives the
-   refactor side main's HEAD.
-3. Refactor side: `git fetch`, `git merge origin/main`, resolve, `npm run build && npm test`.
-   If it cannot be made green in one sitting: `git merge --abort` and tell the owner; main
-   stays stopped until it is. If main added a file that imports `three`, add it to
-   `LEGACY` in `tests/layers.test.ts` and to the file list of T10. `docs/architecture.md`
-   conflicts: keep both streams' sections.
-4. Reference check: capture the T0 scenes from `origin/main` at that HEAD (scratch
-   worktree) and from the merged tree, and compare the two. The refactor adds no visuals,
-   so any difference is a regression; main's own visual changes are not (the old T0
-   baseline is obsolete once main has changed how things look).
-5. The owner pushes `refactor` and tells the main side "resume". The main side re-reads its
-   frozen list for the next window.
+If a task needs a frozen file, stop and tell the owner what you need. Do not edit it.
 
-Frozen windows. Each lists what the main side must not edit. If a main task needs a frozen
-file, the main side stops and tells the owner; it does not edit. At the sync row itself
-all of `web/**` is frozen for main.
-
-| Window | From | Until | Main side must not edit (why) |
+| Window | From | Until | Frozen for this side |
 |---|---|---|---|
-| W1 | S0 pushed | S1 pushed | `web/shapes.ts`, `pieces.ts`, `units.ts`, `actors.ts`, `mounts.ts`, `crowd.ts` (T4, T5 rewrite them) |
-| W2 | S1 pushed | S2 pushed | `web/board.ts`, `gestures.ts`, `landscape.ts`, `web/ui/commands.ts` (T6 to T9 cut them) |
-| W3 | S2 pushed | S3 pushed | no file moves or renames under `web/` (T10 moves the adapter files; edits are fine) |
-| W4 | S3 pushed | S4 pushed | `web/render/three/renderer.ts`, `web/render/three/gestures.ts`, `web/ui/main.ts`, `web/ui/commands.ts` (T11 rewires them) |
-| W5 | S4 pushed | F starts | `web/render/three/renderer.ts`, `web/core/quality.ts`, `docs/architecture.md`, `AGENTS.md` (T12, T13) |
+| W1 | S0 pushed | S1 pushed | `web/shapes.ts`, `pieces.ts`, `units.ts`, `actors.ts`, `mounts.ts`, `crowd.ts` |
+| W2 | S1 pushed | S2 pushed | `web/board.ts`, `gestures.ts`, `landscape.ts`, `web/ui/commands.ts` |
+| W3 | S2 pushed | S3 pushed | no file moves or renames under `web/` (edits are fine) |
+| W4 | S3 pushed | S4 pushed | `web/render/three/renderer.ts`, `web/render/three/gestures.ts`, `web/ui/main.ts`, `web/ui/commands.ts` |
+| W5 | S4 pushed | F starts | `web/render/three/renderer.ts`, `web/core/quality.ts`, `docs/architecture.md`, `AGENTS.md` |
+| F | final sync | `refactor` is in `main` | all of `web/**` |
 
-Always (until F): main does not edit `web/core/**`, `web/render/port.ts`, `web/render/create.ts`,
-`web/render/recording.ts` or `tests/layers.test.ts`. Main's T6 (camera, minimap, large
-rectangles) does not start before S2 is pushed, because the camera limits move in T8.
+Gates on this side's order:
+- T5b and T5c go first and must be pushed before S1 (they touch path steps, glide and
+  `Explored`, which the refactor extracts next). The refactor side waits for them.
+- T6 (rendering for large rectangles: camera limits, minimap, textures) must not start before
+  S2 is pushed, because the refactor moves the camera limits into `web/core/camera.ts` in its
+  T8. If T6 is next and S2 is not pushed, stop and tell the owner. Do not skip ahead.
+- Until F: do not edit `web/core/**`, `web/render/port.ts`, `web/render/create.ts`,
+  `web/render/recording.ts` or `tests/layers.test.ts` (refactor-owned). A new file under `web/`
+  that imports `three` is fine; tell the owner so the refactor side lists it.
+- After F, read `AGENTS.md` (Client layers) before the next task: the rules for `web/` change.
 
-- [x] **T0 Baseline.** Script in `.tmp/render-port/` (not committed) that loads a fixed
-  seed (76392), fixed camera presets, summer and winter, and saves screenshots plus
-  `stats()` counters to `.tmp/render-port/baseline/`.
-  Done when: baseline files exist and two runs agree within a tolerance written in a comment
-  at the top of the script (or the script says the images are not stable).
-  Verify: run the script twice; run its compare mode.
+## Phase 0: baseline
 
-- [x] **T1 Layers test.** Create `tests/layers.test.ts` with the rules from AGENTS.md and an
-  explicit allowlist of today's violators. Add empty target folders only when a file moves in.
-  Done when: test passes; adding `import "three"` to a scratch file under `web/core/` makes it fail
-  (shown once, then reverted); a stale allowlist entry fails.
-  Verify: `npm test`.
+- [x] **T0 Baseline numbers**
+  - Done when: `.tmp/country-maps/baseline.txt` records, for the 768 map: generation time in a worker, `Tiles` memory, 10 long `route()` timings, `check:zoom` draw calls and frame time, `terrainHash` time.
+  - Verify: `npm ci && ALL`, then `cat .tmp/country-maps/baseline.txt`.
 
-- [x] **T2 Move pure files to core.** `git mv web/formation.ts web/glide.ts web/core/`; fix imports
-  and tests.
-  Done when: no behavior change; layers allowlist shrinks.
-  Verify: `npm run build && npm test`.
+## Phase 1: engine
 
-- [x] **T3 Move DOM files to ui.** `main.ts panels.ts ui.ts commands.ts minimap.ts map-loader.ts
-  map-worker.ts` into `web/ui/`; fix `index.html`, worker URL, imports.
-  Done when: app loads and plays as before.
-  Verify: `npm run build && npm test`, then `npm run check:browser` against a running server.
+- [x] **T1 Rectangular worlds and fixed stride**
+  - Replace `SIZE` with `STRIDE = 1536`; add `World.width` and `World.height`; remove `World.size`. Legacy maps get `width = height = size`.
+  - Fix every compile error: `inside`, `route`, territory, expedition, orders, vegetation, landscape, minimap, panels, main, board map key, tests.
+  - Done when: `tsc` is clean, all existing tests pass with literal cell indices fixed, no `world.size` left, `grep -rn "SIZE\b"` shows only `STRIDE`.
+  - Verify: `ALL`.
+  - Result: 66/66 tests pass, build clean. No test needed literal index fixes. Notes: `Landscape` throws on non-square maps until T6; `Explored` is now rectangular and has `has(at)`
+    (fixes `parchment.ts` reading `explored.seen` with a STRIDE-based cell index, wrong on every map size once STRIDE changed); saved charts are keyed by template and shape,
+    so charts saved by the previous build are not restored once. Legacy tiles arrays are now `size x 1536` cells (double at 768) until T2 compacts them.
 
-- [ ] **S0 Sync main into refactor (STOP before T4).** Do not start T4 until this row is `[x]`.
-  Main side stops all of `web/**` for the merge only. Merge `origin/main` (3 commits ahead
-  at the time of writing). Name collision: main also has `spec.md`, `plan.md`, `tasks.md`
-  at the root for its own stream. Default (owner may override before S0): keep main's three
-  files at the root; move this stream's three files to `.tmp/render-port/` (gitignored, as
-  the Docs policy says) in the merge commit, and keep this Sync section when you do.
-  Done when: the merge commit exists, `git status` is clean, root `spec.md`, `plan.md`,
-  `tasks.md` are main's, this stream's are in `.tmp/render-port/`.
-  Verify: `npm run build && npm test`; `npm run check:browser` on the owner's machine.
+- [x] **T2 Compact tiles and pack format v2**
+  - Float32 elevation, fertility, depth; Uint8 kind. Pack only `width x height` cells, add a format version byte and width/height to metadata. Update `map-worker.ts` length check.
+  - Done when: `map-cache.test.ts` round-trips a rectangular fixture; memory per cell is 13 bytes; fingerprint stays stable across two runs.
+  - Verify: `node --import tsx --test tests/map-cache.test.ts`, then `ALL`.
+  - Result: 71/71 tests pass, build clean. Tiles are 13 bytes per cell; the pack starts with a format byte (`PACK_FORMAT = 2`) and unpacking rejects another format or length.
+    768 River Basin: pack 14.7 MB -> 7.7 MB, tiles array 15.3 MB (stride now 1536), terrainHash 191 -> 128 ms, generation unchanged (~1.5 s).
+    The browser worker now checks length with `packedLength()`. `packWorld(world)` is exported so tests can pack any world, including rectangular ones.
 
-- [ ] **T4 Port and scene types.** `web/render/port.ts` (types only), `web/render/recording.ts`
-  (RecordingPort), `web/core/types.ts` (`Vec3`, ids). Nothing uses them yet.
-  Done when: `tests/layers.test.ts` proves `port.ts` has no engine type or DOM reference.
-  Verify: `npm run build && npm test`.
+- [x] **T3 MapDef registry and flags**
+  - Add `src/mapdefs/def.ts` and `index.ts`. Wrap the four legacy templates as procedural defs. Replace `TEMPLATES`, `MAP_SIZES` checks, player-cap ternaries (`state.ts`, `room.ts`) with `def.seats`. Replace every `template === "Frost Valley"` with def flags (`cliffs`, snow bias, alpine look, forest density).
+  - Done when: legacy behavior is unchanged (cliff, snow odds, tree density identical for Frost Valley); `grep -rn '"Frost Valley"' src web` finds only the def.
+  - Verify: `ALL`.
+  - Result: 78/78 tests pass, build clean. `src/mapdefs/{def,index}.ts` hold the registry (`MAP_DEFS`, `mapDef`, `maxPlayers`, `seatLimit`, `validMapSize`). Flags so far: `rules.cliffs`,
+    `weather.snow`, `look.alpine`, `look.conifers`; `guns` joins in T8. `"Frost Valley"` now appears only in `maps.ts`, `world/model.ts` and the definition.
+    A test fails on any `template === "<name>"` comparison in `src` or `web`. The lobby still lists `TEMPLATES`; it switches to the registry in T11.
 
-- [ ] **T5 Looks as data.** Replace `Part.geo` with a shape kind; model builders (`figureModel`,
-  buildings, mounts) return plain data from `web/core/looks.ts`; the adapter maps kinds to
-  geometry (`render/three/shapes.ts`).
-  Done when: `web/core/looks.ts` has no `three`; unit test pins part counts and colors for
-  each model kind; screenshots match baseline.
-  Verify: `npm run build && npm test`; compare mode against baseline.
+- [x] **T4 Per-map pace**
+  - `pace: "scaled" | number`. `stepSeconds` and party sight radius read it. Legacy keeps `size / 384`.
+  - Done when: `travel.test.ts` still passes for legacy; a new test shows a fixed-pace 1024 x 1024 fixture has marches about 2.7x longer than a scaled one of the same size.
+  - Verify: `ALL`.
+  - Result: all tests pass, build clean. `MapDef.pace` is `"scaled" | number`; `paceOf(world)` feeds `stepSeconds` and party sight radius. Legacy defs are `"scaled"`, so behavior is identical.
+    The fixed-number branch is covered by a unit test on a fixture def only; it is exercised end to end once a recipe map exists (T7). Relief thresholds (`cliff`, tropical palm height)
+    still use `sizeScale`: terrain height scales with the generator's map size, so recipe maps will need an explicit relief scale in their definition (T7).
 
-- [ ] **S1 Sync main into refactor (STOP before T6).** Do not start T6 until this row is `[x]`.
-  Gate: main's T5b and T5c are committed and pushed first (T5b changes path steps and
-  glide, T5c moves `Explored`; both touch what T6 and T7 extract). Refactor side stops
-  after T5; main side stops after its current task. Then window W2 starts.
-  Done when: merged, W1 ends, steps 1 to 5 of the Sync section done.
-  Verify: `npm run build && npm test`; `npm run check:browser` on the owner's machine.
+- [x] **T5 Pathfinding budget** (route speed-up done; the 50 ms budget is NOT met for the longest route, see Result)
+  - Reuse typed buffers across `route()` calls (no per-call whole-map allocation). Benchmark a corner-to-corner land route and a sea route on a 1536 x 1280 fixture. Water cells are named `river` in the code, so `route(sea=true)` is the ocean-voyage pathfinder (as `travel.test.ts` uses it); benchmark it between shore cells, not between sites. If over the route budget, add a cluster layer or an expansion cap.
+  - Done when: benchmark in `.tmp/country-maps/route-bench.txt` is within budget; route results on legacy maps are unchanged (same paths in a regression test).
+  - Verify: `ALL`.
+  - Result: 87/87 tests pass, build clean, legacy paths byte-identical to the recorded ones (`tests/route.test.ts`, 5 maps, land, water and blocked-callback cases).
+    `route()` now reuses one pool of typed arrays (stamped per search) instead of allocating two whole-map arrays per call, runs its heap on typed arrays with the same sift rules,
+    compares terrain codes instead of strings, and refuses cells in another connected region at once (regions are labeled once per map and mode, about 35-70 ms the first time on 1536 x 1280).
+    Synthetic 1536 x 1280 fixture (`.tmp/country-maps/route-bench-*.txt`), median ms, before -> after: farthest land route (2499 steps) 162 -> 82; short route 4.4 -> 0.0;
+    unreachable target 361 -> 0.0; sea route 2.9 -> 0.5. Not met: the farthest land route is still above the 50 ms budget (A* expands about 290 k cells around the fixture's lakes).
+    Options if it matters on a real map: a cluster layer (as planned), a smarter heuristic (changes paths, so legacy would need its own), or accept ~80 ms for a rare cross-country order.
+    Re-measure on the first real recipe map (T12) before building anything: the fixture is lake-heavy noise and real maps may be much easier.
+    Pre-warm the labels when a room starts if the first-call stall shows up in play (not done).
 
-- [ ] **T6 Scene derivation.** Extract from `Board.apply`/`syncUnits` into `web/core/scene.ts`
-  `deriveScene(world, snapshot, view): SceneState` (rebuild key, pieces, standing people,
-  fog inputs, season). Board consumes `SceneState` for these parts. Confirm vegetation
-  placement is deterministic (spec assumption).
-  Done when: golden tests on at least three fixtures (new town; fields and works under
-  construction; winter with partial sight) in `tests/fixtures/`; screenshots match baseline.
-  Verify: `npm test`; compare mode.
+- [ ] **T5b Straight movement**
+  - `route()` becomes 8-direction: a diagonal step needs both side cells open (no corner cutting), costs 14 against 10 for a side step in the search, and the heuristic is octile. After the search, straighten the path by line of sight (honoring `blocked` and the terrain rules) and expand each run into cells along the straight line.
+  - `stepSeconds` charges a diagonal step the longer time (x 1.414). Audit every user of `path`, `dist(a, b) === 1`, `neighbors()` and `route()` (convoys, ports, walls, chase and escort, glide in `web/`) for the assumption that consecutive path cells are 4-adjacent.
+  - Region labels (`joined`) stay as they are; add a test that proves labels and routes still agree.
+  - Done when: open-ground routes satisfy the straightness criterion in Done-when 10 of the spec; no path cuts a corner (property test on all four legacy maps); `route.test.ts` golden hashes are re-recorded and the old and new total step cost on the same site pairs is reported (never longer); `travel.test.ts` thresholds are re-measured and the new values written in the result; benchmark rerun on the 1536 x 1280 fixture and recorded.
+  - Verify: `ALL`.
 
-- [ ] **T7 Motion.** Extract `Mover`, `syncMovers`, `glideFrame`, `placeMover`, `partyOffset`
-  into `web/core/motion.ts`; it outputs `Pose[]` per frame; Board only draws poses.
-  Done when: unit tests cover route follow, re-route, same-tile offsets, stop; existing
-  `glide`/`formation` tests pass; `check:render` glide counters equal baseline.
-  Verify: `npm test`; `npm run check:render`.
+- [ ] **T5c Marches by knowledge**
+  - Move `Explored` to `src/world/explored.ts` (pure; the browser keeps persistence and re-exports it). Add `known: Explored` to each realm and update it each tick from `sightSources` for sources that moved or were built, keeping the list of newly seen cells.
+  - `route()` takes an optional `known(at)` (options object instead of positional flags): unknown cells count as open in both land and sea mode; the region pre-check and the terrain check of the target are skipped while the target is unknown. Keep the real-terrain behavior when `known` is absent.
+  - Marches and voyages use it: army and vessel orders (`expedition.ts`, `military.ts`), chase and escort replans (`march.ts`). Builders, supply and territory keep real terrain.
+  - A party replans when a newly seen cell on its remaining path is blocked, or its next step is blocked. After 24 replans on one order it stops and notes it lost its way (constant `LOST_AFTER`).
+  - Orders: a target known to be impassable is refused with a `RuleError`; an unseen target is accepted. No answer may depend on unseen terrain.
+  - Done when: the checks in Done-when 10 of the spec (lake discovery, refusal of a known lake, no leak, knowledge matches sight) pass as tests, including a lake the party discovers on the way and a leak test comparing orders over two worlds that differ only in unseen terrain; knowledge update and replanning costs are measured on the 1536 x 1280 fixture and recorded (budget: one tick of 8 realms with 10 parties each under 5 ms, a guess to confirm); the 160-cell path sent to the client is the planned path.
+  - Verify: `ALL && npm run check:rooms`.
 
-- [ ] **T8 Camera limits and selection model.** Move `nearLimit`, `mapLimit`, `overview`,
-  `translate` math and selection/highlight decisions (`drawSelection`'s data) into
-  `web/core/camera.ts` and `web/core/selection.ts` with plain vectors.
-  Done when: unit tests for map edges, near/far limits, overview; zoom feel unchanged.
-  Verify: `npm test`; `npm run check:zoom`.
+- [ ] **T6 Rendering for large rectangles**
+  - Pigment and visibility textures `width x height`; minimap keeps map aspect; camera far plane and max distance from map extent; per-patch frustum culling; keep LOD.
+  - Done when: a 1536 x 1280 fixture renders in `check:zoom` with recorded draw calls and frame times in `.tmp/`; legacy maps are visually unchanged.
+  - Verify: `ALL && npm run check:zoom && npm run check:render`.
 
-- [ ] **T9 Picking split.** Adapter `pick(x, y)` returns raw candidates; `web/core/pick.ts`
-  decides own/enemy/town/ground (`ownTargets`, `hit`).
-  Done when: unit tests with a RecordingPort cover own unit, enemy unit, town, empty ground,
-  and shift-click.
-  Verify: `npm test`; `npm run check:browser`.
+- [ ] **T7 Recipe format, schema and rasterizer**
+  - Define the portable JSON recipe (see plan "Data model"), `src/mapdefs/schema.ts` strict validator (fixed key list, coordinates in 0..1, known `version`), the `.ts` `MapDef` that imports a recipe, and the rasterizer pipeline from plan.md with smooth site clearing and the shared site-resource placement.
+  - Prove JSON import works in all four runtimes: `tsc` (add `resolveJsonModule` to `tsconfig.json` if needed), `tsx` tests, the esbuild server and worker bundles, and Vite. If one fails, load through `JSON.parse` behind the same schema check.
+  - Determinism rules: no `Math.sin/hypot` in the rasterizer path unless proven identical across Node and browser.
+  - Done when: a 64 x 96 fixture recipe yields identical fingerprint twice; coast, ridge, river and lake each have a unit test; invalid recipes (unknown key, coordinate outside 0..1, unknown version) are rejected with a message naming the field; a 1536 x 1280 fixture generates within the generation budget; the fixture loads in all four runtimes.
+  - Verify: `node --import tsx --test tests/recipe.test.ts`, then `ALL`.
 
-- [ ] **S2 Sync main into refactor (STOP before T10).** Do not start T10 until this row is `[x]`.
-  Refactor side stops after T9; main side stops after its current task. This merge ends
-  W2 and absorbs main's edits to `board.ts`, `gestures.ts`, `landscape.ts`, `commands.ts`
-  while they were frozen (main's T6 may start only after this row). Then window W3 starts.
-  Done when: merged, steps 1 to 5 of the Sync section done.
-  Verify: `npm run build && npm test`; `npm run check:browser`, `check:render`,
-  `check:zoom` on the owner's machine.
+- [ ] **T7b Bake export**
+  - Add `scripts/bake.ts` and `"bake": "node --import tsx scripts/bake.ts"` to `package.json`. Usage: `npm run bake -- <mapId> --size WxH [--seed n] [--out dir]`. It reuses the rasterizer and writes `height16.raw`, the mask files and `bake.json` as described in plan "Data model". Any integer size is accepted (`2^n + 1` included); a clear error for sizes below 33 or above the world limit.
+  - Done when: `tests/bake.test.ts` bakes the fixture at 129 x 129 and at a rectangular size, checks every file length, checks `bake.json` min/max height against the RAW data, and checks two bakes with the same seed are byte-identical.
+  - Verify: `node --import tsx --test tests/bake.test.ts`, then `ALL`.
 
-- [ ] **T10 Adapter move.** `git mv` `board.ts` to `web/render/three/renderer.ts` and move
-  actors, crowd, mounts, landscape, pieces, vegetation, units, gestures into
-  `web/render/three/`; renderer implements `RenderPort`.
-  Gate: open question 1 (gestures) answered first.
-  Done when: grep from spec "Done when" 1 prints nothing; allowlist is empty.
-  Verify: `npm run build && npm test`; `npm run check:browser`; compare mode.
+- [ ] **T8 Rule flags: guns**
+  - Audit `workshop` choice (`orders/economy.ts`, `panels.ts`), Gunner recruitment, economy and march uses. With `guns: false`, the workshop only offers carts and Gunner cannot be recruited or appear.
+  - Done when: a test on a `guns: false` fixture rejects the guns workshop product and Gunner orders with a `RuleError`; `guns: true` unchanged.
+  - Verify: `ALL`.
 
-- [ ] **S3 Sync main into refactor (STOP before T11).** Do not start T11 until this row is `[x]`.
-  Refactor side stops after T10 (a wave of `git mv`); main side stops after its current
-  task. Edits main made to files that T10 moved follow the rename in the merge. Then
-  window W4 starts: T11 deletes `Board` and rewires `ui/main.ts` and `ui/commands.ts`.
-  Done when: merged, W3 ends, steps 1 to 5 of the Sync section done.
-  Verify: `npm run build && npm test`; `npm run check:browser` on the owner's machine.
+- [ ] **T9 Climate zones**
+  - Weather reads `def.zones` (rectangles or polygons with snow, drought, storm biases). Legacy defs get a default zone table that reproduces current odds exactly.
+  - For the Japan pilot, implement the independent clocks in [the climate plan](plan.md#japan-pilot-climate-clock). Test all four season boundaries, including the return to spring at second 1200. Start a storm at second 240 and verify expiry at 540 across the season change at 300. Compare normal ticks and solo advance, repeated seeds and independent regions. Verify annual systems, season-end scoring and the existing lifetimes of fever and contacts.
+  - Done when: `climate.test.ts` passes unchanged for legacy; a new test shows a two-zone fixture yields different winter snow rates north and south.
+  - Verify: `ALL`.
 
-- [ ] **T11 Session wiring.** `web/core/session.ts` owns snapshot, selection, `placing`, motion,
-  scene derivation and calls the port. `ui/main.ts` and `ui/commands.ts` call `Session`,
-  not the renderer. Delete the old `Board` class.
-  Done when: `web/board.ts` is gone; `grep -n "board\." web/ui` is empty; an end-to-end
-  Node test feeds fixture snapshots plus pointer input into `Session` with a RecordingPort
-  and asserts the port calls.
-  Verify: `npm run build && npm test`; `npm run check:browser`; `npm run check:render`.
+- [ ] **T10 Many sites, many objectives**
+  - Audit all `world.sites` and `world.objectives` users (about 25). Support N sites >= seats and any objective count. Lobby site choice, scoring, minimap, capture, and view code are tested with 14 sites and 12 objectives.
+  - Done when: a test game with 14 sites and 6 seats starts, claims, and scores; no code assumes 8 or 5.
+  - Verify: `ALL && npm run check:rooms`.
 
-- [ ] **S4 Sync main into refactor (STOP before T12).** Do not start T12 until this row is `[x]`.
-  Refactor side stops after T11; main side stops after its current task. Then window W5.
-  Done when: merged, W4 ends, steps 1 to 5 of the Sync section done.
-  Verify: `npm run build && npm test`; `npm run check:browser`, `check:render` on the
-  owner's machine.
+- [ ] **T11 Lobby and docs for fixed-size maps**
+  - Lobby lists legacy and country maps; the card shows size, seats and flags; map-size selector hidden for recipe maps; preview regenerates through the existing worker path.
+  - Done when: a fixture recipe map can be created, joined and started in a room; `check:browser` extended to start one.
+  - Verify: `ALL && npm run check:browser`.
 
-- [ ] **T12 Quality tiers.** `web/core/quality.ts` (`low` | `high`), `port.setQuality`; the adapter
-  maps tiers onto knobs that exist today (pixel-ratio cap, shadow update policy, tree draw
-  distance; confirm in code). `high` equals today's behavior. Selection by `?quality=` URL
-  param only; a settings UI is a later change.
-  Done when: `high` matches baseline; `low` shows lower numbers in `stats()`.
-  Verify: `npm test`; `npm run check:render` with and without `?quality=low`.
+## Phase 2: maps (one per task, in this order)
 
-- [ ] **T13 Finish.** Full `npm run build`, `npm test`, all `check:*`. Review own diff for
-  leftovers. Update `docs/architecture.md` in place; add ADR `0016-renderer-port.md`
-  (alternatives: keep `Board`, port to Unity, port to Babylon.js). In `AGENTS.md` remove the
-  migration note and add `tests/layers.test.ts` to "Done means". Delete `.tmp/render-port/`.
-  Done when: every item in spec "Done when" is true and reported, including anything not verified.
-  Verify: commands above.
+Each map task: write `src/mapdefs/<id>.recipe.json` (geography only, with `notes`) and `src/mapdefs/<id>.ts` (seats, flags, pace, zone weather), add it to the registry, extend `tests/maps-catalogue.test.ts` (size, seats, sites, objectives, reachability, determinism, schema/portability check), run `npm run bake` once to confirm the map exports, render overview and close-up screenshots to `.tmp/country-maps/shots/<id>-*.png`, add a row to the `docs/rules.md` map table.
+**After T12 stop and show the owner the screenshots and a playtest note (marches, rations). Tune before T13.**
 
-- [ ] **F Final merge (STOP after T13).** Both sides stop.
-  Main side stops all of `web/**` until `refactor` is in `main`. Refactor side runs one last
-  sync (steps 1 to 5 of the Sync section, with main's HEAD), then the owner merges
-  `refactor` into `main` (fast-forward expected; squash only if the owner chooses). After
-  this row both streams work on `main`, on the new structure: the main side reads
-  `AGENTS.md` (Client layers) before its next task, and `origin/refactor` is deleted.
-  Done when: `main` contains `refactor`, `npm run build && npm test` pass on `main`, the
-  owner has run `check:browser`, `check:render`, `check:zoom` on `main` on a real GPU.
-  Verify: commands above.
+- [ ] **T12 Akitsu Isles** (1024 x 1536, 8 seats, guns). Done when: catalogue test passes; sea lane and high pass both used by a test route; owner approves the look after reviewing the four-island relief overview and a Kantō close-up showing the Tone River, the plain, mountains, the starting point and a sample Kumagaya–Takasaki march. Record the impact of a sustained drought and blizzard on town supplies and movement before tuning.
+- [ ] **T13 Heptarchy Isles** (896 x 1152, 7 seats, no guns).
+- [ ] **T14 Sea of Isles** (1024 x 768, 6 seats, no guns). Extra check: every island site reachable by sea.
+- [ ] **T15 Middle Kingdoms** (1280 x 1024, 8 seats, no guns). Extra check: bridges or fords exist on both rivers; the pass is the only land link between the west highland and the plain.
+- [ ] **T16 Spine Peninsula** (640 x 1536, 6 seats, guns).
+- [ ] **T17 Ember Coast** (768 x 1792, 8 seats, guns, tropical). Extra check: tropical seasons and zone weather work.
+- [ ] **T18 The Long Realm** (768 x 1792, 8 seats, guns). Extra check: snow gradient north to south; barrier pass and causeway are the only land links.
+- [ ] **T19 Old Continent** (1536 x 1280, 8 seats, guns). Extra check: generation time, route time, frame time inside budgets; record numbers.
+
+Verify for every map task: `ALL && npm run check:render`.
+
+## Phase 3: finish
+
+- [ ] **T20 Full verification and review**
+  - Run the full suite plus `check:rooms`, `check:browser`, `check:zoom`, `check:render`. Review the whole diff for bugs, regressions and leftovers. Run `interrogate` on the final diff.
+  - Done when: all pass and any unverified item is listed honestly in the report.
+  - Verify: `ALL && npm run check:rooms && npm run check:browser`.
+
+- [ ] **T21 Docs and cleanup**
+  - Update `docs/architecture.md`, `docs/rules.md`, README map list and a two-line `npm run bake` note. Add ADRs 0017 (portable recipes and bake), 0018, 0019. Delete `.tmp/country-maps/`.
+  - Done when: docs match the code, no new `.md` outside the allowed list, `.tmp/` is not tracked.
+  - Verify: `git status` shows only intended changes; `git check-ignore .tmp`.
