@@ -1,16 +1,15 @@
 import type { Placement } from "../src/settlement";
 import { Vegetation, cropGeometry, seedbedMaterial } from "./vegetation";
 import { Landscape } from "./landscape";
-import { Glide, traveled, type Pt } from "./core/glide";
-import { convoyLoad, isCrowd, layout, signature } from "./core/formation";
+import { Motion } from "./core/motion";
 import { buildCrowd, FIGURE_SCALE, type Crowd } from "./crowd";
 import { actorsReady, loadActors } from "./actors";
 import { Explored, loadExplored, saveExplored } from "./explored";
 import { Parchment } from "./parchment";
 import { box, paint, sphere } from "./shapes";
 import { deriveScene } from "./core/scene";
-import type { StandingPerson } from "./render/port";
-import { colors, figure as figureModel, vesselHull } from "./core/looks";
+import type { Pose, StandingPerson } from "./render/port";
+import { figure as figureModel, vesselHull } from "./core/looks";
 import { Gestures } from "./gestures";
 import { Pieces } from "./pieces";
 import { UnitLayer, type UnitSpec } from "./units";
@@ -19,20 +18,11 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { random, xy, type World } from "../src/world";
 import type { Snapshot } from "../src/sim";
 
-// A formation drawn on the map. Its position is animated every frame; the
-// snapshot only says where the server thinks it is.
 type Mover = {
-  glide: Glide;
   group: T.Group;
   body: T.Group;
-  look: string;
-  at: number;
-  route: readonly number[];
-  live: boolean;
-  own: boolean;
+  pose?: Pose;
   crowd?: Crowd;
-  movedAt: number;
-  speed: number;
 };
 export class Board {
   scene = new T.Scene();
@@ -72,7 +62,8 @@ export class Board {
     glides: 0,
   };
   private lastMode = "";
-  private glides = new Map<string, Mover>();
+  private readonly motion = new Motion(performance.now());
+  private readonly drawnMovers = new Map<string, Mover>();
   private parchment!: Parchment;
   private explored?: Explored;
   private exploredFor = "";
@@ -90,10 +81,8 @@ export class Board {
   };
   private rings = new Map<string, T.Line>();
   private trails = new Map<string, T.Line>();
-  private frameAt = performance.now();
   private shadowAt = 0;
   private wasMoving = false;
-  private lastTime = -1;
   private commandPosition = new T.Vector3();
   private key = "";
   private gestures!: Gestures;
@@ -662,22 +651,8 @@ export class Board {
       })),
     ];
   }
-  private partyOffset(id: string, at: number): Pt {
-    const sharing =
-      this.snap?.realm?.parties.filter(
-        (a) =>
-          a.at === at && (a.insideTown === undefined || a.kind === "Civilians"),
-      ) ?? [];
-    const i = sharing.findIndex((a) => a.id === id);
-    if (sharing.length > 1 && i >= 0)
-      return {
-        x: ((i % 5) - (Math.min(sharing.length, 5) - 1) * 0.5) * 0.52,
-        z: Math.floor(i / 5) * 0.46,
-      };
-    return { x: 0, z: 0 };
-  }
   private partyPosition(id: string, at: number) {
-    const o = this.partyOffset(id, at),
+    const o = this.motion.offset(id),
       p = this.pos(at);
     p.x += o.x;
     p.z += o.z;
@@ -685,7 +660,7 @@ export class Board {
   }
   // Where a moving figure is drawn right now, as opposed to where the server says it is.
   private visual(id: string) {
-    return this.glides.get(id)?.group.position.clone();
+    return this.drawnMovers.get(id)?.group.position.clone();
   }
   private hit(x: number, y: number, enemy = false) {
     const targets = enemy
@@ -756,7 +731,7 @@ export class Board {
     const key = JSON.stringify([
       this.highlightTown,
       this.orderPoint,
-      targets.map((t) => [t.id, this.glides.has(t.id) ? 1 : t.p.toArray()]),
+      targets.map((t) => [t.id, this.drawnMovers.has(t.id) ? 1 : t.p.toArray()]),
       parties.map((a) => [a.id, a.path]),
     ]);
     if (key === this.selectionKey) return;
@@ -773,7 +748,7 @@ export class Board {
       const target = targets.find((t) => t.id === id);
       if (!target) continue;
       const ring = this.ring(target.p, 0.38, "#f7d983");
-      if (this.glides.has(id)) this.rings.set(id, ring);
+      if (this.drawnMovers.has(id)) this.rings.set(id, ring);
       const party = parties.find((a) => a.id === id);
       if (party?.path.length) {
         const points = [target.p, ...party.path.map((at) => this.pos(at))].map(
@@ -786,7 +761,7 @@ export class Board {
         // Its first point follows the figure every frame.
         trail.frustumCulled = false;
         this.selection.add(trail);
-        if (this.glides.has(id)) this.trails.set(id, trail);
+        if (this.drawnMovers.has(id)) this.trails.set(id, trail);
       }
     }
     if (this.highlightTown !== undefined)
@@ -976,180 +951,74 @@ export class Board {
     this.lastMode = mode;
   }
   private syncMovers(s?: Snapshot) {
-    type Want = {
-      at: number;
-      path: readonly number[];
-      color: string;
-      scale: number;
-      vessel: boolean;
-      flag: boolean;
-      live: boolean;
-      own: boolean;
-      offset: Pt;
-      kind: string;
-      people?: number;
-      types: readonly string[];
-      carts?: number;
-      load?: number;
-      tint?: number;
-    };
-    const r = s?.realm,
-      wanted = new Map<string, Want>();
-    if (r && s) {
-      const color = colors[s.members.findIndex((m) => m.id === s.you)];
-      for (const a of r.parties) {
-        if (a.insideTown !== undefined && a.kind !== "Civilians") continue;
-        wanted.set(a.id, {
-          at: a.at,
-          path: a.path,
-          color,
-          scale: 1,
-          vessel: a.kind === "Vessel",
-          flag: true,
-          live: true,
-          own: true,
-          offset: this.partyOffset(a.id, a.at),
-          kind: a.kind,
-          people: a.people,
-          types: a.types,
-          carts: a.stock.carts,
-          load: convoyLoad(a.stock, a.capacity),
-        });
-      }
-      for (const b of r.contacts)
-        wanted.set("seen:" + b.key, {
-          at: b.at,
-          path: [],
-          color: b.live ? "#be674e" : "#88877c",
-          scale: 0.9,
-          vessel: false,
-          flag: false,
-          live: b.live,
-          own: false,
-          offset: { x: 0, z: 0 },
-          kind: "Army",
-          types: b.types,
-          tint: b.live ? 0xe0907e : 0x9c9c94,
-        });
-    }
-    let changed = false;
-    for (const [id, m] of this.glides)
+    const { poses, changed } = this.motion.sync(s, actorsReady());
+    const wanted = new Set(poses.map((pose) => pose.id));
+    for (const [id, mover] of this.drawnMovers)
       if (!wanted.has(id)) {
-        m.crowd?.dispose();
-        this.movers.remove(m.group);
-        this.glides.delete(id);
-        changed = true;
+        mover.crowd?.dispose();
+        this.movers.remove(mover.group);
+        this.drawnMovers.delete(id);
       }
-    // Time leaping ahead (fast-forward, new game) is not worth animating.
-    const time = s?.time ?? -1,
-      jumped = this.lastTime >= 0 && Math.abs(time - this.lastTime) > 3;
-    this.lastTime = time;
-    for (const [id, w] of wanted) {
-      let m = this.glides.get(id);
-      if (!m) {
-        const group = new T.Group(),
-          body = new T.Group();
-        group.add(body);
-        this.movers.add(group);
-        m = {
-          glide: new Glide(xy(w.at), w.offset),
-          group,
-          body,
-          look: "",
-          at: w.at,
-          route: w.path,
-          live: w.live,
-          own: w.own,
-          movedAt: -1e9,
-          speed: 1,
-        };
-        this.glides.set(id, m);
-        this.placeMover(m);
-        changed = true;
-      } else if (m.at !== w.at) {
-        const here = xy(w.at);
-        // A sighting that was stale or a gap in time has no route to follow.
-        if (jumped || (!w.own && !(m.live && w.live))) {
-          m.glide.place(here);
-          this.placeMover(m);
-        } else if (w.own)
-          m.glide.push(traveled(m.at, m.route, w.at).map((at) => xy(at)));
-        else m.glide.push([here]);
-        changed = true;
+    for (const pose of poses) {
+      let mover = this.drawnMovers.get(pose.id);
+      if (!mover) {
+        mover = { group: new T.Group(), body: new T.Group() };
+        mover.group.add(mover.body);
+        this.movers.add(mover.group);
+        this.drawnMovers.set(pose.id, mover);
       }
-      m.at = w.at;
-      m.route = w.path;
-      m.live = w.live;
-      m.glide.setOffset(w.offset.x, w.offset.z);
-      // Armies and convoys are drawn as a crowd of models once those have loaded.
-      const figures =
-        actorsReady() && isCrowd(w.kind)
-          ? layout({
-              kind: w.kind,
-              people: w.people,
-              types: w.types,
-              carts: w.carts,
-              load: w.load,
-            })
-          : [];
-      const look = [w.color, w.vessel, w.flag, w.scale, w.tint, signature(figures)].join("|");
-      if (m.look !== look) {
-        m.look = look;
-        m.crowd?.dispose();
-        m.crowd = undefined;
-        m.group.clear();
-        m.body.clear();
-        m.group.add(m.body);
-        if (figures.length) {
-          m.crowd = buildCrowd(figures, w.tint);
-          m.body.add(m.crowd.root);
-          if (w.flag) {
-            const front = Math.max(...figures.map((f) => f.z)) * FIGURE_SCALE;
-            this.build.flag(m.body, new T.Vector3(0, 0, front + 0.2), w.color, 0);
-          }
-        } else {
-          if (w.vessel)
-            this.build.model(m.body, new T.Vector3(), [vesselHull]);
-          this.build.figure(m.body, new T.Vector3(), w.color, w.scale);
-          if (w.flag) this.build.flag(m.group, new T.Vector3(), w.color, 0.31);
-        }
-        changed = true;
-      }
+      if (mover.pose?.look !== pose.look) this.drawLook(mover, pose.look);
+      this.placeMover(mover, pose);
     }
     if (changed) {
       this.dirty = true;
       this.renderer.shadowMap.needsUpdate = true;
     }
   }
-  private placeMover(m: Mover) {
-    const g = m.glide;
-    m.group.position.copy(this.landscape.point(g.x + g.ox, g.z + g.oz));
-    m.body.rotation.y = g.yaw;
+
+  private drawLook(mover: Mover, look: Pose["look"]) {
+    const { body, group } = mover;
+    mover.crowd?.dispose();
+    mover.crowd = undefined;
+    group.clear();
+    body.clear();
+    group.add(body);
+    if (look.kind === "crowd") {
+      mover.crowd = buildCrowd(look.figures, look.tint);
+      body.add(mover.crowd.root);
+      if (look.flagColor !== undefined) {
+        const front = Math.max(...look.figures.map((figure) => figure.z)) * FIGURE_SCALE;
+        this.build.flag(body, new T.Vector3(0, 0, front + 0.2), look.flagColor);
+      }
+    } else {
+      if (look.kind === "vessel") this.build.model(body, new T.Vector3(), [vesselHull]);
+      this.build.figure(body, new T.Vector3(), look.color, look.scale);
+      if (look.flag) this.build.flag(group, new T.Vector3(), look.color, 0.31);
+    }
   }
+
+  private placeMover(mover: Mover, pose: Pose) {
+    const previous = mover.pose;
+    if (!previous || previous.x !== pose.x || previous.z !== pose.z)
+      mover.group.position.copy(this.landscape.point(pose.x, pose.z));
+    if (!previous || previous.yaw !== pose.yaw)
+      mover.body.rotation.y = pose.yaw;
+    mover.pose = pose;
+  }
+
   private glideFrame(now: number) {
-    const gap = now - this.frameAt;
-    this.frameAt = now;
-    if (!this.glides.size) return;
-    // After a stretch in a background tab, do not replay the travel we missed.
-    const stale = gap > 750,
-      dt = Math.min(gap, 100) / 1000;
-    let moved = false;
-    for (const m of this.glides.values()) {
-      if (stale) m.glide.finish();
-      if (m.glide.step(dt) || stale) {
-        this.placeMover(m);
-        moved = true;
-      }
-      if (m.glide.moving) {
-        m.movedAt = now;
-        m.speed = m.glide.velocity;
-      }
-      // Figures far from the camera keep their pose. A short gap between
-      // snapshots does not make them stop and start again.
+    const frame = this.motion.frame(now);
+    if (!frame.poses.length) return;
+    let moved = frame.moved;
+    for (const pose of frame.poses) {
+      const mover = this.drawnMovers.get(pose.id);
+      if (!mover) continue;
+      this.placeMover(mover, pose);
+      // Keep advancing nearby model clips during short gaps between snapshots.
       if (
-        m.crowd &&
-        m.group.position.distanceToSquared(this.camera.position) < 120 * 120 &&
-        m.crowd.update(dt, m.speed, now - m.movedAt < 400)
+        mover.crowd &&
+        mover.group.position.distanceToSquared(this.camera.position) < 120 * 120 &&
+        mover.crowd.update(frame.dt, pose.speed, pose.moving)
       )
         moved = true;
     }
@@ -1172,11 +1041,11 @@ export class Board {
   }
   private moveSelection() {
     for (const [id, ring] of this.rings) {
-      const at = this.glides.get(id)?.group.position;
+      const at = this.drawnMovers.get(id)?.group.position;
       if (at) ring.position.set(at.x, at.y + 0.19, at.z);
     }
     for (const [id, trail] of this.trails) {
-      const at = this.glides.get(id)?.group.position;
+      const at = this.drawnMovers.get(id)?.group.position;
       if (!at) continue;
       const points = trail.geometry.getAttribute("position");
       points.setXYZ(0, at.x, at.y + 0.21, at.z);
@@ -1205,7 +1074,7 @@ export class Board {
       units: this.units.size,
       unitBuilds: this.units.builds,
       unitChanges: this.units.changes,
-      movers: this.glides.size,
+      movers: this.drawnMovers.size,
     };
   }
   chartCorners() {

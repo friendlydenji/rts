@@ -47,13 +47,14 @@ export type SceneState = Readonly<{
 }>;
 
 type FormationLook =
-  | Readonly<{ kind: "crowd"; figures: readonly Readonly<Figure>[]; tint?: number }>
+  | Readonly<{ kind: "crowd"; figures: readonly Readonly<Figure>[]; tint?: number; flagColor?: string }>
   | Readonly<{ kind: "vessel" | "party"; color: string; scale: number; flag: boolean }>;
 
 export type Pose = Readonly<GroundPoint & {
   id: UnitId;
   yaw: number;
   speed: number;
+  moving: boolean;
   look: FormationLook;
 }>;
 
