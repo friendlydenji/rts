@@ -3,7 +3,7 @@
 Execution: each task runs under `poteto-mode`; it picks the playbook
 (refactoring for T1-T6, perf for T5-T6, feature for T7 and later).
 
-Status: T0-T5 done; T5b and T5c added (straight movement, knowledge-based marching), to be done before T7 (see `tasks.md`). ADR numbers start at 0017 because 0016 already exists on `main`.
+Status: The map infrastructure is complete through T11. T11b adds support for map-specific artwork before the Japan pilot in T12. See [the task list](tasks.md).
 
 ## Tech choices
 
@@ -23,8 +23,7 @@ Status: T0-T5 done; T5b and T5c added (straight movement, knowledge-based marchi
 
 ## Data model
 
-Two files per country map. The split is the portability rule: everything in
-the recipe is geography, everything engine- or rules-specific is in the definition.
+Each country map has a geography recipe and a game definition. The definition holds the game rules and selects the artwork.
 
 ```jsonc
 // src/mapdefs/<id>.recipe.json  (portable, pure data)
@@ -48,14 +47,20 @@ the recipe is geography, everything engine- or rules-specific is in the definiti
 ```
 
 ```ts
-// src/mapdefs/<id>.ts  (game rules, TypeScript, may import engine code)
+// src/mapdefs/akitsu.ts
 export default {
-  recipe,                           // the JSON above, schema-validated at load
+  kind: "recipe",
+  id: recipe.id,
+  recipe, // Validated geography.
+  size: { width: 1024, height: 1536 },
   seats: 8,
   climate: "Temperate",
-  pace: 8.2,                        // land cells/s; legacy defs use "scaled"
+  pace: 1, // Fixed multiplier for the 384-cell map's pace.
   rules: { guns: true, cliffs: true },
-  zoneWeather: { north: { snow: 0.7 }, south: { drought: 0.1 } },   // keyed by recipe zone names
+  weather: { snow: 0.43 },
+  zones, // Named regions with weather probabilities.
+  clock: japanPilotClock,
+  look: { alpine: false, conifers: 0.19, artProfile: "akitsu" }, // Planned in T11b.
 } satisfies MapDef;
 ```
 
@@ -94,6 +99,31 @@ src/world/transfer.ts       pack format with width/height, version byte
 web/*                       board, landscape, minimap, panels, main: rectangular
 tests/                      recipe.test.ts, bake.test.ts, maps-catalogue.test.ts, rectangular.test.ts, + updates
 ```
+
+## Artwork by map
+
+Each authored map selects an artwork profile through `MapDef.look.artProfile`. Keep asset paths in a Three.js catalogue under `web/render/three/`. The recipe carries geography. Only the renderer consumes artwork profiles. The simulation still derives unit roles and movement from the game rules. Legacy maps default to their current artwork and civilian rendering.
+
+Use the civilian rendering techniques from `villagers.patch` with the current client layers. Port the behavior through `RenderPort`. The client core supplies plain role, stance, and position data. The adapter resolves the active profile, loads glTF assets, and draws people.
+
+- Draw standing and working people with shared, baked poses. Batch visible people by model, material, and pose. Use stable civilian IDs for interpolation and the walking stride. Workers represented by tile counts use stationary, tile-local slots. The snapshot does not track an individual worker between those slots.
+- Draw civilian expeditions as loose groups through the existing formation and movement code. Start with the patch's scale of one visible figure per three people and at most ten per group. Verify the budget at both quality settings before changing it.
+- Provide civilian and military variants in each profile. Use silhouettes and equipment to distinguish roles, and keep realm colors recognizable. A map with guns can provide a distinct Gunner model. Assign the outfit variant from a stable visual key.
+- Load assets for the current profile. Keep a simple figure available while assets load or when a model or animation clip is missing. A late load for a previous map must not change the current scene. Validate animation mappings, retain the correct materials when baking, and release unused GPU resources.
+- Record the source and license for every imported model. The patch bundles Barbarian, Mage, and Rogue models and provides a technical reference. The Japan review uses Japan-specific artwork.
+
+T11b implements the shared renderer and proves that two test maps can switch profiles. T12 supplies the first trained-soldier and civilian variants for Akitsu. Later maps can also provide their own buildings, flags, carts, ships, and props under the same profile. Review those additions with each map. Start with these proposed character directions.
+
+| Map | Character direction |
+| --- | --- |
+| Akitsu Isles | Samurai-inspired troops, mounted soldiers, and villagers in Japanese dress |
+| Heptarchy Isles | Medieval knight-inspired troops, local infantry, and rural workers |
+| Sea of Isles | Aegean-inspired shield infantry, sailors, and island villagers |
+| Middle Kingdoms | Warring-states-inspired infantry, mounted troops, and farming communities |
+| Spine Peninsula | Renaissance-inspired city militia and town tradespeople |
+| Ember Coast | Vietnamese-inspired infantry, delta farmers, and coastal boat crews |
+| The Long Realm | Fictional northern guards and villagers in cold-weather clothing |
+| Old Continent | Early gunpowder-inspired infantry, armored riders, and continental villagers |
 
 ## Map catalogue (implementation order)
 

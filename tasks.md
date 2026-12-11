@@ -1,8 +1,8 @@
 # Tasks: country-scale authored maps
 
-One task at a time, in order. **Execution order from here:** T5b, T5c, T6, T7, T7b, T8, T9, T10, T11, then the maps T12-T19, then T20-T21. T6 ran after the final renderer merge. Mark `[x]` only after the verify command passes.
+One task at a time, in order. **Execution order from here:** T5b, T5c, T6, T7, T7b, T8, T9, T10, T11, T11b, then the maps T12-T19, then T20-T21. T6 ran after the final renderer merge. Mark `[x]` only after the verify command passes.
 Commit each task separately (message in English). Never push.
-Verify shorthand: `ALL` = `npm run build && npm test`.
+Verify shorthand: `ALL` = `npm run build && npm test`. Use headless Firefox for browser checks on the owner's machine.
 
 ## Sync with the refactor branch (read before every task)
 
@@ -170,12 +170,18 @@ Gates on this side's order:
 
   - Result: The creation form lists procedural and recipe maps, shows dimensions, seats, and rule flags, and restores the previous procedural size when switching back. The existing terrain worker refreshes the preview. In headless Firefox, two clients created, joined, and started the fixed-size 128 × 160 fixture. The test also covers switching setup tabs while terrain is loading. Build, the full test suite, and room checks passed.
 
+- [ ] **T11b Map-specific character artwork**
+  - Adapt the relevant parts of `villagers.patch` to the current renderer. Separate shared baked civilian poses, civilian expedition layout, and the per-map asset catalogue. Declare `look.artProfile` in the map definition. Pass plain role, stance, and movement data through `RenderPort`.
+  - Use instancing for standing and working people. Interpolate people with stable IDs. Keep workers grouped by occupied tile stationary. Use the existing motion tracks for civilian expeditions and keep legacy map visuals as the baseline.
+  - Test two profiles for model selection and stable civilian variants. Cover a missing asset, a missing clip, and a stale response after a map switch. Check draw calls and frame cadence at both quality settings with a crowded scene. Compare legacy reference views.
+  - Verify: build, Node tests, and renderer checks in headless Firefox. Add Firefox support to the render benchmark before running it on the owner's machine.
+
 ## Phase 2: maps (one per task, in this order)
 
-Each map task: write `src/mapdefs/<id>.recipe.json` (geography only, with `notes`) and `src/mapdefs/<id>.ts` (seats, flags, pace, zone weather), add it to the registry, extend `tests/maps-catalogue.test.ts` (size, seats, sites, objectives, reachability, determinism, schema/portability check), run `npm run bake` once to confirm the map exports, render overview and close-up screenshots to `.tmp/country-maps/shots/<id>-*.png`, add a row to the `docs/rules.md` map table.
-**After T12 stop and show the owner the screenshots and a playtest note (marches, rations). Tune before T13.**
+Each map task adds its geography recipe, map definition, and artwork profile to the registry. Extend `tests/maps-catalogue.test.ts` to check size, seats, sites, objectives, reachability, determinism, and recipe portability. Run `npm run bake` to verify export. Save overview and close-up screenshots in `.tmp/country-maps/shots/`. Add the map to the table in `docs/rules.md`.
+**After T12 stop and show the owner the terrain and character screenshots and a playtest note on marches and rations. Tune before T13.**
 
-- [ ] **T12 Akitsu Isles** (1024 x 1536, 8 seats, guns). Done when: catalogue test passes; sea lane and high pass both used by a test route; owner approves the look after reviewing the four-island relief overview and a Kantō close-up showing the Tone River, the plain, mountains, the starting point and a sample Kumagaya–Takasaki march. Record the impact of a sustained drought and blizzard on town supplies and movement before tuning.
+- [ ] **T12 Akitsu Isles** (1024 x 1536, 8 seats, guns). Done when: catalogue test passes; sea lane and high pass both used by a test route; owner approves the look after reviewing the four-island relief overview and a Kantō close-up showing the Tone River, the plain, mountains, the starting point and a sample Kumagaya–Takasaki march. Show Japanese villagers and a samurai-inspired troop formation close enough to check their silhouettes and realm colors. Record the impact of a sustained drought and blizzard on town supplies and movement before tuning.
 - [ ] **T13 Heptarchy Isles** (896 x 1152, 7 seats, no guns).
 - [ ] **T14 Sea of Isles** (1024 x 768, 6 seats, no guns). Extra check: every island site reachable by sea.
 - [ ] **T15 Middle Kingdoms** (1280 x 1024, 8 seats, no guns). Extra check: bridges or fords exist on both rivers; the pass is the only land link between the west highland and the plain.
@@ -184,14 +190,14 @@ Each map task: write `src/mapdefs/<id>.recipe.json` (geography only, with `notes
 - [ ] **T18 The Long Realm** (768 x 1792, 8 seats, guns). Extra check: snow gradient north to south; barrier pass and causeway are the only land links.
 - [ ] **T19 Old Continent** (1536 x 1280, 8 seats, guns). Extra check: generation time, route time, frame time inside budgets; record numbers.
 
-Verify for every map task: `ALL && npm run check:render`.
+Verify every map with the build, tests, and render benchmark. Use headless Firefox on the owner's machine.
 
 ## Phase 3: finish
 
 - [ ] **T20 Full verification and review**
   - Run the full suite plus `check:rooms`, `check:browser`, `check:zoom`, `check:render`. Review the whole diff for bugs, regressions and leftovers. Run `interrogate` on the final diff.
   - Done when: all pass and any unverified item is listed honestly in the report.
-  - Verify: `ALL && npm run check:rooms && npm run check:browser`.
+  - Verify: `ALL && npm run check:rooms && BROWSER=firefox npm run check:browser`.
 
 - [ ] **T21 Docs and cleanup**
   - Update `docs/architecture.md`, `docs/rules.md`, README map list and a two-line `npm run bake` note. Add ADRs 0017 (portable recipes and bake), 0018, 0019. Delete `.tmp/country-maps/`.

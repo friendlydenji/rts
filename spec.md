@@ -50,6 +50,8 @@ working. Maps are added one at a time.
     an unseen target is accepted. The party follows a detour when it discovers an obstacle and can backtrack out of a dead end. If the known terrain rules out every approach, the party stops and reports that no route remains. Orders never reveal unseen terrain through their answer.
 11. **Marches go in straight lines.** Paths may step diagonally (never cutting a corner), a diagonal step costs the longer time, and paths are straightened so a march in open ground is one straight run.
 
+12. Each authored map selects a distinctive artwork profile for its civilian and military roles. Akitsu uses Japanese villagers and samurai-inspired troops. The medieval map uses knight-inspired troops and its own civilian dress. The game keeps its movement, rules, and unit data across artwork profiles.
+
 ## Constraints
 
 - **Portability.** A recipe contains no cell indices, no engine constants, no code and no TypeScript. Only normalized coordinates, names, numbers and text.
@@ -96,6 +98,8 @@ working. Maps are added one at a time.
    - the answer to an order is identical whether the unseen terrain beyond the sight radius is land or water (no leak), except where the target itself is known;
    - the server knowledge of a realm matches what its sight sources have covered, and a party's sight of 6 cells reveals exactly the diamond the client chart shows.
 11. Docs match the code: `docs/architecture.md`, `docs/rules.md` (map table and flags), README map list, and ADRs for the decisions in `plan.md`.
+
+12. Two authored maps render different character models for the same role. Tests check profile switches, loading fallbacks, stable civilian movement, and both render quality settings. The owner reviews the Akitsu characters together with the terrain and sample march.
 
 ## Assumptions
 
