@@ -1,4 +1,4 @@
-import { mapLimit, nearLimit, overview, translate } from "../../core/camera";
+import { cameraRange, mapLimit, nearLimit, overview, translate } from "../../core/camera";
 import { townsAt } from "../../core/pick";
 import type { GroundPoint, ScreenPoint } from "../../core/types";
 import { Vegetation, cropGeometry, fullVegetationRange, seedbedMaterial } from "./vegetation";
@@ -251,7 +251,7 @@ export class ThreeRenderer implements RenderPort {
     window.addEventListener("pagehide", () => this.saveExploredNow());
     new ResizeObserver(() => {
       this.viewCamera.aspect = el.clientWidth / el.clientHeight;
-      this.viewCamera.updateProjectionMatrix();
+      this.updateCameraRange();
       this.dirty = true;
       this.renderer.setSize(el.clientWidth, el.clientHeight);
       if (this.map && !this.lastMode) {
@@ -326,6 +326,7 @@ export class ThreeRenderer implements RenderPort {
     this.elevation = 0;
     for (const height of w.tiles.elevation)
       this.elevation = Math.max(this.elevation, height);
+    this.updateCameraRange();
     this.overview();
     this.landscape?.dispose();
     this.woodland?.dispose();
@@ -594,6 +595,14 @@ export class ThreeRenderer implements RenderPort {
       fov: this.viewCamera.fov,
       aspect: this.viewCamera.aspect,
     };
+  }
+  private updateCameraRange() {
+    if (this.map) {
+      const { distance, far } = cameraRange(this.framing());
+      this.controls.maxDistance = distance;
+      this.viewCamera.far = far;
+    }
+    this.viewCamera.updateProjectionMatrix();
   }
   private mapLimit(direction: T.Vector3) {
     return mapLimit(this.framing(), direction);

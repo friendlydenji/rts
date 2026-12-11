@@ -17,8 +17,7 @@ export function nearLimit(fov: number) {
 }
 
 export function mapLimit(map: Framing, direction: Vec3) {
-  // The whole-map view uses the longer edge until rectangular rendering lands.
-  const half = (Math.max(map.width, map.height) + 2) / 2;
+  const halfX = (map.width + 2) / 2, halfZ = (map.height + 2) / 2;
   const height = map.elevation + 0.25;
   const right = normalized({ x: direction.z, y: 0, z: -direction.x });
   const up = {
@@ -28,8 +27,8 @@ export function mapLimit(map: Framing, direction: Vec3) {
   };
   const span = Math.tan(map.fov * degrees / 2) * 0.9;
   let distance = 0;
-  for (const x of [-half, half])
-    for (const z of [-half, half])
+  for (const x of [-halfX, halfX])
+    for (const z of [-halfZ, halfZ])
       for (const y of [-1, height]) {
         const corner = { x, y, z };
         distance = Math.max(
@@ -39,6 +38,13 @@ export function mapLimit(map: Framing, direction: Vec3) {
         );
       }
   return distance;
+}
+
+export function cameraRange(map: Framing) {
+  const radius = Math.hypot((map.width + 2) / 2, map.elevation + 0.25, (map.height + 2) / 2);
+  const span = Math.tan(map.fov * degrees / 2) * 0.9 * Math.min(1, map.aspect);
+  const framingDistance = radius * Math.hypot(1, 1 / span);
+  return { distance: Math.max(3500, framingDistance), far: Math.max(3500, radius * 2 + framingDistance) };
 }
 
 export function overview(map: Framing, camera: CameraState): CameraState {

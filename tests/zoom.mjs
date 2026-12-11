@@ -1,6 +1,12 @@
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 import { arch, cpus, platform, release } from "node:os";
+import { makeWorld, xy } from "../src/world.ts";
+import { packWorld } from "../src/world/transfer.ts";
+
+const rectangle = process.env.MAP_RECTANGLE === "1";
+const width = rectangle ? 1536 : Number(process.env.MAP_SIZE || 384);
+const height = rectangle ? 1280 : width;
 const hardware = process.env.GPU === "1";
 const browser = await chromium.launch({
   headless: !hardware,
@@ -17,6 +23,26 @@ try {
   const page = await browser.newPage({
     viewport: { width: 1280, height: 800 },
   });
+  if (rectangle) {
+    // Supply a rectangle at the preview worker boundary without adding a lobby map.
+    const world = makeWorld(76392, "River Basin", width);
+    world.height = height;
+    world.sites = world.sites.filter(({ at }) => xy(at).z < height);
+    world.objectives = world.objectives.filter((at) => xy(at).z < height);
+    const { data, ...map } = packWorld(world);
+    await page.route("**/rectangular-test-terrain", (route) =>
+      route.fulfill({ body: Buffer.from(data), contentType: "application/octet-stream" }),
+    );
+    await page.route("**/assets/map-worker-*.js", (route) =>
+      route.fulfill({ contentType: "text/javascript", body: `
+        self.onmessage = async () => {
+          const response = await fetch('/rectangular-test-terrain');
+          const data = await response.arrayBuffer();
+          self.postMessage({ ...${JSON.stringify(map)}, data }, [data]);
+        };
+      ` }),
+    );
+  }
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => {
@@ -39,14 +65,20 @@ try {
     }
   });
   await page.goto(process.env.GAME_URL || "http://127.0.0.1:2574");
-  await page.locator("#atlas h2").waitFor();
-  if (process.env.MAP_SIZE)
+  if (!rectangle && process.env.MAP_SIZE)
     await page.locator("#mapSize").selectOption(process.env.MAP_SIZE);
-  const side = process.env.MAP_SIZE || "384";
   await page
     .locator("#atlas h2")
-    .filter({ hasText: side + " × " + side })
-    .waitFor();
+    .filter({ hasText: width + " × " + height })
+    .waitFor({ timeout: 60000 });
+  const overviewDraws = rectangle ? await page.evaluate(async () => {
+    const before = window.terrainDraws;
+    document.querySelector("#overview").click();
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    return window.terrainDraws - before;
+  }) : undefined;
+  if (process.env.ZOOM_PREVIEW)
+    await page.locator("#map").screenshot({ path: process.env.ZOOM_PREVIEW });
   await page.locator("#home").click();
   await page.waitForTimeout(450);
   const renderer = await page.evaluate(() => {
@@ -133,12 +165,14 @@ try {
       },
       browser: "Chromium " + browser.version(),
       renderer,
-      mapSize: Number(side),
+      mapSize: rectangle ? { width, height } : width,
+      overviewDraws,
       viewport: page.viewportSize(),
       ...result,
     }),
   );
   assert.deepEqual(errors, []);
+  if (rectangle) assert.ok(overviewDraws > result.medianDraws);
   if (!process.env.BASELINE) assert.equal(result.immediateFrames, 12);
 } finally {
   await browser.close();

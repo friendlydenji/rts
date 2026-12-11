@@ -21,10 +21,11 @@ function gridIndex(stride: number) {
 
 function dataMap(
   data: Uint8Array<ArrayBuffer>,
-  size: number,
+  width: number,
+  height: number,
   format: T.PixelFormat,
 ) {
-  const t = new T.DataTexture(data, size, size, format);
+  const t = new T.DataTexture(data, width, height, format);
   t.minFilter = t.magFilter = T.LinearFilter;
   t.needsUpdate = true;
   return t;
@@ -45,20 +46,19 @@ export class Landscape {
     public world: World,
     detail?: T.Texture,
   ) {
-    if (world.width !== world.height)
-      throw new Error("The landscape renders square maps until the rectangular renderer lands.");
-    const { width: size, seed } = world;
+    const { width, height, seed } = world;
+    const elevationScale = Math.max(width, height);
     const tropical = world.climateType === "Tropical";
-    const pigment = new Uint8Array(size * size * 4);
-    this.visibleCells = new Uint8Array(size * size);
-    this.visibility = dataMap(this.visibleCells, size, T.RedFormat);
+    const pigment = new Uint8Array(width * height * 4);
+    this.visibleCells = new Uint8Array(width * height);
+    this.visibility = dataMap(this.visibleCells, width, height, T.RedFormat);
     const grass = tropical ? [104, 128, 75] : [128, 139, 91];
     const forest = tropical ? [48, 84, 53] : [64, 88, 56];
     const water = tropical ? [73, 153, 146] : [85, 132, 130];
     const deep = tropical ? [27, 75, 99] : [43, 77, 91];
     const alpine = mapDef(world.template).look.alpine;
-    for (let z = 0; z < size; z++)
-      for (let x = 0; x < size; x++) {
+    for (let z = 0; z < height; z++)
+      for (let x = 0; x < width; x++) {
         const index = cell(x, z),
           ground = world.tiles.ground(index);
         const wet = ground === "river" || ground === "bridge";
@@ -78,12 +78,12 @@ export class Landscape {
         const snow =
           alpine && !wet
             ? T.MathUtils.clamp(
-                (world.tiles.elevation[index] / (size / 384) - 37) / 15,
+                (world.tiles.elevation[index] / (elevationScale / 384) - 37) / 15,
                 0,
                 0.93,
               )
             : 0;
-        const k = (z * size + x) * 4;
+        const k = (z * width + x) * 4;
         for (let c = 0; c < 3; c++) {
           const v = wet
             ? T.MathUtils.lerp(base[c], deep[c], world.tiles.depth[index])
@@ -92,7 +92,7 @@ export class Landscape {
         }
         pigment[k + 3] = wet ? 0 : ground === "beach" ? 100 : 255;
       }
-    this.pigment = dataMap(pigment, size, T.RGBAFormat);
+    this.pigment = dataMap(pigment, width, height, T.RGBAFormat);
     this.pigment.colorSpace = T.SRGBColorSpace;
     this.pigment.generateMipmaps = true;
     this.pigment.minFilter = T.LinearMipmapLinearFilter;
@@ -103,7 +103,7 @@ export class Landscape {
         groundSight: { value: this.visibility },
         winter: this.winter,
         veil: this.veil,
-        worldSize: { value: size },
+        worldSize: { value: new T.Vector2(width, height) },
       });
       shader.vertexShader =
         "varying vec2 landUV; varying float altitude;\n" +
@@ -114,7 +114,8 @@ export class Landscape {
       shader.fragmentShader =
         `varying vec2 landUV; varying float altitude;
         uniform sampler2D groundColor,groundDetail,groundSight;
-        uniform float worldSize,winter,veil;
+        uniform vec2 worldSize;
+        uniform float winter,veil;
 ` +
         shader.fragmentShader.replace(
           "#include <color_fragment>",
@@ -125,27 +126,28 @@ export class Landscape {
           float second = texture2D(groundDetail, vec2(-metres.y,metres.x)*.167).r;
           float ripple = sin(metres.y*5.2+sin(metres.x*2.6))*.035/(1.+length(fwidth(metres))*4.);
           vec3 surface = land.rgb * mix(1.+ripple, .26 + grass*1.62 + second*.55, smoothstep(.1,.8,land.a));
-          float frost = winter*smoothstep(.1,.9,land.a)*clamp(.19+altitude/(worldSize/384.)*.035,0.,.83);
+          float frost = winter*smoothstep(.1,.9,land.a)*clamp(.19+altitude/(max(worldSize.x, worldSize.y)/384.)*.035,0.,.83);
           float light = mix(1.,.47+.53*texture2D(groundSight,landUV).r,veil);
           diffuseColor.rgb = mix(surface,vec3(.7,.77,.80),frost)*light;`,
         );
     };
-    for (let z = 0; z < size; z += PATCH)
-      for (let x = 0; x < size; x += PATCH) {
+    for (let z = 0; z < height; z += PATCH)
+      for (let x = 0; x < width; x += PATCH) {
+        const patchWidth = Math.min(PATCH, width - x),
+          patchHeight = Math.min(PATCH, height - z);
         const coords: number[] = [],
           tex: number[] = [],
           normals: number[] = [];
         for (let j = 0; j <= STEPS; j++)
           for (let i = 0; i <= STEPS; i++) {
-            const u = x - 0.5 + (i * PATCH) / STEPS,
-              v = z - 0.5 + (j * PATCH) / STEPS;
-            const height = this.sample(u, v).height;
-            const point = this.point(u, v, height);
+            const u = x - 0.5 + (i * patchWidth) / STEPS,
+              v = z - 0.5 + (j * patchHeight) / STEPS;
+            const point = this.point(u, v);
             coords.push(point.x, point.y, point.z);
-            tex.push((u + 0.5) / size, (v + 0.5) / size);
+            tex.push((u + 0.5) / width, (v + 0.5) / height);
             const elev = (a: number, b: number) =>
               world.tiles.elevation[
-                cell(this.clamp(Math.round(a)), this.clamp(Math.round(b)))
+                cell(this.clampX(Math.round(a)), this.clampZ(Math.round(b)))
               ];
             const normal = new T.Vector3(
               elev(u - 1, v) - elev(u + 1, v),
@@ -159,6 +161,7 @@ export class Landscape {
         g.setAttribute("uv", new T.Float32BufferAttribute(tex, 2));
         g.setAttribute("normal", new T.Float32BufferAttribute(normals, 3));
         g.setIndex(this.indices[0]);
+        // Three culls each patch using the bounds of its displaced vertices.
         g.computeBoundingSphere();
         const patch = new T.Mesh(g, this.material);
         patch.receiveShadow = true;
@@ -178,15 +181,21 @@ export class Landscape {
   get fogStrength() {
     return this.veil;
   }
-  private get half() {
+  private get halfX() {
     return (this.world.width - 1) / 2;
   }
-  private clamp(v: number) {
-    return Math.min(this.world.width - 1, Math.max(0, v));
+  private get halfZ() {
+    return (this.world.height - 1) / 2;
+  }
+  private clampX(x: number) {
+    return Math.min(this.world.width - 1, Math.max(0, x));
+  }
+  private clampZ(z: number) {
+    return Math.min(this.world.height - 1, Math.max(0, z));
   }
   private blend(x: number, z: number) {
-    x = this.clamp(x);
-    z = this.clamp(z);
+    x = this.clampX(x);
+    z = this.clampZ(z);
     const i = Math.floor(x),
       j = Math.floor(z),
       u = smooth(x - i),
@@ -194,9 +203,9 @@ export class Landscape {
     return {
       indices: [
         cell(i, j),
-        cell(this.clamp(i + 1), j),
-        cell(i, this.clamp(j + 1)),
-        cell(this.clamp(i + 1), this.clamp(j + 1)),
+        cell(this.clampX(i + 1), j),
+        cell(i, this.clampZ(j + 1)),
+        cell(this.clampX(i + 1), this.clampZ(j + 1)),
       ],
       weights: [(1 - u) * (1 - v), u * (1 - v), (1 - u) * v, u * v],
     };
@@ -237,18 +246,19 @@ export class Landscape {
   }
   point(x: number, z: number, y = this.sample(x, z).height) {
     const [dx, dz] = this.offset(x, z);
-    return new T.Vector3(x - this.half + dx, y, z - this.half + dz);
+    return new T.Vector3(x - this.halfX + dx, y, z - this.halfZ + dz);
   }
   location(x: number, z: number) {
-    const half = this.half;
-    let u = x + half,
-      v = z + half;
+    const xAt = x + this.halfX,
+      zAt = z + this.halfZ;
+    let u = xAt,
+      v = zAt;
     for (let i = 0; i < 12; i++) {
       const [dx, dz] = this.offset(u, v);
-      u = x + half - dx;
-      v = z + half - dz;
+      u = xAt - dx;
+      v = zAt - dz;
     }
-    return cell(this.clamp(Math.round(u)), this.clamp(Math.round(v)));
+    return cell(this.clampX(Math.round(u)), this.clampZ(Math.round(v)));
   }
   fog(sight?: readonly (readonly [number, number])[], winter = false) {
     this.winter.value = Number(winter);
@@ -257,19 +267,19 @@ export class Landscape {
     if (key === this.previous) return false;
     this.previous = key;
     this.visibleCells.fill(0);
-    const size = this.world.width;
+    const { width, height } = this.world;
     for (const [at, radius] of sight ?? []) {
       const { x, z } = xy(at);
       for (
         let j = Math.max(0, z - radius);
-        j <= Math.min(size - 1, z + radius);
+        j <= Math.min(height - 1, z + radius);
         j++
       ) {
         const span = radius - Math.abs(j - z);
         this.visibleCells.fill(
           255,
-          j * size + Math.max(0, x - span),
-          j * size + Math.min(size - 1, x + span) + 1,
+          j * width + Math.max(0, x - span),
+          j * width + Math.min(width - 1, x + span) + 1,
         );
       }
     }

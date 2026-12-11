@@ -44,19 +44,20 @@ export class Vegetation {
     private land: Landscape,
     canopy: T.Texture,
   ) {
-    const size = land.world.width;
+    const { width, height } = land.world;
+    const halfX = (width - 1) / 2, halfZ = (height - 1) / 2;
     this.material = new T.ShaderMaterial({
       uniforms: {
         canopy: { value: canopy },
         winter: { value: 0 },
         sight: { value: land.sightTexture },
         veil: land.fogStrength,
-        worldSize: { value: size },
+        worldSize: { value: new T.Vector2(width, height) },
       },
       vertexShader: `
         attribute vec4 tree;
         attribute vec3 variety;
-        uniform float worldSize;
+        uniform vec2 worldSize;
         varying vec2 groundUV;
         varying vec2 atlasUv;
         varying float shade;
@@ -90,23 +91,24 @@ export class Vegetation {
           #include <colorspace_fragment>
         }`,
     });
-    for (let z = 0; z < size; z += WIDTH)
-      for (let x = 0; x < size; x += WIDTH) {
+    for (let z = 0; z < height; z += WIDTH)
+      for (let x = 0; x < width; x += WIDTH) {
         let low = Infinity,
           high = -Infinity;
-        for (let j = z; j < Math.min(z + WIDTH, size); j++)
-          for (let i = x; i < Math.min(x + WIDTH, size); i++) {
+        for (let j = z; j < Math.min(z + WIDTH, height); j++)
+          for (let i = x; i < Math.min(x + WIDTH, width); i++) {
             const h = land.world.tiles.elevation[cell(i, j)];
             low = Math.min(low, h);
             high = Math.max(high, h);
           }
-        const half = (size - 1) / 2;
         this.groves.push({
           x,
           z,
           bounds: new T.Box3(
-            new T.Vector3(x - half - 3, low - 3, z - half - 3),
-            new T.Vector3(x + WIDTH - half + 3, high + 5, z + WIDTH - half + 3),
+            new T.Vector3(x - halfX - 3, low - 3, z - halfZ - 3),
+            new T.Vector3(Math.min(x + WIDTH, width) - halfX + 3,
+              high + 5,
+              Math.min(z + WIDTH, height) - halfZ + 3,),
           ),
         });
       }

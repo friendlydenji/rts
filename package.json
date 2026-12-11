@@ -11,7 +11,7 @@
     "test": "node --import tsx --test tests/*.test.ts",
     "check:rooms": "node --import tsx tests/rooms.ts",
     "check:browser": "node --import tsx tests/browser.ts",
-    "check:zoom": "node tests/zoom.mjs",
+    "check:zoom": "node --import tsx tests/zoom.mjs",
     "check:render": "node --import tsx tests/render.ts"
   },
   "dependencies": {

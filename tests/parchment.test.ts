@@ -21,3 +21,16 @@ test("softening fades the edge of a known patch without moving it", () => {
   assert.ok(Math.abs(field[20 * size + 9] - field[20 * size + 30]) < 1e-6);
   assert.ok(Math.abs(field[9 * size + 20] - field[30 * size + 20]) < 1e-6);
 });
+
+
+test("softening keeps known and unknown rows distinct on a rectangular chart", () => {
+  const width = 6, height = 20;
+  const seen = new Uint8Array(width * height);
+  seen.fill(255, width * 10);
+  const field = soften(seen, width, height);
+  assert.equal(field.length, width * height);
+  assert.equal(field[width - 1], 0);
+  assert.equal(field.at(-1), 1);
+  assert.ok(field[10 * width] > 0.5);
+  assert.equal(field[10 * width], field[11 * width - 1]);
+});

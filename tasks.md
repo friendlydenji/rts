@@ -1,6 +1,6 @@
 # Tasks: country-scale authored maps
 
-One task at a time, in order. **Execution order from here:** T5b, T5c, T7, T7b, T8, T9, T10, T11, then T6 (it needs a browser on the owner's machine), then the maps T12-T19, then T20-T21. Mark `[x]` only after the verify command passes.
+One task at a time, in order. **Execution order from here:** T5b, T5c, T6, T7, T7b, T8, T9, T10, T11, then the maps T12-T19, then T20-T21. T6 ran after the final renderer merge. Mark `[x]` only after the verify command passes.
 Commit each task separately (message in English). Never push.
 Verify shorthand: `ALL` = `npm run build && npm test`.
 
@@ -118,10 +118,12 @@ Gates on this side's order:
   - Result: Orders and ETA match on paired worlds that differ at an unseen destination. Tests cover discovery and circumnavigation of a lake, backtracking out of a dead end, refusing a destination once it is known to be impassable, and server chart agreement with the sight sources. Realm snapshots still send the first 160 cells of the planned path.
   - Synthetic 1536 x 1280 fixture with eight realms, ten civilian parties each, and eight lakes: across 30 full simulation ticks the median was 0.40 ms, p95 was 2.63 ms, and the maximum was 8.80 ms. The median and p95 are below 5 ms, with a spike above that threshold.
 
-- [ ] **T6 Rendering for large rectangles**
+- [x] **T6 Rendering for large rectangles**
   - Pigment and visibility textures `width x height`; minimap keeps map aspect; camera far plane and max distance from map extent; per-patch frustum culling; keep LOD.
   - Done when: a 1536 x 1280 fixture renders in `check:zoom` with recorded draw calls and frame times in `.tmp/`; legacy maps are visually unchanged.
   - Verify: `ALL && npm run check:zoom && npm run check:render`.
+
+  - Result: The 1536 × 1280 preview passed all 12 zoom inputs on AMD Renoir. One run recorded 19.0 ms median, 21.9 ms p95, and 45 median draw calls near the start, with 1930 calls at overview. See `.tmp/country-maps/t6/rectangular-zoom.log`. All 12 legacy template and size combinations matched the baseline overview pixel for pixel. Four live River Basin scenes also matched. Minimap and parchment click mapping passed on wide and tall rectangles.
 
 - [ ] **T7 Recipe format, schema and rasterizer**
   - Define the portable JSON recipe (see plan "Data model"), `src/mapdefs/schema.ts` strict validator (fixed key list, coordinates in 0..1, known `version`), the `.ts` `MapDef` that imports a recipe, and the rasterizer pipeline from plan.md with smooth site clearing and the shared site-resource placement.

@@ -4,10 +4,12 @@ import type { Snapshot } from "../../src/sim";
 export class Minimap {
   private terrain = document.createElement("canvas");
   private world?: World;
+  private size: number;
   constructor(
     private canvas: HTMLCanvasElement,
     move: (at: number) => void,
   ) {
+    this.size = canvas.width;
     const movePointer = (event: PointerEvent) => {
       if (!this.world) return;
       const bounds = canvas.getBoundingClientRect();
@@ -16,8 +18,8 @@ export class Minimap {
         Math.max(0, Math.min(extent - 1, Math.floor(value * extent)));
       move(
         cell(
-          tile((event.clientX - bounds.left) / bounds.width, width),
-          tile((event.clientY - bounds.top) / bounds.height, height),
+          tile((event.clientX - bounds.left - canvas.clientLeft) / canvas.clientWidth, width),
+          tile((event.clientY - bounds.top - canvas.clientTop) / canvas.clientHeight, height),
         ),
       );
     };
@@ -38,11 +40,13 @@ export class Minimap {
     const { canvas, terrain } = this;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
-    // Square canvas until the T6 renderer gives the minimap the map's aspect.
-    const scale = canvas.width / world.width;
+    const { width, height } = world;
+    const scale = this.size / Math.max(width, height);
     if (this.world !== world) {
       this.world = world;
-      terrain.width = terrain.height = canvas.width;
+      canvas.width = terrain.width = Math.max(1, Math.round(width * scale));
+      canvas.height = terrain.height = Math.max(1, Math.round(height * scale));
+      canvas.style.width = width < height ? `calc(min(16vw, 180px) * ${width / height})` : "";
       const base = terrain.getContext("2d")!;
       const palette = {
         meadow: "#bdaf83",
@@ -53,23 +57,25 @@ export class Minimap {
         field: "#aa9960",
         beach: "#d3b88a",
       };
+      const scaleX = terrain.width / width, scaleZ = terrain.height / height;
       for (let y = 0; y < terrain.height; y++) {
         for (let x = 0; x < terrain.width; x++) {
           base.fillStyle =
             palette[
               world.tiles.ground(
-                cell(Math.floor(x / scale), Math.floor(y / scale)),
+                cell(Math.floor(x / scaleX), Math.floor(y / scaleZ)),
               )
             ];
           base.fillRect(x, y, 1, 1);
         }
       }
     }
+    const scaleX = canvas.width / width, scaleZ = canvas.height / height;
     ctx.drawImage(terrain, 0, 0);
     const mark = (at: number, color: string, diamond = false) => {
       const { x, z } = xy(at);
       ctx.save();
-      ctx.translate(x * scale, z * scale);
+      ctx.translate(x * scaleX, z * scaleZ);
       if (diamond) ctx.rotate(Math.PI / 4);
       ctx.fillStyle = color;
       ctx.strokeStyle = "#33271b";
@@ -89,7 +95,7 @@ export class Minimap {
     if (corners.length > 1) {
       ctx.beginPath();
       corners.forEach(({ x, z }, i) =>
-        i ? ctx.lineTo(x * scale, z * scale) : ctx.moveTo(x * scale, z * scale),
+        i ? ctx.lineTo(x * scaleX, z * scaleZ) : ctx.moveTo(x * scaleX, z * scaleZ),
       );
       ctx.closePath();
       ctx.lineWidth = 1.5;

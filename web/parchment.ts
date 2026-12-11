@@ -32,18 +32,21 @@ const smooth = (a: number, b: number, v: number) => {
 };
 
 /** Blur a 0/1 field so the edge of what is known fades instead of stepping. */
-export function soften(seen: Uint8Array, size: number, radius = 2) {
-  const edge = (i: number) => Math.min(size - 1, Math.max(0, i)),
-    width = radius * 2 + 1;
+export function soften(seen: Uint8Array, width: number, height = width) {
+  const radius = 2;
+  const kernel = radius * 2 + 1;
   const blur = (source: Float32Array, horizontal: boolean) => {
     const out = new Float32Array(source.length);
-    for (let line = 0; line < size; line++) {
-      const at = (i: number) =>
-        horizontal ? line * size + edge(i) : edge(i) * size + line;
+    const extent = horizontal ? width : height;
+    const lines = horizontal ? height : width;
+    const index = (line: number, i: number) => horizontal ? line * width + i : i * width + line;
+    const edge = (i: number) => Math.min(extent - 1, Math.max(0, i));
+    for (let line = 0; line < lines; line++) {
+      const at = (i: number) => index(line, edge(i));
       let sum = 0;
       for (let i = -radius; i <= radius; i++) sum += source[at(i)];
-      for (let i = 0; i < size; i++) {
-        out[horizontal ? line * size + i : i * size + line] = sum / width;
+      for (let i = 0; i < extent; i++) {
+        out[index(line, i)] = sum / kernel;
         sum += source[at(i + radius + 1)] - source[at(i - radius)];
       }
     }
@@ -62,7 +65,7 @@ export class Parchment {
   private shown = document.createElement("canvas");
   private paper = document.createElement("canvas");
   private paperSize = "";
-  private frame = { x: 0, y: 0, side: 0 };
+  private frame = { x: 0, y: 0, width: 0, height: 0 };
   private drawn = { version: -1, stamp: "", at: 0 };
   private opacity = 0;
 
@@ -94,9 +97,9 @@ export class Parchment {
   cellAt(clientX: number, clientY: number) {
     if (!this.world) return undefined;
     const r = this.canvas.getBoundingClientRect(),
-      { x, y, side } = this.frame,
-      u = (((clientX - r.left) / r.width) * this.canvas.width - x) / side,
-      v = (((clientY - r.top) / r.height) * this.canvas.height - y) / side;
+      { x, y, width, height } = this.frame,
+      u = (((clientX - r.left) / r.width) * this.canvas.width - x) / width,
+      v = (((clientY - r.top) / r.height) * this.canvas.height - y) / height;
     if (u < 0 || v < 0 || u >= 1 || v >= 1) return undefined;
     return cell(Math.floor(u * this.world.width), Math.floor(v * this.world.height));
   }
@@ -125,6 +128,7 @@ export class Parchment {
       this.world = world;
       this.paintLand(world);
       this.drawn.version = -1;
+      this.drawn.stamp = "";
     }
     const now = performance.now();
     if (
@@ -142,8 +146,9 @@ export class Parchment {
   }
 
   private paintLand(world: World) {
-    const size = world.width,
-      px = size * SCALE,
+    const { width, height } = world,
+      pixelWidth = width * SCALE,
+      pixelHeight = height * SCALE,
       { land } = this,
       names = Object.keys(GROUND),
       colors = names.map((name) => GROUND[name]),
@@ -151,22 +156,23 @@ export class Parchment {
       bridge = names.indexOf("bridge"),
       forest = names.indexOf("forest");
     // Look every cell up once; the rest of the painting reads this array.
-    const kind = new Uint8Array(size * size);
-    for (let z = 0; z < size; z++)
-      for (let x = 0; x < size; x++)
-        kind[z * size + x] = names.indexOf(world.tiles.ground(cell(x, z)));
+    const kind = new Uint8Array(width * height);
+    for (let z = 0; z < height; z++)
+      for (let x = 0; x < width; x++)
+        kind[z * width + x] = names.indexOf(world.tiles.ground(cell(x, z)));
     const at = (x: number, z: number) =>
-      x < 0 || z < 0 || x >= size || z >= size ? water : kind[z * size + x];
-    land.width = land.height = px;
+      x < 0 || z < 0 || x >= width || z >= height ? water : kind[z * width + x];
+    land.width = pixelWidth;
+    land.height = pixelHeight;
     const ctx = land.getContext("2d", { willReadFrequently: true })!,
-      data = ctx.createImageData(px, px);
-    for (let z = 0; z < size; z++)
-      for (let x = 0; x < size; x++) {
-        const [r, g, b] = colors[kind[z * size + x]],
+      data = ctx.createImageData(pixelWidth, pixelHeight);
+    for (let z = 0; z < height; z++)
+      for (let x = 0; x < width; x++) {
+        const [r, g, b] = colors[kind[z * width + x]],
           shade = (noise(x, z) - 0.5) * 14;
         for (let dz = 0; dz < SCALE; dz++)
           for (let dx = 0; dx < SCALE; dx++) {
-            const i = ((z * SCALE + dz) * px + x * SCALE + dx) * 4;
+            const i = ((z * SCALE + dz) * pixelWidth + x * SCALE + dx) * 4;
             data.data[i] = r + shade;
             data.data[i + 1] = g + shade;
             data.data[i + 2] = b + shade;
@@ -176,17 +182,17 @@ export class Parchment {
     // Ink along every shore, and a scatter of little trees on forest. Written
     // straight into the pixels: building vector paths for this is far slower.
     const ink = (x: number, z: number, r: number, g: number, b: number, a: number) => {
-      if (x < 0 || z < 0 || x >= px || z >= px) return;
-      const i = (z * px + x) * 4,
+      if (x < 0 || z < 0 || x >= pixelWidth || z >= pixelHeight) return;
+      const i = (z * pixelWidth + x) * 4,
         d = data.data;
       d[i] += (r - d[i]) * a;
       d[i + 1] += (g - d[i + 1]) * a;
       d[i + 2] += (b - d[i + 2]) * a;
     };
     const TREE = [[0, -2], [-1, -1], [0, -1], [1, -1], [-1, 0], [0, 0], [1, 0], [-2, 1], [-1, 1], [0, 1], [1, 1], [2, 1]];
-    for (let z = 0; z < size; z++)
-      for (let x = 0; x < size; x++) {
-        const here = kind[z * size + x];
+    for (let z = 0; z < height; z++)
+      for (let x = 0; x < width; x++) {
+        const here = kind[z * width + x];
         if (here === water || here === bridge) continue;
         const left = x * SCALE,
           top = z * SCALE;
@@ -207,29 +213,31 @@ export class Parchment {
   private revealExplored(explored: Explored) {
     const land = this.landPixels;
     if (!land) return;
-    const size = explored.size,
-      px = size * SCALE,
-      field = soften(explored.seen, size),
+    const { width, height } = explored,
+      pixelWidth = width * SCALE,
+      pixelHeight = height * SCALE,
+      field = soften(explored.seen, width, height),
       { shown } = this;
-    shown.width = shown.height = px;
+    shown.width = pixelWidth;
+    shown.height = pixelHeight;
     const ctx = shown.getContext("2d")!,
-      out = ctx.createImageData(px, px);
+      out = ctx.createImageData(pixelWidth, pixelHeight);
     out.data.set(land.data);
-    for (let j = 0; j < px; j++) {
-      const fz = Math.min(size - 1, Math.max(0, (j + 0.5) / SCALE - 0.5)),
+    for (let j = 0; j < pixelHeight; j++) {
+      const fz = Math.min(height - 1, Math.max(0, (j + 0.5) / SCALE - 0.5)),
         z0 = Math.floor(fz),
-        z1 = Math.min(size - 1, z0 + 1),
+        z1 = Math.min(height - 1, z0 + 1),
         tz = fz - z0;
-      for (let i = 0; i < px; i++) {
-        const fx = Math.min(size - 1, Math.max(0, (i + 0.5) / SCALE - 0.5)),
+      for (let i = 0; i < pixelWidth; i++) {
+        const fx = Math.min(width - 1, Math.max(0, (i + 0.5) / SCALE - 0.5)),
           x0 = Math.floor(fx),
-          x1 = Math.min(size - 1, x0 + 1),
+          x1 = Math.min(width - 1, x0 + 1),
           tx = fx - x0,
-          top = field[z0 * size + x0] * (1 - tx) + field[z0 * size + x1] * tx,
-          bottom = field[z1 * size + x0] * (1 - tx) + field[z1 * size + x1] * tx,
+          top = field[z0 * width + x0] * (1 - tx) + field[z0 * width + x1] * tx,
+          bottom = field[z1 * width + x0] * (1 - tx) + field[z1 * width + x1] * tx,
           value = top * (1 - tz) + bottom * tz,
           rough = (noise(i >> 2, j >> 2, 9) - 0.5) * 0.3;
-        out.data[(j * px + i) * 4 + 3] = 255 * smooth(0.3, 0.62, value + rough);
+        out.data[(j * pixelWidth + i) * 4 + 3] = 255 * smooth(0.3, 0.62, value + rough);
       }
     }
     ctx.putImageData(out, 0, 0);
@@ -282,23 +290,25 @@ export class Parchment {
       h = canvas.height;
     this.makePaper(w, h);
     ctx.drawImage(this.paper, 0, 0);
-    const side = Math.floor(Math.min(w, h) * 0.9),
-      x = Math.floor((w - side) / 2),
-      y = Math.floor((h - side) / 2);
-    this.frame = { x, y, side };
+    const aspect = world.width / world.height,
+      width = Math.floor(Math.min(w, h * aspect) * 0.9),
+      height = Math.floor(Math.min(h, w / aspect) * 0.9),
+      x = Math.floor((w - width) / 2),
+      y = Math.floor((h - height) / 2);
+    this.frame = { x, y, width, height };
     const toPx = (at: number) => {
       const p = xy(at);
-      return [x + ((p.x + 0.5) / world.width) * side, y + ((p.z + 0.5) / world.height) * side];
+      return [x + ((p.x + 0.5) / world.width) * width, y + ((p.z + 0.5) / world.height) * height];
     };
     // Faint graticule, so the blank parchment still reads as a chart.
     ctx.strokeStyle = "rgba(74,56,32,.14)";
     ctx.lineWidth = dpr;
     ctx.beginPath();
     for (let i = 1; i < 8; i++) {
-      ctx.moveTo(x + (side * i) / 8, y);
-      ctx.lineTo(x + (side * i) / 8, y + side);
-      ctx.moveTo(x, y + (side * i) / 8);
-      ctx.lineTo(x + side, y + (side * i) / 8);
+      ctx.moveTo(x + (width * i) / 8, y);
+      ctx.lineTo(x + (width * i) / 8, y + height);
+      ctx.moveTo(x, y + (height * i) / 8);
+      ctx.lineTo(x + width, y + (height * i) / 8);
     }
     ctx.stroke();
     ctx.save();
@@ -306,14 +316,14 @@ export class Parchment {
     ctx.imageSmoothingQuality = "high";
     ctx.shadowColor = "rgba(70,45,20,.4)";
     ctx.shadowBlur = 9 * dpr;
-    ctx.drawImage(this.shown, x, y, side, side);
+    ctx.drawImage(this.shown, x, y, width, height);
     ctx.restore();
     // Two ruled lines frame the sheet.
     ctx.strokeStyle = INK;
     ctx.lineWidth = 2 * dpr;
-    ctx.strokeRect(x - 6 * dpr, y - 6 * dpr, side + 12 * dpr, side + 12 * dpr);
+    ctx.strokeRect(x - 6 * dpr, y - 6 * dpr, width + 12 * dpr, height + 12 * dpr);
     ctx.lineWidth = dpr;
-    ctx.strokeRect(x - 11 * dpr, y - 11 * dpr, side + 22 * dpr, side + 22 * dpr);
+    ctx.strokeRect(x - 11 * dpr, y - 11 * dpr, width + 22 * dpr, height + 22 * dpr);
     const known = (at: number) => explored.has(at),
       r = snapshot?.realm,
       mark = (at: number, color: string, radius: number, diamond = false) => {
@@ -353,8 +363,8 @@ export class Parchment {
     ctx.font = `${Math.round(12 * dpr)}px Georgia, serif`;
     const share = Math.round((100 * explored.count) / (world.width * world.height));
     ctx.fillText(`Surveyed ${share || explored.count ? Math.max(1, share) : 0}%`, x + 18 * dpr, y + 54 * dpr);
-    const cx = x + side - 46 * dpr,
-      cy = y + side - 46 * dpr,
+    const cx = x + width - 46 * dpr,
+      cy = y + height - 46 * dpr,
       arm = 26 * dpr;
     ctx.fillStyle = INK;
     for (const [dx, dy, s] of [[0, -1, 1], [1, 0, 0.6], [0, 1, 0.6], [-1, 0, 0.6]] as const) {

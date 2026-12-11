@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mapLimit, nearLimit, overview, translate } from "../web/core/camera";
+import { cameraRange, mapLimit, nearLimit, overview, translate } from "../web/core/camera";
 
 const map = { width: 384, height: 256, elevation: 18, fov: 36, aspect: 1.6 };
 const target = { x: 180, y: 4, z: -120 };
@@ -40,4 +40,15 @@ test("overview recenters the map, keeps a usable angle and repairs a level view"
     x: repaired.position.x / length, y: repaired.position.y / length,
     z: repaired.position.z / length,
   }));
+});
+
+
+test("overview fits the actual rectangle and expands the projection range for large maps", () => {
+  const direction = { x: 0, y: 0.6, z: 0.8 };
+  const large = { ...map, width: 1536, height: 1280, elevation: 200, aspect: 0.6 };
+  assert.ok(mapLimit(map, direction) < mapLimit({ ...map, height: map.width }, direction));
+  const { distance, far } = cameraRange(large);
+  assert.ok(distance >= mapLimit(large, direction));
+  assert.ok(far >= distance + Math.hypot(large.width, large.height));
+  assert.equal(cameraRange(map).far, 3500);
 });

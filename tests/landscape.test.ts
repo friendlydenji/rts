@@ -58,3 +58,36 @@ test("vegetation places the same trees for the same terrain and camera", () => {
   assert.ok(summer.some((grove) => grove.length > 0));
   assert.deepEqual(summer, positions(true));
 });
+
+
+test("rectangular patches and sight stop at the playable edges", () => {
+  const width = 37, height = 67;
+  const tiles = new Tiles(STRIDE * height);
+  const corner = cell(width - 1, height - 1);
+  tiles.elevation[corner] = 42;
+  const land = new Landscape({
+    width, height, tiles, seed: 76392, template: "River Basin",
+    climateType: "Temperate", sites: [], objectives: [], capital: corner,
+  });
+  try {
+    const point = land.point(width - 1, height - 1);
+    assert.equal(land.location(point.x, point.z), corner);
+    assert.equal(land.sample(width, height).height, land.sample(width - 1, height - 1).height);
+    assert.equal(land.mesh.children.length, 6);
+    const patch = land.mesh.children.at(-1);
+    assert.ok(patch instanceof T.Mesh);
+    const uv = patch.geometry.getAttribute("uv");
+    assert.equal(uv.getX(uv.count - 1), 1);
+    assert.equal(uv.getY(uv.count - 1), 1);
+    land.fog([[corner, 2]]);
+    const { image } = land.sightTexture;
+    assert.equal(image.width, width);
+    assert.equal(image.height, height);
+    assert.ok(image.data instanceof Uint8Array);
+    assert.equal(image.data[(height - 1) * width], 0);
+    assert.equal(image.data[width * height - 1], 255);
+    assert.equal(image.data.reduce((sum, value) => sum + value, 0), 6 * 255);
+  } finally {
+    land.dispose();
+  }
+});
