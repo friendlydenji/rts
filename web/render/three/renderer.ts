@@ -431,8 +431,10 @@ export class ThreeRenderer implements RenderPort {
       m.receiveShadow = true;
       this.ground.add(m);
     }
-    const castle = this.pos(w.capital);
-    this.build.hut(this.ground, castle, "#d4b983", "Capital");
+    if (w.capital >= 0) {
+      const castle = this.pos(w.capital);
+      this.build.hut(this.ground, castle, "#d4b983", "Capital");
+    }
   }
   cancelGesture() {
     this.gestures.cancel();

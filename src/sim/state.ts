@@ -19,7 +19,7 @@ import {
   type Stock,
   type World,
 } from "../world";
-import { MAP_IDS, seatLimit, validMapSize, workshopProducts } from "../mapdefs";
+import { findMapDef, MAP_IDS, seatLimit, validMapSize, workshopProducts } from "../mapdefs";
 import { serviceSummary } from "./service-summary";
 import { port } from "./systems/territory";
 
@@ -169,13 +169,21 @@ export function stockAdd(s: Stock, k: Good, n: number) {
 }
 
 export function roomOptions(o: Partial<Options>): Options {
+  const mapId = o.template ?? MAP_IDS[0];
+  const def = typeof mapId === "string" ? findMapDef(mapId) : undefined;
+  need(def, "Invalid selection.");
+  const authored = def.kind === "recipe";
+  if (authored)
+    need(Number.isInteger(def.seats) && def.seats >= 1 && def.seats <= 8 &&
+      def.seats <= def.recipe.sites.length, "Invalid map seat count.");
+  const modes = authored && def.recipe.objectives.length === 0 ? [MODES[1]] as const : MODES;
   const opts = {
-    mode: choose(o.mode ?? MODES[0], MODES),
-    template: choose(o.template ?? MAP_IDS[0], MAP_IDS),
+    mode: choose(o.mode ?? modes[0], modes),
+    template: def.id,
     population: range(o.population ?? 24, 8, 120),
     minutes: o.minutes ?? 80,
     solo: o.solo === true,
-    mapSize: o.mapSize ?? MAP_SIZES[0],
+    mapSize: o.mapSize ?? (authored ? def.size.width : MAP_SIZES[0]),
     seed: range(o.seed ?? randomInt(1000000), 0, 2147483647),
   };
   need(
@@ -260,7 +268,7 @@ export class GameState {
   add(id: string, name: string) {
     need(
       !this.active &&
-        this.players.size < seatLimit(this.opts),
+        this.players.size < Math.min(seatLimit(this.opts), this.world.sites.length),
       "Room is full or already started.",
     );
     const p: Realm = {
@@ -330,7 +338,7 @@ export class GameState {
     need(
       !this.active &&
         this.players.size >= (this.opts.solo ? 1 : 2) &&
-        [...this.players.values()].every((p) => p.site >= 0 && p.connected),
+        [...this.players.values()].every((p) => Boolean(this.world.sites[p.site]) && p.connected),
       this.opts.solo
         ? "Claim a founding site first."
         : "At least two connected lords must claim distinct lands.",

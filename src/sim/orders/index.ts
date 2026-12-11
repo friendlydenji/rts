@@ -29,7 +29,7 @@ export function action(
   need(p && p.id === id, "Select your own town.");
   if (c.op === "claim") {
     need(!game.active, "Match already started.");
-    const s = range(c.site, 0, 7);
+    const s = range(c.site, 0, game.world.sites.length - 1);
     need(
       ![...game.players.values()].some((q) => q !== p && q.site === s),
       "Land already claimed.",

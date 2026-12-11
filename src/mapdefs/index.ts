@@ -1,6 +1,7 @@
 import { MAPS } from "../maps";
 import { GOODS, JOBS, MAP_SIZES, sizeScale, TEMPLATES, TROOPS, type World } from "../world/model";
-import type { MapDef } from "./def";
+import type { MapDef, RecipeDef } from "./def";
+import { manySitesFixture } from "./many-sites-fixture";
 import { recipeFixture } from "./recipe-fixture";
 
 export type { ClimateClock, MapDef, MapLook, MapRules, MapWeather, Pace, RecipeDef, WeatherZone } from "./def";
@@ -52,13 +53,18 @@ export const MAP_DEFS: Record<LegacyName, MapDef> = {
 };
 export const MAP_IDS = Object.keys(MAP_DEFS) as readonly LegacyName[];
 
-/** The definition for a template name. Unknown names fall back like the generator does. */
+const recipes = new Map<string, RecipeDef>([
+  [recipeFixture.id, recipeFixture],
+  [manySitesFixture.id, manySitesFixture],
+]);
+
+export const findMapDef = (template: string): MapDef | undefined =>
+  recipes.get(template) ??
+  (Object.hasOwn(MAP_DEFS, template) ? MAP_DEFS[template as LegacyName] : undefined);
+
+/** Unknown names fall back for the generator. Room admission uses an exact lookup. */
 export const mapDef = (template: string): MapDef =>
-  template === recipeFixture.id
-    ? recipeFixture
-    : Object.hasOwn(MAP_DEFS, template)
-      ? MAP_DEFS[template as LegacyName]
-      : MAP_DEFS["River Basin"];
+  findMapDef(template) ?? MAP_DEFS["River Basin"];
 
 const jobsWithoutGunners = JOBS.filter((job) => job !== "Gunner");
 const troopsWithoutGunners = TROOPS.filter((job) => job !== "Gunner");
@@ -76,8 +82,9 @@ export const goodsOn = (world: MapIdentity) => gunsEnabled(world) ? GOODS : good
 
 /** Players a room on this map can hold, before solo play is considered. */
 export function maxPlayers(template: string, mapSize: number) {
+  const def = mapDef(template);
+  if (def.kind === "recipe") return mapSize === def.size.width ? def.seats : 0;
   // Procedural maps grow with the player count: 384 for two, 576 for four, 768 for eight.
-  void template;
   return [2, 4, 8][MAP_SIZES.findIndex((size) => size === mapSize)] ?? 0;
 }
 export const validMapSize = (template: string, mapSize: number) =>

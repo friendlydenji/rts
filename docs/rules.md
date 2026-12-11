@@ -4,7 +4,9 @@
 
 Players claim different founding sites. The host chooses a common starting population of 8–120, with 24 as the default. Founders are 20-year-old, untrained adults. Each brings one unit of seed. The town starts with empty stores for all other goods, and must gather food, water, timber, and stone.
 
-The square map is 384 cells wide for up to two players, 576 for up to four, or 768 for up to eight. One real minute advances one game year. Multiplayer campaigns last 80, 160, 180, or 200 minutes unless a realm wins earlier. Solo Dev Test has one seat, a manual clock advance, and an open-ended campaign without an AI opponent. [Campaign settings](../src/sim/state.ts) · [Clock and map options](../src/world/model.ts)
+Legacy maps are 384 cells wide for up to two players, 576 for up to four, or 768 for up to eight. One real minute advances one game year. Multiplayer campaigns last 80, 160, 180, or 200 minutes unless a realm wins earlier. Solo Dev Test has one seat, a manual clock advance, and an open-ended campaign without an AI opponent. [Campaign settings](../src/sim/state.ts) · [Clock and map options](../src/world/model.ts)
+
+Authored maps can offer more founding sites than seats. An authored map with no objectives uses Conquest. [Map seats and options](../src/sim/state.ts)
 
 | Mode | Victory condition | Ranking at the time limit |
 | --- | --- | --- |

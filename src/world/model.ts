@@ -190,6 +190,7 @@ export interface World {
   tiles: Tiles;
   sites: Site[];
   objectives: number[];
+  /** Cell index of the capital, or -1 on maps with no objectives. */
   capital: number;
 }
 export function policy(site: Pick<Site, "river" | "road">, start: number) {

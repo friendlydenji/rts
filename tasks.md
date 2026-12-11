@@ -156,10 +156,12 @@ Gates on this side's order:
 
   - Result: The two-zone fixture uses the Japan pilot clock, with 300 seconds each for the season and event settings. A seeded storm starts at 240 and ends at 540. Normal ticks and solo advance agree through second 1200. Tests cover snow and blizzards, annual census and visitors, fever and contacts, season scoring, and weather effects on gathering, crops, and travel. Legacy climate traces matched the prior implementation across four maps, three seeds, and 16 regions. Build, the test suite, and room checks passed through the command line.
 
-- [ ] **T10 Many sites, many objectives**
+- [x] **T10 Many sites, many objectives**
   - Audit all `world.sites` and `world.objectives` users (about 25). Support N sites >= seats and any objective count. Lobby site choice, scoring, minimap, capture, and view code are tested with 14 sites and 12 objectives.
   - Done when: a test game with 14 sites and 6 seats starts, claims, and scores; no code assumes 8 or 5.
   - Verify: `ALL && npm run check:rooms`.
+
+  - Result: A 128 × 160 recipe supports 14 founding sites, 6 seats, and 12 objectives. Tests claim the highest site index, capture the twelfth objective, score all objectives, and verify the lobby markup, realm views, and minimap markers. An objective-free Conquest fixture also passed. Six WebSocket clients joined a room on the recipe map, verified the transferred terrain, and agreed on the result. Build and the full test suite passed.
 
 - [ ] **T11 Lobby and docs for fixed-size maps**
   - Lobby lists legacy and country maps; the card shows size, seats and flags; map-size selector hidden for recipe maps; preview regenerates through the existing worker path.

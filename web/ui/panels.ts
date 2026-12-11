@@ -93,9 +93,9 @@ export function lobby(v: Snapshot, ui: PanelState) {
   const { world, land } = ui;
   const ready =
     v.members.length >= (v.opts.solo ? 1 : 2) &&
-    v.members.every((m) => m.connected && m.site >= 0);
+    v.members.every((m) => m.connected && world.sites[m.site]);
   const me = v.members.find((p) => p.id === v.you)!,
-    site = land >= 0 ? land : me.site;
+    site = world.sites[land] ? land : me.site;
   return (
     '<div class="eyebrow">' +
     (v.opts.solo ? "Solo Dev Test" : "Campaign lobby") +
@@ -124,7 +124,7 @@ export function lobby(v: Snapshot, ui: PanelState) {
         (m) =>
           h(m.name) +
           " · " +
-          (m.site < 0 ? "Choosing land" : world.sites[m.site].name) +
+          h(world.sites[m.site]?.name ?? "Choosing land") +
           (m.connected ? "" : " · offline"),
       ),
     ) +

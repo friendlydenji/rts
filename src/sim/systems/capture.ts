@@ -116,7 +116,7 @@ export function capture(game: GameState) {
       territoryChanged(game);
     }
   }
-  const ruler = game.owners.get(game.world.capital) ?? "";
+  const ruler = game.world.capital < 0 ? "" : (game.owners.get(game.world.capital) ?? "");
   game.streak = ruler ? (game.capitalOwner === ruler ? game.streak + 1 : 1) : 0;
   game.capitalOwner = ruler;
   if (ruler) game.getRealm(ruler).held++;

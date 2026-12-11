@@ -185,7 +185,7 @@ export function rasterizeRecipe(
       throw new Error(`Map recipe objectives[${index}].at is on water.`);
     return target;
   });
-  const capital = objectives[Math.max(0, recipe.objectives.findIndex(({ capital }) => capital))];
+  const capital = objectives[Math.max(0, recipe.objectives.findIndex(({ capital }) => capital))] ?? -1;
   const reserved = new Set(objectives);
   const clearRadius = Math.round(clamp(shortSide / 64, 4, 22));
 

@@ -61,8 +61,9 @@ el("#guide").onclick = () => el<HTMLDialogElement>("#manual").showModal();
 el("#closeguide").onclick = () => el<HTMLDialogElement>("#manual").close();
 el("#home").onclick = () => {
   if (!world) return;
-  const at = s?.realm?.town ?? world.capital;
-  session?.focus(at);
+  const at = s?.realm?.town ?? (world.capital >= 0 ? world.capital : world.sites[0]?.at);
+  if (at !== undefined) session?.focus(at);
+  else session?.overview();
 };
 function send(c: Action) {
   if (!connected) {
@@ -86,6 +87,10 @@ function attach(r: Room) {
       );
       const map = await terrain;
       if (request !== revision || r !== room) return;
+      if (world !== map.world) {
+        land = -1;
+        selected = -1;
+      }
       world = map.world;
       s = v;
       render();
@@ -350,8 +355,11 @@ el("#panel").addEventListener("click", async (e) => {
     return;
   }
   if (b.dataset.site) {
-    land = Number(b.dataset.site);
-    selected = world.sites[land].at;
+    const index = Number(b.dataset.site);
+    const site = world.sites[index];
+    if (!site) return;
+    land = index;
+    selected = site.at;
     session?.focus(selected);
     render();
     return;

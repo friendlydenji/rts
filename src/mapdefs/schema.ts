@@ -132,7 +132,7 @@ export function parseRecipe(input: unknown): Recipe {
     if (capital && hasCapital) invalid(`${path}.capital`, "a capital is already marked");
     hasCapital ||= capital;
     return { ...namedPoint(objective, path), capital };
-  }, 1);
+  });
   return {
     version: value.version,
     id: text(value.id, "recipe.id"),
