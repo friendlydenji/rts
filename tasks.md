@@ -170,7 +170,7 @@ Gates on this side's order:
 
   - Result: The creation form lists procedural and recipe maps, shows dimensions, seats, and rule flags, and restores the previous procedural size when switching back. The existing terrain worker refreshes the preview. In headless Firefox, two clients created, joined, and started the fixed-size 128 × 160 fixture. The test also covers switching setup tabs while terrain is loading. Build, the full test suite, and room checks passed.
 
-- [ ] **T11b Map-specific character artwork**
+- [x] **T11b Map-specific character artwork**
   - Adapt the relevant parts of `villagers.patch` to the current renderer. Separate shared baked civilian poses, civilian expedition layout, and the per-map asset catalogue. Declare `look.artProfile` in the map definition. Pass plain role, stance, and movement data through `RenderPort`.
   - Use instancing for standing and working people. Interpolate people with stable IDs. Keep workers grouped by occupied tile stationary. Use the existing motion tracks for civilian expeditions and keep legacy map visuals as the baseline.
   - Test two profiles for model selection and stable civilian variants. Cover a missing asset, a missing clip, and a stale response after a map switch. Check draw calls and frame cadence at both quality settings with a crowded scene. Compare legacy reference views.

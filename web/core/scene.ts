@@ -1,3 +1,4 @@
+import { mapDef } from "../../src/mapdefs";
 import type { Snapshot } from "../../src/sim";
 import { seasonAt, xy, type World } from "../../src/world";
 import type { ScenePiece, SceneState, StandingPerson } from "../render/port";
@@ -21,6 +22,7 @@ function cropStage(growth: number): 0 | 1 | 2 | 3 {
 
 export function deriveScene(world: World, snapshot: Snapshot | undefined, view: SceneView): SceneState {
   const realm = snapshot?.realm;
+  const styled = Boolean(mapDef(world.template).look.artProfile);
   const pieces: ScenePiece[] = [];
   const people: StandingPerson[] = [];
   const members = snapshot?.members ?? [];
@@ -74,10 +76,10 @@ export function deriveScene(world: World, snapshot: Snapshot | undefined, view: 
 
     for (const [at, count] of realm.occupiedTiles)
       for (let i = 0; i < count; i++)
-        people.push({ id: `slot:${at}:${i}`, at, offsetX: i * 0.24 - 0.24, color, scale: 0.78 });
+        people.push({ id: `slot:${at}:${i}`, at, offsetX: i * 0.24 - 0.24, color, scale: 0.78, ...(styled && { stance: "work" }) });
     for (const civilian of realm.civilians)
       if (civilian.town !== realm.town)
-        people.push({ id: "civil:" + civilian.id, at: civilian.at, offsetX: 0, color, scale: 0.78 });
+        people.push({ id: "civil:" + civilian.id, at: civilian.at, offsetX: 0, color, scale: 0.78, ...(styled && { stance: "stand" }) });
   }
 
   return {
@@ -86,6 +88,7 @@ export function deriveScene(world: World, snapshot: Snapshot | undefined, view: 
     sight: realm?.sight,
     pieces,
     people,
+    ...(styled && { personTime: snapshot?.time }),
     preview: view.preview,
     selection: view.selection,
   };

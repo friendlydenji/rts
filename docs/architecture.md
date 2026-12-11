@@ -40,6 +40,14 @@ The [Three.js adapter](../web/render/three/renderer.ts) owns the camera, frame l
 
 Static pieces are keyed by the scene data that affects their appearance. The adapter updates standing figures and formation poses independently of that key. Figures, buildings, and mounts use [shape and color data](../web/core/looks.ts). The [shape adapter](../web/render/three/shapes.ts) maps shape kinds to Three.js geometry.
 
+### Character artwork
+
+A map opts into character artwork with `look.artProfile`. The [client catalogue](../web/render/three/artwork.ts) resolves the profile to glTF files, roles, clip names, and equipment visibility. The client core sends formation roles and civilian stances through the render port. The recipe and simulation snapshots carry no model paths. Procedural maps use the legacy troops and primitive civilians.
+
+The renderer bakes standing, working, and two walking poses from each civilian model. It batches visible people by model, pose, and material. Stable person IDs select a variant and interpolate movement between snapshots. Workers reported as tile counts stay in their tile-local slots. Civilian expeditions use the formation motion tracks and draw up to ten figures at one per three people. Low quality disables shadows for instanced civilians.
+
+Founding Grounds uses Mage civilians. Recipe Test Basin uses Barbarian and Rogue civilians and Barbarian infantry. They are test profiles for the catalogue. The five models use the [KayKit Adventurers CC0 license](../web/public/models/LICENSE-KayKit-Adventurers.txt). Barbarian, Mage, and Rogue came from the supplied `villagers.patch`.
+
 [RecordingPort](../web/render/recording.ts) records calls from Session for tests without a browser. [Layer tests](../tests/layers.test.ts) check the import boundaries. [Scene fixtures](../tests/fixtures/scene.json) fix the expected scene data for a new town, construction, and winter visibility.
 
 The browser uses high render quality by default. Add `?quality=low` to cap the drawing-buffer pixel ratio, shorten the tree and tree-shadow draw distances, and request fewer shadow updates while formations move. The renderer exposes drawing-buffer pixels and shadow updates through `stats()`.

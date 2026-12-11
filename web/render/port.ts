@@ -18,6 +18,7 @@ export type StandingPerson = Readonly<{
   id: UnitId;
   at: CellId;
   offsetX: number;
+  stance?: "stand" | "work";
   color: string;
   scale: number;
 }>;
@@ -47,6 +48,7 @@ export type SceneState = Readonly<{
   pieces: readonly ScenePiece[];
   towns?: readonly Readonly<{ at: CellId; region: readonly CellId[]; radius: number }>[];
   people: readonly StandingPerson[];
+  personTime?: number;
   preview?: PreviewView;
   selection: SelectionView;
 }>;
@@ -108,6 +110,8 @@ export type RenderStats = Readonly<{
   textures: number;
   pieces: number;
   units: number;
+  styledUnits?: number;
+  artProfile?: string;
   unitBuilds: number;
   unitChanges: number;
   movers: number;

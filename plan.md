@@ -3,7 +3,7 @@
 Execution: each task runs under `poteto-mode`; it picks the playbook
 (refactoring for T1-T6, perf for T5-T6, feature for T7 and later).
 
-Status: The map infrastructure is complete through T11. T11b adds support for map-specific artwork before the Japan pilot in T12. See [the task list](tasks.md).
+Status: The map infrastructure and map-specific character artwork are complete through T11b. T12 is the Japan pilot. See [the task list](tasks.md).
 
 ## Tech choices
 
@@ -102,7 +102,7 @@ tests/                      recipe.test.ts, bake.test.ts, maps-catalogue.test.ts
 
 ## Artwork by map
 
-Each authored map selects an artwork profile through `MapDef.look.artProfile`. Keep asset paths in a Three.js catalogue under `web/render/three/`. The recipe carries geography. Only the renderer consumes artwork profiles. The simulation still derives unit roles and movement from the game rules. Legacy maps default to their current artwork and civilian rendering.
+Each authored map selects an artwork profile through `MapDef.look.artProfile`. Keep asset paths in a Three.js catalogue under `web/render/three/`. The recipe carries geography. The client uses the profile ID to enable civilian stances and expedition visuals. Only the renderer resolves asset paths. The simulation still derives unit roles and movement from the game rules. Legacy maps default to their current artwork and civilian rendering.
 
 Use the civilian rendering techniques from `villagers.patch` with the current client layers. Port the behavior through `RenderPort`. The client core supplies plain role, stance, and position data. The adapter resolves the active profile, loads glTF assets, and draws people.
 

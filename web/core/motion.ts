@@ -57,8 +57,8 @@ function partyOffsets(parties: readonly Party[]) {
   return offsets;
 }
 
-function appearance(target: Target, modelsReady: boolean): [string, Pose["look"]] {
-  const figures = modelsReady && isCrowd(target.kind) ? layout(target) : [];
+function appearance(target: Target, modelsReady: boolean, civilians: boolean): [string, Pose["look"]] {
+  const figures = modelsReady && isCrowd(target.kind, civilians) ? layout(target, civilians) : [];
   const look: Pose["look"] = figures.length
     ? { kind: "crowd", figures, tint: target.tint, flagColor: target.flag ? target.color : undefined }
     : {
@@ -90,7 +90,7 @@ export class Motion {
     return this.offsets.get(id) ?? centered;
   }
 
-  sync(snapshot: MotionSnapshot | undefined, modelsReady: boolean) {
+  sync(snapshot: MotionSnapshot | undefined, modelsReady: boolean, civilians = false) {
     const wanted = new Map<string, Target>();
     const realm = snapshot?.realm;
     this.offsets = partyOffsets(realm?.parties ?? []);
@@ -120,7 +120,7 @@ export class Motion {
     const jumped = this.lastTick >= 0 && Math.abs(time - this.lastTick) > 3;
     this.lastTick = time;
     for (const [id, target] of wanted) {
-      const [lookKey, look] = appearance(target, modelsReady);
+      const [lookKey, look] = appearance(target, modelsReady, civilians);
       const track = this.tracks.get(id);
       if (!track) {
         this.tracks.set(id, {

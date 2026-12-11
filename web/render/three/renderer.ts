@@ -4,7 +4,10 @@ import type { GroundPoint, ScreenPoint } from "../../core/types";
 import { Vegetation, cropGeometry, fullVegetationRange, seedbedMaterial } from "./vegetation";
 import { Landscape } from "./landscape";
 import { buildCrowd, FIGURE_SCALE, type Crowd } from "./crowd";
-import { actorsReady, loadActors } from "./actors";
+import { Artwork } from "./artwork";
+import { bakePoses } from "./baked-poses";
+import { VillagerLayer } from "./villagers";
+import { mapDef } from "../../../src/mapdefs";
 import { Explored, loadExplored, saveExplored } from "../../explored";
 import { Parchment } from "../../parchment";
 import { box, paint, sphere } from "./shapes";
@@ -44,6 +47,9 @@ export class ThreeRenderer implements RenderPort {
   pieces = new T.Group();
   movers = new T.Group();
   private units!: UnitLayer;
+  private readonly artwork = new Artwork();
+  private readonly villagers = new VillagerLayer((x, z) => this.landscape.point(x, z));
+  private personTime?: number;
   private build!: Pieces;
   marker = new T.Group();
   landscape!: Landscape;
@@ -145,14 +151,6 @@ export class ThreeRenderer implements RenderPort {
     this.renderer.setClearColor(0x102525);
     this.renderer.toneMapping = T.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.02;
-    void loadActors().then((ok) => {
-      if (!ok) return;
-      for (const mover of this.drawnMovers.values())
-        if (mover.pose?.look.kind === "crowd") this.drawLook(mover, mover.pose.look);
-      this.dirty = true;
-      this.renderer.shadowMap.needsUpdate = true;
-      this.emit({ kind: "modelsReady" });
-    });
     el.append(this.renderer.domElement);
     this.parchment = new Parchment(el);
     this.scene.fog = new T.FogExp2(0x132b2b, 0.00045);
@@ -177,6 +175,7 @@ export class ThreeRenderer implements RenderPort {
       this.pieces,
       this.movers,
       this.units.group,
+      this.villagers.group,
       this.marker,
       this.selection,
       this.preview,
@@ -332,6 +331,22 @@ export class ThreeRenderer implements RenderPort {
     this.woodland?.dispose();
     this.markerKey = this.pieceKey = this.selectionKey = "";
     this.units.clear();
+    this.villagers.clear();
+    this.scenePeople = [];
+    this.personTime = undefined;
+    const profile = mapDef(w.template).look.artProfile ?? "legacy";
+    if (profile !== this.artwork.id) {
+      for (const mover of this.drawnMovers.values()) mover.crowd?.dispose();
+      this.drawnMovers.clear();
+      this.movers.clear();
+      this.villagers.use([]);
+      void this.artwork.select(profile).then((current) => {
+        if (!current) return;
+        this.villagers.use(this.artwork.villagers.map(({ model, gear }) => model && bakePoses(model, gear)));
+        this.syncUnits(this.scenePeople);
+        this.emit({ kind: "modelsReady" });
+      });
+    }
     for (const obj of this.ground.children)
       if (obj instanceof T.InstancedMesh) obj.dispose();
     this.ground.clear();
@@ -674,16 +689,16 @@ export class ThreeRenderer implements RenderPort {
     this.interaction = interaction;
   }
 
-  modelsReady() { return actorsReady(); }
+  modelsReady() { return this.artwork.ready; }
 
   private unitPoints(box: boolean) {
     if (!this.pickTargets)
       return [
         ...[...this.drawnMovers].map(([id, mover]) => ({ id, point: mover.group.position.clone() })),
-        ...this.scenePeople.map((person) => ({ id: person.id, point: this.standingPoint(person) })),
+        ...this.scenePeople.map((person) => ({ id: person.id, point: this.visual(person.id) ?? this.standingPoint(person) })),
       ];
     return this.pickTargets.filter((target) => box || !target.boxOnly).map((target) => {
-      const visual = target.poseId && this.visual(target.poseId);
+      const visual = this.visual(target.poseId ?? target.id);
       if (visual) return { id: target.id, point: visual };
       const point = this.pos(target.at);
       point.x += target.offsetX ?? 0;
@@ -693,7 +708,7 @@ export class ThreeRenderer implements RenderPort {
   }
 
   private visual(id: string) {
-    return this.drawnMovers.get(id)?.group.position.clone();
+    return this.drawnMovers.get(id)?.group.position.clone() ?? this.villagers.position(id);
   }
   pick(x: number, y: number): PickResult {
     const point = this.rayAt(x, y);
@@ -842,12 +857,13 @@ export class ThreeRenderer implements RenderPort {
 
   /** Workers on their tiles and civilians away from home, drawn apart from the town. */
   private syncUnits(people: readonly StandingPerson[]) {
-    const specs: UnitSpec[] = people.map((person) => ({
+    const styled = this.villagers.sync(people, this.personTime);
+    const specs: UnitSpec[] = styled.fallback.map((person) => ({
       key: person.id,
       at: this.standingPoint(person),
       parts: figureModel(person.color, person.scale),
     }));
-    if (this.units.sync(specs)) {
+    if (this.units.sync(specs) || styled.changed) {
       this.renderer.shadowMap.needsUpdate = true;
       this.dirty = true;
     }
@@ -884,6 +900,7 @@ export class ThreeRenderer implements RenderPort {
   }
   private drawScene(scene: SceneState) {
     this.scenePeople = scene.people;
+    this.personTime = scene.personTime;
     this.sceneTowns = scene.towns ?? [];
     const winter = scene.season === "Winter";
     const sightChanged = this.landscape.fog(scene.sight, winter);
@@ -1005,11 +1022,9 @@ export class ThreeRenderer implements RenderPort {
     body.clear();
     group.add(body);
     if (look.kind === "crowd") {
-      if (!actorsReady()) {
-        this.build.figure(body, new T.Vector3(), look.flagColor ?? "#88877c");
-        return;
-      }
-      mover.crowd = buildCrowd(look.figures, look.tint);
+      const color = look.flagColor ?? "#88877c";
+      const drawFallback = (parent: T.Group) => this.build.figure(parent, new T.Vector3(), color, 1.7);
+      mover.crowd = buildCrowd(look.figures, this.artwork, drawFallback, look.tint);
       body.add(mover.crowd.root);
       if (look.flagColor !== undefined) {
         const front = Math.max(...look.figures.map((figure) => figure.z)) * FIGURE_SCALE;
@@ -1032,10 +1047,12 @@ export class ThreeRenderer implements RenderPort {
   }
 
   private glideFrame(now: number) {
-    const dt = Math.min(now - this.poseFrameAt, 100) / 1000;
+    const gap = now - this.poseFrameAt;
+    const dt = Math.min(gap, 100) / 1000;
     this.poseFrameAt = now;
-    if (!this.drawnMovers.size) return;
-    let moved = this.poseMoved;
+    if (!this.drawnMovers.size && !this.villagers.size) return;
+    const peopleMoved = this.villagers.step(dt, gap > 750);
+    let moved = this.poseMoved || peopleMoved;
     this.poseMoved = false;
     for (const mover of this.drawnMovers.values()) {
       const pose = mover.pose;
@@ -1064,11 +1081,11 @@ export class ThreeRenderer implements RenderPort {
   }
   private moveSelection() {
     for (const [id, ring] of this.rings) {
-      const at = this.drawnMovers.get(id)?.group.position;
+      const at = this.visual(id);
       if (at) ring.position.set(at.x, at.y + 0.19, at.z);
     }
     for (const [id, trail] of this.trails) {
-      const at = this.drawnMovers.get(id)?.group.position;
+      const at = this.visual(id);
       if (!at) continue;
       const points = trail.geometry.getAttribute("position");
       points.setXYZ(0, at.x, at.y + 0.21, at.z);
@@ -1119,6 +1136,8 @@ export class ThreeRenderer implements RenderPort {
   setQuality(tier: Quality) {
     if (this.quality === tier) return;
     this.quality = tier;
+    this.villagers.setShadows(tier === "high");
+    this.renderer.shadowMap.needsUpdate = true;
     this.dirty = true;
   }
 
@@ -1144,7 +1163,9 @@ export class ThreeRenderer implements RenderPort {
       geometries: info.memory.geometries,
       textures: info.memory.textures,
       pieces: this.pieces.children.length,
-      units: this.units.size,
+      units: this.units.size + this.villagers.size,
+      styledUnits: this.villagers.size,
+      artProfile: this.artwork.id,
       unitBuilds: this.units.builds,
       unitChanges: this.units.changes,
       movers: this.drawnMovers.size,

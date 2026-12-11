@@ -24,5 +24,5 @@ export const recipeFixture = {
   weather: { snow: 0.43, blizzard: 0.2 },
   zones,
   clock: japanPilotClock,
-  look: { alpine: false, conifers: 0.19 },
+  look: { alpine: false, conifers: 0.19, artProfile: "fixture-basin" },
 } satisfies RecipeDef;

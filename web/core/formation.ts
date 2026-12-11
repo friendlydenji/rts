@@ -3,7 +3,7 @@
 // chooses how many figures to draw and where they stand. Offsets are in model
 // units: x to the right, z forward along the direction of travel, centred on 0.
 
-export type Role = "swordsman" | "archer" | "rider" | "cart";
+export type Role = "swordsman" | "archer" | "rider" | "cart" | "villager";
 export type Figure = { role: Role; x: number; z: number; load: number };
 
 export type Troops = {
@@ -42,7 +42,8 @@ const clamp = (n: number, low: number, high: number) =>
   Math.min(high, Math.max(low, n));
 
 /** Whether a formation of this kind is drawn as a crowd of figures. */
-export const isCrowd = (kind: string) => kind === "Army" || kind === "Convoy";
+export const isCrowd = (kind: string, civilians = false) =>
+  kind === "Army" || kind === "Convoy" || (civilians && kind === "Civilians");
 
 export function figureCount(people: number | undefined) {
   return people === undefined
@@ -71,7 +72,16 @@ function centred(figures: Figure[]) {
   return figures;
 }
 
-export function layout(troops: Troops): Figure[] {
+export function layout(troops: Troops, civilians = false): Figure[] {
+  if (civilians && troops.kind === "Civilians") {
+    const count = clamp(Math.ceil((troops.people ?? 1) / 3), 1, 10);
+    return centred(Array.from({ length: count }, (_, i) => ({
+      role: "villager",
+      x: (i % 3 - 1) * FOOT.dx + (i % 2) * 0.2,
+      z: -Math.floor(i / 3) * FOOT.dz - (i % 3) * 0.24,
+      load: 0,
+    })));
+  }
   if (troops.kind === "Convoy") return convoy(troops);
   if (troops.kind !== "Army") return [];
   const n = figureCount(troops.people),

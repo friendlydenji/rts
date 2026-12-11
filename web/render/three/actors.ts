@@ -2,51 +2,40 @@ import * as T from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
 
-// Characters are KayKit "Adventurers" (CC0), see web/public/models/LICENSE-KayKit-Adventurers.txt.
-export type Kind = "knight" | "rogue";
-const FILES: Record<Kind, string> = {
-  knight: "/models/Knight.glb",
-  rogue: "/models/Rogue_Hooded.glb",
-};
-// The files carry every weapon as a separate mesh; each figure shows only its own.
-const CARRIED: Record<Kind, readonly string[]> = {
-  knight: [
-    "1H_Sword_Offhand",
-    "Badge_Shield",
-    "Rectangle_Shield",
-    "Round_Shield",
-    "Spike_Shield",
-    "1H_Sword",
-    "2H_Sword",
-  ],
-  rogue: ["Knife_Offhand", "1H_Crossbow", "2H_Crossbow", "Knife", "Throwable"],
+export type ActorModel = {
+  scene: T.Group;
+  clips: ReadonlyMap<string, T.AnimationClip>;
 };
 
-type Template = { scene: T.Group; clips: Map<string, T.AnimationClip> };
-const templates = new Map<Kind, Template>();
-let loading: Promise<boolean> | undefined;
-
-/** Fetch the models once. Resolves to false if they cannot be used. */
-export function loadActors() {
-  loading ??= Promise.all(
-    (Object.keys(FILES) as Kind[]).map(async (kind) => {
-      const gltf = await new GLTFLoader().loadAsync(FILES[kind]);
-      templates.set(kind, {
-        scene: gltf.scene,
-        clips: new Map(gltf.animations.map((clip) => [clip.name, clip])),
-      });
-    }),
-  ).then(
-    () => true,
-    (error) => {
-      console.warn("Figure models did not load; drawing simple figures.", error);
-      return false;
-    },
-  );
-  return loading;
+export async function loadActor(file: string): Promise<ActorModel> {
+  const gltf = await new GLTFLoader().loadAsync(file);
+  return { scene: gltf.scene, clips: new Map(gltf.animations.map((clip) => [clip.name, clip])) };
 }
 
-export const actorsReady = () => templates.size === Object.keys(FILES).length;
+export function disposeActor(model: ActorModel) {
+  const geometries = new Set<T.BufferGeometry>();
+  const materials = new Set<T.Material>();
+  const textures = new Set<T.Texture>();
+  model.scene.traverse((node) => {
+    if (!(node instanceof T.Mesh)) return;
+    geometries.add(node.geometry);
+    for (const material of Array.isArray(node.material) ? node.material : [node.material])
+      materials.add(material);
+  });
+  for (const material of materials) {
+    for (const value of Object.values(material)) if (value instanceof T.Texture) textures.add(value);
+    material.dispose();
+  }
+  for (const texture of textures) texture.dispose();
+  for (const geometry of geometries) geometry.dispose();
+}
+
+export type ActorClips = Readonly<{ idle: string; walk: string; run?: string; sit?: string }>;
+export function hideEquipment(root: T.Group, gear: readonly string[], carried?: readonly string[]) {
+  root.traverse((node) => {
+    if (gear.includes(node.name) && !carried?.includes(node.name)) node.visible = false;
+  });
+}
 
 // Tiles per second at which one stride cycle of each clip looks right at figure scale.
 const WALK_SPEED = 0.7;
@@ -55,7 +44,9 @@ const RUN_FROM = 1.6;
 
 export type ActorOptions = {
   /** Meshes to show among the weapons and shields in the file. */
-  carry: readonly string[];
+  carry?: readonly string[];
+  gear: readonly string[];
+  clips: ActorClips;
   seated?: boolean;
   /** Multiplies the colours, used for formations that are not ours. */
   tint?: number;
@@ -75,31 +66,33 @@ export class Actor {
   private rest = 0.5;
   private owned: T.Material[] = [];
 
-  constructor(kind: Kind, options: ActorOptions) {
-    const template = templates.get(kind)!;
+  constructor(template: ActorModel, options: ActorOptions) {
     this.root = clone(template.scene) as T.Group;
     this.seated = !!options.seated;
     this.offset = options.offset ?? 0;
-    const hide = new Set(CARRIED[kind].filter((n) => !options.carry.includes(n)));
+    hideEquipment(this.root, options.gear, options.carry);
     const tint = options.tint === undefined ? undefined : new T.Color(options.tint);
     this.root.traverse((node) => {
-      if (hide.has(node.name)) node.visible = false;
       if (!(node instanceof T.Mesh)) return;
       node.castShadow = true;
       if (tint) {
-        const material = (node.material as T.MeshStandardMaterial).clone();
-        material.color.multiply(tint);
-        node.material = material;
-        this.owned.push(material);
+        const tinted = (source: T.Material) => {
+          if (!(source instanceof T.MeshStandardMaterial)) return source;
+          const material = source.clone();
+          material.color.multiply(tint);
+          this.owned.push(material);
+          return material;
+        };
+        node.material = Array.isArray(node.material) ? node.material.map(tinted) : tinted(node.material);
       }
     });
     this.mixer = new T.AnimationMixer(this.root);
     const action = (name: string) => this.mixer.clipAction(template.clips.get(name)!);
-    this.idle = action("Idle");
-    this.walk = action("Walking_A");
-    this.run = action("Running_B");
+    this.idle = action(options.clips.idle);
+    this.walk = action(options.clips.walk);
+    this.run = options.clips.run ? action(options.clips.run) : this.walk;
     if (this.seated) {
-      const sit = action("Sit_Chair_Idle");
+      const sit = action(options.clips.sit!);
       sit.play();
       this.mixer.update(0);
       this.current = sit;
@@ -118,7 +111,7 @@ export class Actor {
       this.rest = 0.5;
     }
     if (moving) {
-      const ref = want === this.run ? RUN_SPEED : WALK_SPEED;
+      const ref = want === this.run && this.run !== this.walk ? RUN_SPEED : WALK_SPEED;
       want.timeScale = Math.min(2.4, Math.max(0.6, speed / ref));
       this.rest = 0.5;
     } else {
@@ -132,6 +125,16 @@ export class Actor {
   dispose() {
     this.mixer.stopAllAction();
     this.mixer.uncacheRoot(this.root);
+    this.root.traverse((node) => {
+      if (node instanceof T.SkinnedMesh) node.skeleton.dispose();
+    });
     for (const material of this.owned) material.dispose();
   }
+}
+
+export function makeActor(template: ActorModel, options: ActorOptions) {
+  const { idle, walk, run, sit } = options.clips;
+  const required = [idle, walk, ...(run ? [run] : []), ...(options.seated ? [sit] : [])];
+  if (required.some((clip) => !clip || !template.clips.has(clip))) return undefined;
+  return new Actor(template, options);
 }

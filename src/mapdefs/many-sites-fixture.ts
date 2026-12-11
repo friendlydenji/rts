@@ -15,5 +15,5 @@ export const manySitesFixture = {
   rules: { cliffs: false, guns: false },
   weather: { snow: 0.43 },
   zones: [],
-  look: { alpine: false, conifers: 0.19 },
+  look: { alpine: false, conifers: 0.19, artProfile: "fixture-grounds" },
 } satisfies RecipeDef;

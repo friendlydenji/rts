@@ -1,3 +1,4 @@
+import { mapDef } from "../../src/mapdefs";
 import type { Snapshot } from "../../src/sim";
 import type { World } from "../../src/world";
 import type { PickTarget, PortInput, PreviewView, RenderPort, SelectionView } from "../render/port";
@@ -9,6 +10,7 @@ import { deriveSelection } from "./selection";
 
 export class Session {
   private snapshot?: Snapshot;
+  private styledCivilians = false;
   private world?: World;
   private readonly motion: Motion;
   private readonly unsubscribe: () => void;
@@ -36,7 +38,10 @@ export class Session {
     this.world = world;
     this.snapshot = snapshot;
     this.chosen = { ...this.chosen, ground: ground >= 0 ? ground : undefined };
-    if (changedMap) this.port.setMap(world);
+    if (changedMap) {
+      this.styledCivilians = Boolean(mapDef(world.template).look.artProfile);
+      this.port.setMap(world);
+    }
     this.active = Boolean(snapshot?.active);
     this.port.setInteraction({ playing: this.active, placing: this.placing });
     const realm = snapshot?.realm;
@@ -59,7 +64,7 @@ export class Session {
         parties: realm.parties.map(({ at }) => ({ at })),
       },
     } : undefined);
-    const motion = this.motion.sync(snapshot, this.port.modelsReady());
+    const motion = this.motion.sync(snapshot, this.port.modelsReady(), this.styledCivilians);
     this.moving = new Set(motion.poses.map(({ id }) => id));
     const scene = deriveScene(world, snapshot, { selection: this.selection(), preview: this.preview });
     this.port.apply({ ...scene, towns: realm?.towns.map(({ at, region, radius }) => ({ at, region, radius })) });
@@ -121,7 +126,7 @@ export class Session {
         break;
       }
       case "modelsReady": {
-        const motion = this.motion.sync(this.snapshot, this.port.modelsReady());
+        const motion = this.motion.sync(this.snapshot, this.port.modelsReady(), this.styledCivilians);
         if (motion.changed) this.port.setPoses(motion.poses);
         break;
       }

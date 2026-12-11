@@ -30,6 +30,8 @@ export interface MapLook {
   alpine: boolean;
   /** Share of trees drawn as conifers on temperate maps. */
   conifers: number;
+  /** Client artwork catalogue entry. Legacy artwork is the default. */
+  artProfile?: string;
 }
 /**
  * How fast parties and vessels move, relative to the 384-cell map
