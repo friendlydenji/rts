@@ -2,6 +2,7 @@ import { MAPS } from "../maps";
 import { GOODS, JOBS, MAP_SIZES, MODES, sizeScale, TEMPLATES, TROOPS, type World } from "../world/model";
 import type { MapDef, RecipeDef } from "./def";
 import { manySitesFixture } from "./many-sites-fixture";
+import { akitsu } from "./akitsu";
 import { recipeFixture } from "./recipe-fixture";
 
 export type { ClimateClock, MapDef, MapLook, MapRules, MapWeather, Pace, RecipeDef, WeatherZone } from "./def";
@@ -56,6 +57,7 @@ export const MAP_IDS = Object.keys(MAP_DEFS) as readonly LegacyName[];
 const recipes = new Map<string, RecipeDef>([
   [recipeFixture.id, recipeFixture],
   [manySitesFixture.id, manySitesFixture],
+  [akitsu.id, akitsu],
 ]);
 
 export const mapTitle = (def: MapDef) => def.kind === "recipe" ? def.recipe.name : def.id;

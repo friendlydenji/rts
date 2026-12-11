@@ -1,7 +1,7 @@
 import { disposeActor, loadActor, type ActorClips, type ActorModel } from "./actors";
 import type { Role } from "../../core/formation";
 
-type ActorAsset = { file: string; gear: readonly string[]; clips: ActorClips };
+type ActorAsset = { file: string; gear: readonly string[]; clips: ActorClips; accentMaterial?: string };
 type Cast = { asset: ActorAsset; carry?: readonly string[] };
 
 const normalClips = { idle: "Idle", walk: "Walking_A", run: "Running_B", sit: "Sit_Chair_Idle" };
@@ -16,6 +16,14 @@ const barb = { file: "/models/Barbarian.glb", clips: civilianClips,
 const rogue = { file: "/models/Rogue.glb", clips: civilianClips, gear: [...rogueGear, "Rogue_Cape"] };
 const mage = { file: "/models/Mage.glb", clips: civilianClips,
   gear: ["Spellbook", "Spellbook_open", "1H_Wand", "2H_Staff", "Mage_Hat", "Mage_Cape"] };
+
+const akitsuCivilian = (file: string) => ({
+  file: `/models/${file}.glb`, gear: [], clips: civilianClips, accentMaterial: "Realm Cloth",
+});
+const samurai = {
+  ...akitsuCivilian("Akitsu_Samurai"),
+  clips: { ...normalClips, idle: civilianClips.idle },
+};
 
 type Profile = {
   troops: Readonly<Partial<Record<Role, Cast>>>;
@@ -36,6 +44,10 @@ const profiles = new Map<string, Profile>([
     villagers: [barb, rogue],
   }],
   ["fixture-grounds", { troops: legacy.troops, villagers: [mage] }],
+  ["akitsu", {
+    troops: { swordsman: { asset: samurai }, rider: { asset: samurai }, archer: { asset: samurai } },
+    villagers: [akitsuCivilian("Akitsu_Farmer"), akitsuCivilian("Akitsu_Porter")],
+  }],
 ]);
 const fallback: Profile = { troops: {}, villagers: [] };
 
@@ -68,7 +80,7 @@ export class Artwork {
     if (!cast) return undefined;
     const { asset, carry } = cast;
     const model = this.models.get(asset.file);
-    return model ? { model, carry, gear: asset.gear, clips: asset.clips } : undefined;
+    return model ? { model, carry, gear: asset.gear, clips: asset.clips, accentMaterial: asset.accentMaterial } : undefined;
   }
 
   /** Call after detaching consumers of the previous profile's assets. */

@@ -1024,7 +1024,7 @@ export class ThreeRenderer implements RenderPort {
     if (look.kind === "crowd") {
       const color = look.flagColor ?? "#88877c";
       const drawFallback = (parent: T.Group) => this.build.figure(parent, new T.Vector3(), color, 1.7);
-      mover.crowd = buildCrowd(look.figures, this.artwork, drawFallback, look.tint);
+      mover.crowd = buildCrowd(look.figures, this.artwork, drawFallback, look.tint, look.flagColor);
       body.add(mover.crowd.root);
       if (look.flagColor !== undefined) {
         const front = Math.max(...look.figures.map((figure) => figure.z)) * FIGURE_SCALE;

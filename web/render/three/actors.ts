@@ -50,6 +50,8 @@ export type ActorOptions = {
   seated?: boolean;
   /** Multiplies the colours, used for formations that are not ours. */
   tint?: number;
+  accentMaterial?: string;
+  realmColor?: string;
   /** 0 to 1, so a crowd does not step in unison. */
   offset?: number;
 };
@@ -72,19 +74,23 @@ export class Actor {
     this.offset = options.offset ?? 0;
     hideEquipment(this.root, options.gear, options.carry);
     const tint = options.tint === undefined ? undefined : new T.Color(options.tint);
+    const realm = options.realmColor && new T.Color(options.realmColor);
+    const tintedMaterials = new Map<T.Material, T.Material>();
     this.root.traverse((node) => {
       if (!(node instanceof T.Mesh)) return;
       node.castShadow = true;
-      if (tint) {
-        const tinted = (source: T.Material) => {
-          if (!(source instanceof T.MeshStandardMaterial)) return source;
-          const material = source.clone();
-          material.color.multiply(tint);
-          this.owned.push(material);
-          return material;
-        };
-        node.material = Array.isArray(node.material) ? node.material.map(tinted) : tinted(node.material);
-      }
+      const applyColor = (source: T.Material) => {
+        const color = source.name === options.accentMaterial && realm ? realm : tint;
+        if (!color || !(source instanceof T.MeshStandardMaterial)) return source;
+        const cached = tintedMaterials.get(source);
+        if (cached) return cached;
+        const material = source.clone();
+        material.color.multiply(color);
+        tintedMaterials.set(source, material);
+        this.owned.push(material);
+        return material;
+      };
+      node.material = Array.isArray(node.material) ? node.material.map(applyColor) : applyColor(node.material);
     });
     this.mixer = new T.AnimationMixer(this.root);
     const action = (name: string) => this.mixer.clipAction(template.clips.get(name)!);

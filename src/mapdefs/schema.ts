@@ -10,6 +10,7 @@ export interface Recipe {
   aspect: RecipePoint;
   seaLevel: number;
   land: Shape[];
+  relief?: { width: number; height: number; samples: string };
   ridges: (Shape & { height: number; width: number })[];
   rivers: (Shape & { width: number; fords: number[] })[];
   lakes: Shape[];
@@ -97,15 +98,32 @@ function namedPoint(value: Record<string, unknown>, path: string): NamedPoint {
   return { name: text(value.name, `${path}.name`), at: pair(value.at, `${path}.at`) };
 }
 
+function parseRelief(input: unknown) {
+  const path = "recipe.relief";
+  const value = record(input, path, ["width", "height", "samples"]);
+  const width = positiveInteger(value.width, path + ".width");
+  const height = positiveInteger(value.height, path + ".height");
+  const samples = text(value.samples, path + ".samples");
+  if (width < 2 || height < 2 || width * height > 1_000_000)
+    invalid(path, "expected between 2×2 and one million samples");
+  const padding = (3 - width * height % 3) % 3;
+  if (samples.length !== Math.ceil(width * height / 3) * 4 ||
+      !/^[A-Za-z0-9+/]+={0,2}$/.test(samples) ||
+      samples.length - samples.replace(/=+$/, "").length !== padding)
+    invalid(path + ".samples", "expected one base64-encoded byte per grid point");
+  return { width, height, samples };
+}
+
 export function parseRecipe(input: unknown): Recipe {
   const value = record(input, "recipe", [
     "version", "id", "name", "notes", "aspect", "seaLevel", "land", "ridges",
-    "rivers", "lakes", "passes", "biomes", "zones", "sites", "objectives",
+    "rivers", "lakes", "passes", "biomes", "zones", "sites", "objectives", "relief",
   ]);
   if (value.version !== 1) invalid("recipe.version", "expected version 1");
   if (value.notes !== undefined && typeof value.notes !== "string")
     invalid("recipe.notes", "expected text");
 
+  const relief = value.relief === undefined ? undefined : parseRelief(value.relief);
   const zoneNames = new Set<string>();
   const zones = list(value.zones, "recipe.zones", (entry, path) => {
     const zone = record(entry, path, ["name", "points"]);
@@ -140,6 +158,7 @@ export function parseRecipe(input: unknown): Recipe {
     notes: value.notes,
     aspect: pair(value.aspect, "recipe.aspect", positiveInteger),
     seaLevel: unit(value.seaLevel, "recipe.seaLevel"),
+    ...(relief && { relief }),
     land: list(value.land, "recipe.land", shape, 1),
     ridges: list(value.ridges, "recipe.ridges", (entry, path) => {
       const ridge = record(entry, path, ["points", "height", "width"]);

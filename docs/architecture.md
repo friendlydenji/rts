@@ -46,7 +46,9 @@ A map opts into character artwork with `look.artProfile`. The [client catalogue]
 
 The renderer bakes standing, working, and two walking poses from each civilian model. It batches visible people by model, pose, and material. Stable person IDs select a variant and interpolate movement between snapshots. Workers reported as tile counts stay in their tile-local slots. Civilian expeditions use the formation motion tracks and draw up to ten figures at one per three people. Low quality disables shadows for instanced civilians.
 
-Founding Grounds uses Mage civilians. Recipe Test Basin uses Barbarian and Rogue civilians and Barbarian infantry. They are test profiles for the catalogue. The five models use the [KayKit Adventurers CC0 license](../web/public/models/LICENSE-KayKit-Adventurers.txt). Barbarian, Mage, and Rogue came from the supplied `villagers.patch`.
+Founding Grounds uses Mage civilians. Recipe Test Basin uses Barbarian and Rogue civilians and Barbarian infantry. They are test profiles for the catalogue. The five models use the [KayKit Adventurers CC0 license](../web/public/models/LICENSE-KayKit-Adventurers.txt). Barbarian, Mage, and Rogue came from the supplied `villagers.patch`. Akitsu adds original farmer, porter, and samurai-inspired models with realm-colored armor accents. [Akitsu character generator](../scripts/akitsu-characters.py)
+
+Akitsu imports a portable, row-major relief grid from GSI elevation tiles. [Recipe validation](../src/mapdefs/schema.ts) checks the grid dimensions and byte count, and [terrain rasterization](../src/world/raster.ts) samples the grid at the requested output size. The [geography import script](../scripts/akitsu-geography.py) projects the Natural Earth coastline and GSI DEM10B into the same space. The game consumes the checked-in recipe offline.
 
 [RecordingPort](../web/render/recording.ts) records calls from Session for tests without a browser. [Layer tests](../tests/layers.test.ts) check the import boundaries. [Scene fixtures](../tests/fixtures/scene.json) fix the expected scene data for a new town, construction, and winter visibility.
 

@@ -23,6 +23,7 @@ export function buildCrowd(
   artwork: Artwork,
   drawFallback: (parent: T.Group) => void,
   tint?: number,
+  realmColor?: string,
 ): Crowd {
   const root = new T.Group(),
     actors: Actor[] = [],
@@ -41,7 +42,7 @@ export function buildCrowd(
     }
     const seated = figure.role === "rider";
     const binding = artwork.actor(figure.role, i);
-    const actor = binding && makeActor(binding.model, { ...binding, seated, tint, offset });
+    const actor = binding && makeActor(binding.model, { ...binding, seated, tint, realmColor, offset });
     const person = actor?.root ?? new T.Group();
     if (actor) actors.push(actor);
     else drawFallback(person);

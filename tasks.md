@@ -182,6 +182,7 @@ Each map task adds its geography recipe, map definition, and artwork profile to 
 **After T12 stop and show the owner the terrain and character screenshots and a playtest note on marches and rations. Tune before T13.**
 
 - [ ] **T12 Akitsu Isles** (1024 x 1536, 8 seats, guns). Done when: catalogue test passes; sea lane and high pass both used by a test route; owner approves the look after reviewing the four-island relief overview and a Kantō close-up showing the Tone River, the plain, mountains, the starting point and a sample Kumagaya–Takasaki march. Show Japanese villagers and a samurai-inspired troop formation close enough to check their silhouettes and realm colors. Record the impact of a sustained drought and blizzard on town supplies and movement before tuning.
+  - The pilot is implemented and ready for the owner's terrain and character review. Keep T12 open until the owner approves it.
 - [ ] **T13 Heptarchy Isles** (896 x 1152, 7 seats, no guns).
 - [ ] **T14 Sea of Isles** (1024 x 768, 6 seats, no guns). Extra check: every island site reachable by sea.
 - [ ] **T15 Middle Kingdoms** (1280 x 1024, 8 seats, no guns). Extra check: bridges or fords exist on both rivers; the pass is the only land link between the west highland and the plain.

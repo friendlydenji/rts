@@ -3,13 +3,13 @@
 Execution: each task runs under `poteto-mode`; it picks the playbook
 (refactoring for T1-T6, perf for T5-T6, feature for T7 and later).
 
-Status: The map infrastructure and map-specific character artwork are complete through T11b. T12 is the Japan pilot. See [the task list](tasks.md).
+Status: The map infrastructure and map-specific character artwork are complete through T11b. The T12 Japan pilot is ready for terrain and character review. See [the task list](tasks.md).
 
 ## Tech choices
 
 | # | Choice | Why | Alternative rejected |
 | --- | --- | --- | --- |
-| 1 | **Portable map recipes**: pure JSON geography in `src/mapdefs/<id>.recipe.json`, rasterized at load. Game rules in `src/mapdefs/<id>.ts` (a folder, to avoid clashing with `src/maps.ts`) | No licensed data, no network fetch, small readable git diffs, resolution independent, deterministic in worker and browser. JSON carries no code, so the maps survive a change of framework, renderer or engine | PNG heightmaps (binary diffs, hard to review, tied to one resolution); real elevation data (license and download steps, not the altered shapes the owner wants); recipes as `.ts` (can pull in code and imports, ties maps to TypeScript) |
+| 1 | **Portable map recipes**: pure JSON geography in `src/mapdefs/<id>.recipe.json`, rasterized at load. Game rules in `src/mapdefs/<id>.ts` (a folder, to avoid clashing with `src/maps.ts`) | Portable, offline at runtime, resolution independent, and deterministic in the worker and browser. The Japan pilot includes a compact sample grid derived from attributed public elevation tiles. JSON carries no code, so the maps survive a change of framework, renderer or engine | PNG heightmaps (binary diffs, hard to review, tied to one resolution); a live elevation tile dependency (adds network and source availability to game setup); recipes as `.ts` (can pull in code and imports, ties maps to TypeScript) |
 | 2 | **Fixed stride `STRIDE = 1536`**, `World` gets `width` and `height` | Keeps `cell/xy/dist/neighbors` signatures, so about 140 call sites stay as they are. The stride is already fixed today (padding exists) | Per-world stride (every call site needs a world argument) |
 | 3 | **Tiles as Float32** (elevation, fertility, depth) + Uint8 kind: 13 bytes per cell | Halves memory with no precision problem for these ranges. A 1536 x 1280 map is about 26 MB. Measure before packing further | Quantize to Uint8/Uint16 now (changes balance values, no measured need) |
 | 4 | **`MapDef` registry** replaces `MAPS`, `TEMPLATES`, `MAP_SIZES` checks | One place for size, seats, flags, pace, zones, sites. Legacy templates become `kind: "procedural"` defs with identical behavior | More `template ===` string checks |

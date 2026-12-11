@@ -71,6 +71,7 @@ The fixed `COST.Walls` entry applies to construction without a segment endpoint.
 | Frost Valley | Temperate alpine | A valley floor between mountain ridges and steep rock |
 | Tidal Coast | Tropical | Beaches, shallows, river mouth, and coastal plain |
 | Trade Wind Isles | Tropical | Islands separated by navigable channels |
+| Akitsu Isles | Temperate with regional weather | Japanese archipelago with the Kantō plain, Tone River, Usui pass, and Tsugaru Strait |
 
 Legacy temperate maps have four 15-second seasons and winter snow. Legacy tropical maps have 30-second wet and dry seasons with no snow. Weather varies by region. Rain helps crops, drought reduces water yield, and snow slows growth and overland travel. Wind direction and storms affect sea crossings. The travel estimate uses current route conditions. [Map templates](../src/maps.ts) · [Weather and travel rates](../src/world/weather.ts)
 

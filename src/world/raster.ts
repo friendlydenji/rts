@@ -28,6 +28,36 @@ function segments(points: Point[], closed = false) {
   return edges;
 }
 
+function coastField(edges: Segment[], margin: number) {
+  let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+  for (const { x, z, dx, dz } of edges) {
+    minX = Math.min(minX, x, x + dx);
+    maxX = Math.max(maxX, x, x + dx);
+    minZ = Math.min(minZ, z, z + dz);
+    maxZ = Math.max(maxZ, z, z + dz);
+  }
+  return (x: number, z: number) =>
+    x < minX - margin || x > maxX + margin || z < minZ - margin || z > maxZ + margin
+      ? -margin
+      : field(edges, x, z, true);
+}
+
+function reliefSampler(grid: NonNullable<RecipeDef["recipe"]["relief"]>, size: Dimensions) {
+  const { width, height, samples } = grid;
+  const data = Uint8Array.from(atob(samples), (byte) => byte.charCodeAt(0));
+  const scaleX = (width - 1) / (size.width - 1);
+  const scaleZ = (height - 1) / (size.height - 1);
+  const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+  return (x: number, z: number) => {
+    const u = Math.min(width - 1, x * scaleX), v = Math.min(height - 1, z * scaleZ);
+    const left = Math.min(width - 2, Math.floor(u)), top = Math.min(height - 2, Math.floor(v));
+    const at = top * width + left;
+    const near = mix(data[at], data[at + 1], u - left);
+    const far = mix(data[at + width], data[at + width + 1], u - left);
+    return mix(near, far, v - top) / 255;
+  };
+}
+
 function field(edges: Segment[], x: number, z: number, signed = false) {
   let nearest = Infinity, inside = false;
   for (const edge of edges) {
@@ -86,7 +116,9 @@ export function rasterizeRecipe(
     const { x, z } = project(point);
     return { x: Math.round(x), z: Math.round(z) };
   };
-  const coast = recipe.land.map(({ points }) => segments(points.map(project), true));
+  const shallows = Math.max(4, shortSide * 0.035);
+  const coast = recipe.land.map(({ points }) => coastField(segments(points.map(project), true), shallows));
+  const sampleRelief = recipe.relief && reliefSampler(recipe.relief, size);
   const lakes = recipe.lakes.map(({ points }) => segments(points.map(project), true));
   const ridges = recipe.ridges.map(({ points, height, width }) => ({
     edges: segments(points.map(project)), height, radius: Math.max(1, width * shortSide),
@@ -105,21 +137,20 @@ export function rasterizeRecipe(
   const channels = new Uint8Array(tiles.length);
   const beach = new Uint8Array(tiles.length);
   const shoreBand = Math.max(1.4, shortSide * 0.008);
-  const shallows = Math.max(4, shortSide * 0.035);
   const passRadius = Math.max(2, shortSide * 0.025);
   const noiseScale = 48 / shortSide;
   for (let z = 0; z < height; z++)
     for (let x = 0; x < width; x++) {
       const at = cell(x, z);
       let shore = -Infinity;
-      for (const edges of coast) shore = Math.max(shore, field(edges, x, z, true));
+      for (const distance of coast) shore = Math.max(shore, distance(x, z));
       for (const edges of lakes) shore = Math.min(shore, -field(edges, x, z, true));
       if (shore <= 0) {
         tiles.depth[at] = 0.04 + 0.96 * smooth(-shore / shallows);
         continue;
       }
 
-      let ridge = 0;
+      let ridge = sampleRelief?.(x, z) ?? 0;
       for (const { edges, height, radius } of ridges) {
         const strength = smooth(1 - field(edges, x, z) / radius);
         ridge = Math.max(ridge, height * strength);
@@ -132,7 +163,9 @@ export function rasterizeRecipe(
       const warpX = terrainNoise(u * 0.4, v * 0.4, seed ^ 87);
       const warpZ = terrainNoise(u * 0.4, v * 0.4, seed ^ 171);
       const detail = terrainNoise(u + 2 * warpX, v + 2 * warpZ, seed ^ 919);
-      const aboveSea = (6 + detail * 13 + ridge * 85) * reliefScale * topographyScale;
+      const aboveSea = sampleRelief
+        ? (1 + detail * 3 + ridge * 90) * reliefScale * topographyScale
+        : (6 + detail * 13 + ridge * 85) * reliefScale * topographyScale;
       let elevation = aboveSea * smooth(shore / (shoreBand * 3));
 
       let riverGround: Terrain | undefined;
