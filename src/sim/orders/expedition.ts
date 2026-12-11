@@ -1,3 +1,4 @@
+import { gunsEnabled, jobsOn } from "../../mapdefs";
 import { marchPath } from "../systems/knowledge";
 import { proportional } from "../../population";
 import {
@@ -13,7 +14,6 @@ import {
   dist,
   emptyStock,
   GOODS,
-  JOBS,
   neighbors,
   TROOPS,
   xy,
@@ -39,12 +39,14 @@ export function dispatch(game: GameState, p: Realm, c: Action, at: number) {
       : choose(c.kind, ["Army", "Convoy", "Vessel", "Civilians"] as const);
   const mobilize = c.kind === "Mobilize";
   const all = c.job === "all" || mobilize;
-  const job = all ? undefined : choose(c.job, JOBS);
+  const job = all ? undefined : choose(c.job, jobsOn(game.world));
+  const guns = gunsEnabled(game.world);
+  const matches = (v: Person) =>
+    game.adult(v) && (all || v.job === job) && (guns || v.job !== "Gunner");
   const eligible = p.people.filter(
     (v) =>
-      game.adult(v) &&
+      matches(v) &&
       domain(game, p, v.at) &&
-      (all || v.job === job) &&
       ((kind !== "Army" && kind !== "Vessel") ||
         (v.trade === v.job && TROOPS.includes(v.job))),
   );
@@ -59,7 +61,7 @@ export function dispatch(game: GameState, p: Realm, c: Action, at: number) {
     )
     .flatMap((a) =>
       a.people
-        .filter((v) => game.adult(v) && (all || v.job === job))
+        .filter(matches)
         .map((v) => ({ a, v })),
     );
   const includeGarrison = kind === "Army" || kind === "Vessel" || mobilize;
@@ -432,7 +434,7 @@ export function found(game: GameState, p: Realm, c: Action, at: number) {
 export function form(game: GameState, p: Realm, c: Action) {
   const kind = choose(c.kind, ["Army", "Convoy", "Vessel"] as const),
     n = range(c.n, 1, Math.max(120, p.people.length));
-  const job = choose(c.job ?? "Idle", JOBS);
+  const job = choose(c.job ?? "Idle", jobsOn(game.world));
   const people = proportional(
     p.people.filter(
       (v) =>

@@ -1,10 +1,10 @@
+import { jobsOn } from "../mapdefs";
 import {
   ageStrength,
   cohortCounts,
   type Cohort,
 } from "../population";
 import {
-  JOBS,
   REGISTER_SIZE,
   SEASON,
   TROOPS,
@@ -135,7 +135,7 @@ export function view(
         nearDeath: summary.nearDeath,
       };
     });
-  const workforce = JOBS.map((job) => ({
+  const workforce = jobsOn(game.world).map((job) => ({
     job,
     adults: 0,
     proficient: 0,
@@ -151,11 +151,13 @@ export function view(
   for (const person of p.people) {
     if (!game.adult(person)) children++;
     else {
-      const row = totals.get(person.job)!;
-      row.adults++;
-      row.proficient += Number(person.trade === person.job);
-      row.efficiencySum +=
-        efficiency(person) * ageStrength(game.year - person.cohort.born);
+      const row = totals.get(person.job);
+      if (row) {
+        row.adults++;
+        row.proficient += Number(person.trade === person.job);
+        row.efficiencySum +=
+          efficiency(person) * ageStrength(game.year - person.cohort.born);
+      }
     }
     gifted += Number(person.trait !== "Ordinary");
     if (!domain(game, p, person.at)) residentsAway++;

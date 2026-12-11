@@ -1,3 +1,4 @@
+import { gunsEnabled } from "../../mapdefs";
 import {
   DEATH_AGE,
   WARNING_AGE,
@@ -109,11 +110,12 @@ export function ageCensus(game: GameState) {
 }
 export function combatPower(game: GameState, people: readonly Person[]) {
   const year = game.year;
+  const guns = gunsEnabled(game.world);
   return people.reduce(
     (power, person) =>
       power +
       ageStrength(year - person.cohort.born) *
-        (person.job === "Gunner" ? 1.8 : person.job === "Cavalry" ? 1.4 : 1) *
+        (guns && person.job === "Gunner" ? 1.8 : person.job === "Cavalry" ? 1.4 : 1) *
         (person.trait === "Dexterous" ? 1.15 : 1),
     0,
   );

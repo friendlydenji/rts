@@ -1,4 +1,5 @@
 import { ageStrength, proportionalSurvivors } from "../../population";
+import { gunsEnabled } from "../../mapdefs";
 import { climate, dist, GOODS, neighbors, stepOpen, stepSeconds } from "../../world";
 import { type Party, type Realm, GameState } from "../state";
 import { canSee } from "../view";
@@ -179,10 +180,11 @@ export function march(game: GameState) {
       [];
   }
   const losses = new Map<Party, number>();
+  const guns = gunsEnabled(game.world);
   for (const a of game.parties) {
     if (a.kind === "Convoy" || a.kind === "Civilians") continue;
     const ranged = a.people.some(
-      (m) => m.job === "Archer" || m.job === "Gunner",
+      (m) => m.job === "Archer" || (guns && m.job === "Gunner"),
     );
     const b = game.parties.find(
       (v) =>

@@ -1,6 +1,5 @@
+import { goodsOn, jobsOn, workshopProducts } from "../../src/mapdefs";
 import {
-  GOODS,
-  JOBS,
   MODES,
   MATCH_MINUTES,
   MAP_SIZES,
@@ -170,7 +169,7 @@ export function campaign(v: Snapshot, ui: PanelState) {
           "Reassign from",
           jobs.map(({ job, adults }) => [job, job + " · " + adults]),
         ),
-        select("to", "Work as", JOBS, "Forager"),
+        select("to", "Work as", jobsOn(world), "Forager"),
       ) +
       row(
         input("count", "Adults", 1, "number", 'min="1"'),
@@ -270,7 +269,7 @@ export function campaign(v: Snapshot, ui: PanelState) {
         ? select(
             "product",
             "Workshop production",
-            ["guns", "carts"],
+            workshopProducts(world),
             r.workshop,
           ) + button("workshop", "Set production")
         : "") +
@@ -290,7 +289,7 @@ export function campaign(v: Snapshot, ui: PanelState) {
         ),
       ) +
       '<h3>Supplies</h3><div class="stats">' +
-      GOODS.map((k) => stat(k, Math.floor(r.stock[k]))).join("") +
+      goodsOn(world).map((k) => stat(k, Math.floor(r.stock[k]))).join("") +
       "</div>";
   }
   if (tab === "Forces") {

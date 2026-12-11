@@ -1,3 +1,4 @@
+import { gunsEnabled } from "../../mapdefs";
 import { ageStrength } from "../../population";
 import { buildingCost, cliff } from "../../settlement";
 import {
@@ -51,8 +52,10 @@ export function economy(game: GameState, p: Realm) {
     return false;
   };
   const year = game.year;
+  const guns = gunsEnabled(game.world);
+  const workshop = guns ? p.workshop : "carts";
   for (const v of p.people) {
-    if (v.job === "Idle") continue;
+    if (v.job === "Idle" || (!guns && v.job === "Gunner")) continue;
     const strength = ageStrength(year - v.cohort.born);
     if (!strength) continue;
     const e =
@@ -151,7 +154,7 @@ export function economy(game: GameState, p: Realm) {
           v.job === "Blacksmith"
             ? "arms"
             : v.job === "Artificer"
-              ? p.workshop
+              ? workshop
               : "boats";
         const step = (e * (p.tech ? 1.25 : 1)) / (product === "arms" ? 8 : 18);
         if (p.stock.wood < step * 2 || p.stock.stone < step) continue;

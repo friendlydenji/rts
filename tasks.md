@@ -141,10 +141,12 @@ Gates on this side's order:
 
   - Result: Five CLI test cases passed. The 129 × 129 and 96 × 160 exports have the expected file lengths, row order, masks, and height range. Repeat exports with the same seed match byte for byte. A 64 × 2049 export also passed through the npm entry point. Build and the full test suite passed.
 
-- [ ] **T8 Rule flags: guns**
+- [x] **T8 Rule flags: guns**
   - Audit `workshop` choice (`orders/economy.ts`, `panels.ts`), Gunner recruitment, economy and march uses. With `guns: false`, the workshop only offers carts and Gunner cannot be recruited or appear.
   - Done when: a test on a `guns: false` fixture rejects the guns workshop product and Gunner orders with a `RuleError`; `guns: true` unchanged.
   - Verify: `ALL`.
+
+  - Result: Maps without guns offer carts only and reject gun production, Gunner assignment, formation, dispatch, and gun cargo with a RuleError. Legacy maps keep their existing workshop and Gunner behavior. The authored fixture checks server orders, production ticks, and panel markup. Build, the full test suite, and the room checks passed.
 
 - [ ] **T9 Climate zones**
   - Weather reads `def.zones` (rectangles or polygons with snow, drought, storm biases). Legacy defs get a default zone table that reproduces current odds exactly.

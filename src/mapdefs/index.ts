@@ -1,12 +1,12 @@
 import { MAPS } from "../maps";
-import { MAP_SIZES, sizeScale, TEMPLATES } from "../world/model";
+import { GOODS, JOBS, MAP_SIZES, sizeScale, TEMPLATES, TROOPS, type World } from "../world/model";
 import type { MapDef } from "./def";
 import { recipeFixture } from "./recipe-fixture";
 
 export type { MapDef, MapLook, MapRules, MapWeather, Pace, RecipeDef } from "./def";
 
 type LegacyName = (typeof TEMPLATES)[number];
-const plain = { cliffs: false } as const;
+const plain = { cliffs: false, guns: true } as const;
 const legacy = (
   id: LegacyName,
   rules: MapDef["rules"],
@@ -38,7 +38,7 @@ export const MAP_DEFS: Record<LegacyName, MapDef> = {
   ),
   "Frost Valley": legacy(
     "Frost Valley",
-    { cliffs: true },
+    { cliffs: true, guns: true },
     { snow: 0.82 },
     { alpine: true, conifers: 0.87 },
   ),
@@ -58,6 +58,20 @@ export const mapDef = (template: string): MapDef =>
     : Object.hasOwn(MAP_DEFS, template)
       ? MAP_DEFS[template as LegacyName]
       : MAP_DEFS["River Basin"];
+
+const jobsWithoutGunners = JOBS.filter((job) => job !== "Gunner");
+const troopsWithoutGunners = TROOPS.filter((job) => job !== "Gunner");
+const goodsWithoutGuns = GOODS.filter((good) => good !== "guns");
+const cartsOnly = ["carts"] as const;
+const workshopCatalogue = ["guns", "carts"] as const;
+
+type MapIdentity = Pick<World, "template">;
+export const gunsEnabled = (world: MapIdentity) => mapDef(world.template).rules.guns;
+export const workshopProducts = (world: MapIdentity) =>
+  gunsEnabled(world) ? workshopCatalogue : cartsOnly;
+export const jobsOn = (world: MapIdentity, military = false) =>
+  gunsEnabled(world) ? (military ? TROOPS : JOBS) : (military ? troopsWithoutGunners : jobsWithoutGunners);
+export const goodsOn = (world: MapIdentity) => gunsEnabled(world) ? GOODS : goodsWithoutGuns;
 
 /** Players a room on this map can hold, before solo play is considered. */
 export function maxPlayers(template: string, mapSize: number) {

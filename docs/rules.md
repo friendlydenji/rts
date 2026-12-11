@@ -32,7 +32,7 @@ People start idle. A first occupation starts at 0.8 efficiency and switching fro
 
 ## Food, industry, and expeditions
 
-Gatherers carry food, water, timber, or stone home. Fishers gather food from the site's water, and storms cut their catch. A granary expands storage for gathered goods. Farmers tend the oldest queued field and divide its harvest between food and seed. The smithy produces arms. The workshop produces guns or carts. A boatyard produces boats, and herdsmen use a stable to raise mounts and livestock. A watchtower or a field depot can be built away from the town. A formation beside a completed field depot can deliver goods to it or load food and water from it, as it can at its home settlement.
+Gatherers carry food, water, timber, or stone home. Fishers gather food from the site's water, and storms cut their catch. A granary expands storage for gathered goods. Farmers tend the oldest queued field and divide its harvest between food and seed. The smithy produces arms. The workshop produces guns or carts on maps that enable guns. On maps that disable guns, workshops produce carts, residents cannot train as Gunners, and expeditions cannot carry guns. A boatyard produces boats, and herdsmen use a stable to raise mounts and livestock. A watchtower or a field depot can be built away from the town. A formation beside a completed field depot can deliver goods to it or load food and water from it, as it can at its home settlement.
 
 Box-select adult residents to move them as a civilian party with a right-click. That order leaves children and town supplies in place. Use March to specify headcount and supplies, then right-click the destination. [Expedition orders](../src/sim/orders/expedition.ts)
 

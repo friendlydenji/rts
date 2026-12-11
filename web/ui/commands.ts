@@ -1,3 +1,4 @@
+import { goodsOn, jobsOn } from "../../src/mapdefs";
 import { selectUnits } from "../core/pick";
 import type { Action, Snapshot } from "../../src/sim";
 import {
@@ -15,9 +16,6 @@ import {
 import {
   BUILDINGS,
   COST,
-  GOODS,
-  JOBS,
-  TROOPS,
   dist,
   route,
   type Building,
@@ -190,7 +188,7 @@ export class MapCommands {
   private jobs(kind: string) {
     return (
       `<option value="all">All professions</option>` +
-      (kind === "Army" || kind === "Vessel" ? TROOPS : JOBS)
+      jobsOn(this.map, kind === "Army" || kind === "Vessel")
         .map((j) => `<option>${this.escape(j)}</option>`)
         .join("")
     );
@@ -262,7 +260,7 @@ export class MapCommands {
     else if (this.mode === "split" && active)
       controls = `<h3>Split company</h3>${field("split-count", "Adults to detach", Math.floor(active.people / 2), active.people - 1)}${this.button("split-confirm", "Detach wing")}`;
     else if (this.mode === "cargo" && cargo)
-      controls = `<h3>Transfer cargo</h3><label>Town<select id="cargo-town">${r.towns.map((t) => `<option value="${t.at}" ${t.at === this.town ? "selected" : ""}>${this.escape(t.name)}</option>`).join("")}</select></label><label>Stock<select id="cargo-good">${GOODS.map((g) => `<option>${g}</option>`).join("")}</select></label>${field("cargo-count", "Amount", 1)}${this.button("load", "Load")}${this.button("unload", "Unload")}${this.button("settle", "Settle here")}`;
+      controls = `<h3>Transfer cargo</h3><label>Town<select id="cargo-town">${r.towns.map((t) => `<option value="${t.at}" ${t.at === this.town ? "selected" : ""}>${this.escape(t.name)}</option>`).join("")}</select></label><label>Stock<select id="cargo-good">${goodsOn(this.map).map((g) => `<option>${g}</option>`).join("")}</select></label>${field("cargo-count", "Amount", 1)}${this.button("load", "Load")}${this.button("unload", "Unload")}${this.button("settle", "Settle here")}`;
     else if (this.ids.length) {
       controls =
         `<b>${this.ids.length} ${this.ids.length === 1 ? "formation" : "formations"} selected</b>` +

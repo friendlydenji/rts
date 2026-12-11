@@ -19,7 +19,7 @@ import {
   type Stock,
   type World,
 } from "../world";
-import { MAP_IDS, seatLimit, validMapSize } from "../mapdefs";
+import { MAP_IDS, seatLimit, validMapSize, workshopProducts } from "../mapdefs";
 import { serviceSummary } from "./service-summary";
 import { port } from "./systems/territory";
 
@@ -287,7 +287,7 @@ export class GameState {
       strain: 0,
       harvest: 70,
       gateOpen: true,
-      workshop: "guns",
+      workshop: workshopProducts(this.world)[0],
       births: 0,
       ageDeaths: 0,
       command: "",

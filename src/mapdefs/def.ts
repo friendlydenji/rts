@@ -4,6 +4,8 @@ import type { Recipe } from "./schema";
 export interface MapRules {
   /** High rock counts as an impassable cliff. */
   cliffs: boolean;
+  /** Workshops can produce guns and residents can train as Gunners. */
+  guns: boolean;
 }
 /** Weather odds that belong to the map rather than to its climate type. */
 export interface MapWeather {
@@ -42,7 +44,6 @@ export interface RecipeDef extends MapDefBase {
   recipe: Recipe;
   size: Readonly<{ width: number; height: number }>;
   seats: number;
-  rules: MapRules & { guns: boolean };
 }
 
 export type MapDef = ProceduralDef | RecipeDef;

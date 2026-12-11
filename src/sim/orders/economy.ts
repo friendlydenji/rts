@@ -1,5 +1,6 @@
 import { proportional } from "../../population";
-import { GOODS, JOBS, TROOPS, dist } from "../../world";
+import { goodsOn, jobsOn, workshopProducts } from "../../mapdefs";
+import { JOBS, TROOPS, dist } from "../../world";
 import { choose, need, range } from "../state";
 import { domain, occupiedCells, port } from "../systems/territory";
 import { type OrderContext } from "./context";
@@ -14,7 +15,7 @@ export const economyOrders = {
           army.at === port(game, p)),
       "Bring the expedition to the settlement.",
     );
-    const good = choose(c.good, GOODS);
+    const good = choose(c.good, goodsOn(game.world));
     const amount = range(c.amount, -999, 999);
     need(
       amount >= 0 ? p.stock[good] >= amount : army.stock[good] >= -amount,
@@ -30,7 +31,7 @@ export const economyOrders = {
   },
   assign({ game, p, c }: OrderContext) {
     const from = choose(c.from, JOBS),
-      to = choose(c.to, JOBS),
+      to = choose(c.to, jobsOn(game.world)),
       n = range(c.n, 1, Math.max(120, p.people.length));
     need(from !== to, "Choose a different occupation.");
     const selected = proportional(
@@ -64,8 +65,8 @@ export const economyOrders = {
     p.crops.push({ at: pos, kind, quantity: n, growth: 0 });
     return;
   },
-  workshop({ p, c }: OrderContext) {
-    p.workshop = choose(c.product, ["guns", "carts"] as const);
+  workshop({ game, p, c }: OrderContext) {
+    p.workshop = choose(c.product, workshopProducts(game.world));
     return;
   },
   harvest({ p, c }: OrderContext) {
