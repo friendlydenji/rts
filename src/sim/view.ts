@@ -6,7 +6,6 @@ import {
 } from "../population";
 import {
   REGISTER_SIZE,
-  SEASON,
   TROOPS,
   climate,
   dist,
@@ -47,6 +46,8 @@ export function canSee(game: GameState, p: Realm, at: number) {
     ([origin, radius]) => dist(origin, at) <= radius,
   );
 }
+const CONTACT_MEMORY_SECONDS = 30;
+
 export function view(
   game: GameState,
   id: string,
@@ -79,7 +80,7 @@ export function view(
   const visible = (at: number) =>
     sight.some(([origin, radius]) => dist(origin, at) <= radius);
   const contacts = [...p.seen.entries()]
-    .filter(([, v]) => game.time - v.time <= SEASON * 2)
+    .filter(([, v]) => game.time - v.time <= CONTACT_MEMORY_SECONDS)
     .map(([key, v]) => ({ ...v, live: v.time === game.time, key }));
   const own = game.parties
     .filter((a) => a.owner === id)

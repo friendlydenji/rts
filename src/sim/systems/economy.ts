@@ -10,6 +10,7 @@ import {
   type Building,
   type Good,
   type Job,
+  type Weather,
 } from "../../world";
 import {
   GameState,
@@ -20,6 +21,13 @@ import {
 } from "../state";
 import { rationUnits } from "./demography";
 import { territoryChanged } from "./territory";
+
+const cropWeather: Partial<Record<Weather, number>> = {
+  Rain: 1.25,
+  Drought: 0.5,
+  Snow: 0.38,
+  Blizzard: 0.20,
+};
 
 export function economy(game: GameState, p: Realm) {
   const home = game.home(p),
@@ -74,7 +82,7 @@ export function economy(game: GameState, p: Realm) {
           v,
           site.water,
           "food",
-          3.5 * e * (weather === "Storm" ? 0.35 : 1),
+          3.5 * e * (weather === "Storm" || weather === "Blizzard" ? 0.35 : 1),
         );
       if (v.job === "Forager") gather(v, site.forage, "food", 3 * e);
       if (v.job === "Water carrier")
@@ -88,16 +96,7 @@ export function economy(game: GameState, p: Realm) {
       if (v.job === "Mason") gather(v, site.stone, "stone", 1.5 * e);
     } else if (v.job === "Farmer") {
       if (farm && moved(v, farm.at))
-        farm.growth +=
-          e *
-          0.005 *
-          (weather === "Snow"
-            ? 0.38
-            : weather === "Drought"
-              ? 0.5
-              : weather === "Rain"
-                ? 1.25
-                : 1);
+        farm.growth += e * 0.005 * (cropWeather[weather] ?? 1);
       else working = false;
     } else if (v.job === "Builder") {
       if (work && work.progress < 1 && moved(v, work.workerAt ?? work.at)) {

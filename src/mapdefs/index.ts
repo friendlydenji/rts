@@ -3,7 +3,7 @@ import { GOODS, JOBS, MAP_SIZES, sizeScale, TEMPLATES, TROOPS, type World } from
 import type { MapDef } from "./def";
 import { recipeFixture } from "./recipe-fixture";
 
-export type { MapDef, MapLook, MapRules, MapWeather, Pace, RecipeDef } from "./def";
+export type { ClimateClock, MapDef, MapLook, MapRules, MapWeather, Pace, RecipeDef, WeatherZone } from "./def";
 
 type LegacyName = (typeof TEMPLATES)[number];
 const plain = { cliffs: false, guns: true } as const;
@@ -19,6 +19,7 @@ const legacy = (
   pace: "scaled",
   rules,
   weather,
+  zones: [],
   look,
 });
 

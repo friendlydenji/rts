@@ -148,11 +148,13 @@ Gates on this side's order:
 
   - Result: Maps without guns offer carts only and reject gun production, Gunner assignment, formation, dispatch, and gun cargo with a RuleError. Legacy maps keep their existing workshop and Gunner behavior. The authored fixture checks server orders, production ticks, and panel markup. Build, the full test suite, and the room checks passed.
 
-- [ ] **T9 Climate zones**
+- [x] **T9 Climate zones**
   - Weather reads `def.zones` (rectangles or polygons with snow, drought, storm biases). Legacy defs get a default zone table that reproduces current odds exactly.
   - For the Japan pilot, implement the independent clocks in [the climate plan](plan.md#japan-pilot-climate-clock). Test all four season boundaries, including the return to spring at second 1200. Start a storm at second 240 and verify expiry at 540 across the season change at 300. Compare normal ticks and solo advance, repeated seeds and independent regions. Verify annual systems, season-end scoring and the existing lifetimes of fever and contacts.
   - Done when: `climate.test.ts` passes unchanged for legacy; a new test shows a two-zone fixture yields different winter snow rates north and south.
   - Verify: `ALL`.
+
+  - Result: The two-zone fixture uses the Japan pilot clock, with 300 seconds each for the season and event settings. A seeded storm starts at 240 and ends at 540. Normal ticks and solo advance agree through second 1200. Tests cover snow and blizzards, annual census and visitors, fever and contacts, season scoring, and weather effects on gathering, crops, and travel. Legacy climate traces matched the prior implementation across four maps, three seeds, and 16 regions. Build, the test suite, and room checks passed through the command line.
 
 - [ ] **T10 Many sites, many objectives**
   - Audit all `world.sites` and `world.objectives` users (about 25). Support N sites >= seats and any objective count. Lobby site choice, scoring, minimap, capture, and view code are tested with 14 sites and 12 objectives.

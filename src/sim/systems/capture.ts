@@ -120,7 +120,7 @@ export function capture(game: GameState) {
   game.streak = ruler ? (game.capitalOwner === ruler ? game.streak + 1 : 1) : 0;
   game.capitalOwner = ruler;
   if (ruler) game.getRealm(ruler).held++;
-  if (game.time % seasonAt(game.world, game.time - 1).length === 0)
+  if (game.time === seasonAt(game.world, game.time - 1).next)
     for (const at of game.world.objectives) {
       const id = game.owners.get(at);
       if (id) game.getRealm(id).score++;

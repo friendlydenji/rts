@@ -1,4 +1,4 @@
-import { dist, policy, SEASON, YEAR } from "../../world";
+import { dist, policy, YEAR } from "../../world";
 import {
   type Action,
   choose,
@@ -68,11 +68,13 @@ export function expose(game: GameState, p: Realm, g: Guest) {
   );
   p.guests = p.guests.filter((v) => v !== g);
 }
+const FEVER_SECONDS = 15;
+
 export function reward(game: GameState, p: Realm, s: string) {
   if (s === "Rye seed") p.stock.rye += 4;
   if (s === "Breeding ewes") p.stock.sheep += 2;
   if (s === "Workshop design") p.tech = true;
-  if (s === "Fever") p.sick = game.time + SEASON;
+  if (s === "Fever") p.sick = game.time + FEVER_SECONDS;
   if (s === "Informant") {
     const other = [...game.players.values()].find(
       (q) => q.id !== p.id && !q.out,

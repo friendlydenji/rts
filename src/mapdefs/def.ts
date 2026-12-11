@@ -1,4 +1,4 @@
-import type { Recipe } from "./schema";
+import type { Recipe, RecipePoint } from "./schema";
 
 /** Rules that change how a map plays. */
 export interface MapRules {
@@ -7,10 +7,22 @@ export interface MapRules {
   /** Workshops can produce guns and residents can train as Gunners. */
   guns: boolean;
 }
-/** Weather odds that belong to the map rather than to its climate type. */
+/** Season-specific event probabilities. Blizzard is the share of snow events. */
 export interface MapWeather {
-  /** Chance that a winter weather roll is snow. */
   snow: number;
+  drought?: number;
+  storm?: number;
+  blizzard?: number;
+}
+
+export type WeatherZone = { name: string; odds: Partial<MapWeather> } & (
+  | { kind: "rectangle"; min: RecipePoint; max: RecipePoint }
+  | { kind: "polygon"; points: readonly RecipePoint[] }
+);
+
+export interface ClimateClock {
+  seasonSeconds: number;
+  eventSeconds: number;
 }
 /** How the map is drawn. Never read by the simulation. */
 export interface MapLook {
@@ -32,6 +44,8 @@ interface MapDefBase {
   pace: Pace;
   rules: MapRules;
   weather: MapWeather;
+  zones: readonly WeatherZone[];
+  clock?: ClimateClock;
   look: MapLook;
 }
 /** A map made by the noise generator from a landform layout in `src/maps.ts`. */

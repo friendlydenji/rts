@@ -13,7 +13,7 @@ export const MODES = [
   "Territorial Control",
 ] as const;
 export const SEASON = 15;
-export const YEAR = SEASON * 4;
+export const YEAR = 60;
 export const DURATION = 80 * 60;
 export const MATCH_MINUTES = [80, 160, 180, 200] as const;
 export const GENERATION = 20 * YEAR;

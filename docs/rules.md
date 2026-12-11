@@ -70,11 +70,11 @@ The fixed `COST.Walls` entry applies to construction without a segment endpoint.
 | Tidal Coast | Tropical | Beaches, shallows, river mouth, and coastal plain |
 | Trade Wind Isles | Tropical | Islands separated by navigable channels |
 
-Temperate maps have four 15-second seasons and winter snow. Tropical maps have 30-second wet and dry seasons with no snow. Weather varies by region. Rain helps crops, drought reduces water yield, and snow slows growth and overland travel. Wind direction and storms affect sea crossings. The travel estimate uses current route conditions. [Map templates](../src/maps.ts) · [Weather and travel rates](../src/world/weather.ts)
+Legacy temperate maps have four 15-second seasons and winter snow. Legacy tropical maps have 30-second wet and dry seasons with no snow. Weather varies by region. Rain helps crops, drought reduces water yield, and snow slows growth and overland travel. Wind direction and storms affect sea crossings. The travel estimate uses current route conditions. [Map templates](../src/maps.ts) · [Weather and travel rates](../src/world/weather.ts)
 
 ### Planned Japan pilot
 
-The pilot keeps one campaign year per minute of normal play. Spring, summer, autumn and winter each last five minutes in the initial playtest, giving a twenty-minute cycle. Regional rain, storms, drought and blizzards have their own duration, initially five minutes from onset. A storm starting four minutes into spring therefore ends four minutes into summer. Regions may have clear weather between events. Both durations are provisional. [Pilot plan](../plan.md#japan-pilot-climate-clock)
+The pilot keeps one campaign year per minute of normal play. Spring, summer, autumn and winter each last five minutes in the initial playtest, giving a twenty-minute cycle. Regional rain, storms, drought and blizzards have their own duration, initially five minutes from onset. A storm starting four minutes into spring therefore ends four minutes into summer. Regions may have clear weather between events. A blizzard reduces fishing, crop growth, and travel speed. Territorial Control scores at season boundaries. Both durations are provisional. [Pilot clock](../src/mapdefs/climate.ts) · [Pilot plan](../plan.md#japan-pilot-climate-clock)
 
 ## Visitors and scouting
 

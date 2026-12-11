@@ -11,7 +11,10 @@
   "lakes": [{"points": [[0.48, 0.30], [0.60, 0.30], [0.60, 0.47], [0.48, 0.47]]}],
   "passes": [[0.34, 0.48]],
   "biomes": [{"zone": "north", "forest": 0.55, "rock": 0.14}],
-  "zones": [{"name": "north", "points": [[0, 0], [1, 0], [1, 0.52], [0, 0.52]]}],
+  "zones": [
+    {"name": "north", "points": [[0, 0], [1, 0], [1, 0.52], [0, 0.52]]},
+    {"name": "south", "points": [[0, 0.52], [1, 0.52], [1, 1], [0, 1]]}
+  ],
   "sites": [{"name": "Alder", "at": [0.23, 0.31]}, {"name": "Willow", "at": [0.57, 0.71]}],
   "objectives": [{"name": "Capital", "at": [0.56, 0.59], "capital": true}]
 }
