@@ -23,7 +23,7 @@ import {
   type Building,
   type World,
 } from "../../src/world";
-import type { Board } from "../render/board";
+import type { Session } from "../core/session";
 
 type Result = {
   select?: string;
@@ -121,7 +121,8 @@ function buildingImage(kind: Building) {
 }
 
 export class MapCommands {
-  ids: string[] = [];
+  get ids() { return this.session.selectedUnits; }
+  private set ids(ids: string[]) { this.session.selectedUnits = ids; }
   town?: number;
   private townChoices: number[] = [];
   private mode?: Mode;
@@ -140,7 +141,7 @@ export class MapCommands {
   );
   constructor(
     private panel: HTMLElement,
-    private board: Board,
+    private session: Session,
     private send: (action: Action) => void,
     private selectTown: (at: number) => void,
     private report: (message: string) => void,
@@ -180,12 +181,6 @@ export class MapCommands {
       return;
     }
     this.panel.hidden = false;
-    this.ids = this.ids.filter(
-      (id) =>
-        r.parties.some(
-          (a) => a.id === id && (a.insideTown === undefined || a.leavesTown || a.kind === "Civilians"),
-        ) || r.civilians.some((c) => "civil:" + c.id === id) || r.residentGroups.some((g) => g.id === id),
-    );
     if (!r.towns.some((t) => t.at === this.town)) this.town = r.town;
     this.render();
   }
@@ -212,13 +207,13 @@ export class MapCommands {
   private render() {
     const r = this.snapshot?.realm;
     if (!r) return;
-    this.board.placing = [
+    this.session.setPlacing([
       "destination",
       "building",
       "found",
       "sow",
       "land",
-    ].includes(this.mode ?? "");
+    ].includes(this.mode ?? ""));
     const town = r.towns.find((t) => t.at === this.town);
     let controls = "";
     const parties = r.parties.filter((p) => this.ids.includes(p.id));
@@ -437,7 +432,7 @@ export class MapCommands {
     this.townChoices = [];
     this.town = at;
     this.point = undefined;
-    this.board.select([], at);
+    this.session.select([], at);
     this.selectTown(at);
     this.render();
   }
@@ -519,7 +514,7 @@ export class MapCommands {
       const order = this.mode === "march" ? this.marchOrder() : this.march;
       if (!order) return;
       this.point = at;
-      this.board.select([], this.town, at);
+      this.session.select([], this.town, at);
       this.pending = true;
       this.panel.setAttribute("aria-busy", "true");
       this.send({ ...order, at });
@@ -531,7 +526,7 @@ export class MapCommands {
     }
     if (at === undefined || !this.ids.length) return;
     this.point = at;
-    this.board.select(this.ids, undefined, at);
+    this.session.select(this.ids, undefined, at);
     const available = this.ids.filter(
       (id) => {
         const party = this.snapshot?.realm?.parties.find((p) => p.id === id);
@@ -552,7 +547,7 @@ export class MapCommands {
     }
     this.ids = [];
     this.townChoices = towns;
-    this.board.select([]);
+    this.session.select([]);
     this.render();
   }
   get selectedFormation() { return this.ids.length === 1 ? this.ids[0] : undefined; }
@@ -561,7 +556,7 @@ export class MapCommands {
     this.ids = selectUnits(this.ids, ids, shift);
     this.townChoices = [];
     this.point = undefined;
-    this.board.select(this.ids, this.ids.length ? undefined : this.town);
+    this.session.select(this.ids, this.ids.length ? undefined : this.town);
     this.render();
   }
   private occupied() {
@@ -636,11 +631,11 @@ export class MapCommands {
     }
     const text = this.panel.querySelector<HTMLElement>("#map-placement");
     if (at === undefined) {
-      this.board.showPreview();
+      this.session.showPreview();
       return;
     }
     if (this.building === "Walls" && this.wallStart === undefined) {
-      this.board.showPreview({ building: "Walls", at, cells: [at], allowed: land(this.map, at) });
+      this.session.showPreview({ building: "Walls", at, cells: [at], allowed: land(this.map, at) });
       if (text) text.textContent = "Choose the start of the wall.";
       return;
     }
@@ -667,7 +662,7 @@ export class MapCommands {
       : kind === "Walls"
         ? wallLine(this.wallStart ?? at, at).slice(0, 96)
         : footprint(kind, at).filter((v) => v >= 0);
-    this.board.showPreview({ building: kind, at, cells, allowed: !result.reason, opening });
+    this.session.showPreview({ building: kind, at, cells, allowed: !result.reason, opening });
     const [wood, stone] = buildingCost({ kind, end, cells });
     if (text)
       text.textContent =
@@ -677,14 +672,14 @@ export class MapCommands {
           : `${wood} wood · ${stone} stone`);
   }
   cancel() {
-    this.board.cancelGesture();
+    this.session.cancelGesture();
     this.mode = undefined;
     this.cargoId = undefined;
     this.building = undefined;
     this.wallStart = undefined;
     this.pending = false;
-    this.board.placing = false;
-    this.board.showPreview();
+    this.session.setPlacing(false);
+    this.session.showPreview();
     this.render();
   }
   result(result: Result) {
@@ -703,7 +698,7 @@ export class MapCommands {
       this.ids = [
         ...new Set(this.ids.map((id) => result.replacements![id] ?? id)),
       ];
-      this.board.select(this.ids, undefined, this.point);
+      this.session.select(this.ids, undefined, this.point);
     }
     if (result.town !== undefined) {
       this.cancel();
@@ -713,7 +708,7 @@ export class MapCommands {
       this.mode = "catalog";
       this.building = undefined;
       this.wallStart = undefined;
-      this.board.showPreview();
+      this.session.showPreview();
     }
     this.render();
   }

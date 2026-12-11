@@ -1,7 +1,7 @@
 import type { World } from "../../src/world";
 import type { GroundPoint, ScreenPoint } from "../core/types";
 import type {
-  CameraState,
+  CameraState, ChartView, FollowTarget, Interaction, PickTarget,
   PickResult,
   PortInput,
   Pose,
@@ -41,6 +41,8 @@ export class RecordingPort implements RenderPort {
   readonly calls: PortCall[] = [];
   pickResult: PickResult = { units: [], towns: [] };
   projection?: ScreenPoint;
+  ready = false;
+  corners: GroundPoint[] = [];
   counters: RenderStats = ZERO_STATS;
   private cameraState: CameraState = {
     position: { x: 0, y: 1, z: 0 },
@@ -56,8 +58,29 @@ export class RecordingPort implements RenderPort {
     this.calls.push(["apply", scene]);
   }
 
-  setPoses(poses: readonly Pose[]) {
-    this.calls.push(["setPoses", poses]);
+  setPoses(poses: readonly Pose[], moved?: boolean) {
+    this.calls.push(["setPoses", poses, moved]);
+  }
+
+  setPickTargets(targets: readonly PickTarget[]) {
+    this.calls.push(["setPickTargets", targets]);
+  }
+
+  setInteraction(interaction: Interaction) {
+    this.calls.push(["setInteraction", interaction]);
+  }
+
+  setChartData(chart?: ChartView) {
+    this.calls.push(["setChartData", chart]);
+  }
+
+  follow(target?: FollowTarget) {
+    this.calls.push(["follow", target]);
+  }
+
+  modelsReady() {
+    this.calls.push(["modelsReady"]);
+    return this.ready;
   }
 
   setSelection(view: SelectionView) {
@@ -82,6 +105,21 @@ export class RecordingPort implements RenderPort {
     this.calls.push(["pick", x, y]);
     return this.pickResult;
   }
+
+  pickBox(from: ScreenPoint, to: ScreenPoint) {
+    this.calls.push(["pickBox", from, to]);
+    return this.pickResult;
+  }
+
+  chartCorners() {
+    this.calls.push(["chartCorners"]);
+    return this.corners;
+  }
+
+  panTo(at: number) { this.calls.push(["panTo", at]); }
+  focus(at: number) { this.calls.push(["focus", at]); }
+  overview() { this.calls.push(["overview"]); }
+  cancelGesture() { this.calls.push(["cancelGesture"]); }
 
   project(world: GroundPoint) {
     this.calls.push(["project", world]);

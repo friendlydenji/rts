@@ -1,5 +1,5 @@
 import { cell, xy, type World } from "../src/world";
-import type { Snapshot } from "../src/sim";
+import type { ChartView } from "./render/port";
 import type { Explored } from "./explored";
 
 // A hand-drawn chart of the whole map. Terrain is painted once; the explored
@@ -102,7 +102,7 @@ export class Parchment {
   }
 
   /** Redraw when what is known, the units or the window changed. */
-  render(world: World, explored: Explored, snapshot?: Snapshot) {
+  render(world: World, explored: Explored, snapshot?: ChartView) {
     const host = this.host;
     Object.assign(this.canvas.style, {
       left: `${host.offsetLeft}px`,
@@ -273,7 +273,7 @@ export class Parchment {
   private compose(
     world: World,
     explored: Explored,
-    snapshot: Snapshot | undefined,
+    snapshot: ChartView | undefined,
     dpr: number,
   ) {
     const { canvas } = this,

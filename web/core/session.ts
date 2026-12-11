@@ -1,0 +1,152 @@
+import type { Snapshot } from "../../src/sim";
+import type { World } from "../../src/world";
+import type { PickTarget, PortInput, PreviewView, RenderPort, SelectionView } from "../render/port";
+import { Motion } from "./motion";
+import { boxUnits, primaryPick, secondaryPick } from "./pick";
+import { deriveScene } from "./scene";
+import { deriveSelection } from "./selection";
+
+export class Session {
+  private snapshot?: Snapshot;
+  private world?: World;
+  private readonly motion: Motion;
+  private readonly unsubscribe: () => void;
+  private moving = new Set<string>();
+  private chosen: SelectionView = { units: [], route: [] };
+  private preview?: PreviewView;
+  private placing = false;
+  private active = false;
+  selectedUnits: string[] = [];
+  onPrimary?: (ground: number, unit: string | undefined, shift: boolean, town?: number) => void;
+  onSecondary?: (ground: number | undefined, enemy?: string) => void;
+  onBox?: (units: string[], towns: number[], shift: boolean) => void;
+  onHover?: (ground: number | undefined) => void;
+  onCameraDraw?: () => void;
+
+  constructor(private readonly port: RenderPort, now = 0) {
+    this.motion = new Motion(now);
+    this.unsubscribe = port.onInput((input) => this.input(input));
+  }
+
+  dispose() { this.unsubscribe(); }
+
+  update(world: World, snapshot?: Snapshot, ground = -1) {
+    const changedMap = world !== this.world;
+    this.world = world;
+    this.snapshot = snapshot;
+    this.chosen = { ...this.chosen, ground: ground >= 0 ? ground : undefined };
+    if (changedMap) this.port.setMap(world);
+    this.active = Boolean(snapshot?.active);
+    this.port.setInteraction({ playing: this.active, placing: this.placing });
+    const realm = snapshot?.realm;
+    if (realm) {
+      this.selectedUnits = this.selectedUnits.filter((id) =>
+        realm.parties.some((party) => party.id === id &&
+          (party.insideTown === undefined || party.leavesTown || party.kind === "Civilians")) ||
+        realm.civilians.some((person) => "civil:" + person.id === id) ||
+        realm.residentGroups.some((group) => group.id === id),
+      );
+    }
+    this.port.setChartData(snapshot && realm ? {
+      time: snapshot.time,
+      you: snapshot.you,
+      realm: {
+        sight: realm.sight,
+        towns: realm.towns.map(({ at, name }) => ({ at, name })),
+        foreignTowns: realm.foreignTowns.map(({ at }) => ({ at })),
+        contacts: realm.contacts.map(({ at, live }) => ({ at, live })),
+        parties: realm.parties.map(({ at }) => ({ at })),
+      },
+    } : undefined);
+    const motion = this.motion.sync(snapshot, this.port.modelsReady());
+    this.moving = new Set(motion.poses.map(({ id }) => id));
+    const scene = deriveScene(world, snapshot, { selection: this.selection(), preview: this.preview });
+    this.port.apply({ ...scene, towns: realm?.towns.map(({ at, region, radius }) => ({ at, region, radius })) });
+    if (changedMap || motion.changed) this.port.setPoses(motion.poses);
+    this.port.setPickTargets(this.targets());
+    const command = realm?.parties.find(({ id }) => id === realm.command);
+    this.port.follow(command ? { id: command.id, at: command.at } : undefined);
+  }
+
+  private selection(): SelectionView {
+    const picked = deriveSelection(this.snapshot?.realm, this.chosen, (id) => this.moving.has(id));
+    return { ...this.chosen, targets: picked.units };
+  }
+
+  private targets(): PickTarget[] {
+    const realm = this.snapshot?.realm;
+    if (!realm) return [];
+    return [
+      ...realm.parties.map(({ id, at }) => {
+        const offset = this.motion.offset(id);
+        return { id, at, poseId: id, offsetX: offset.x, offsetZ: offset.z };
+      }),
+      ...realm.civilians.map(({ id, at }) => ({ id: "civil:" + id, at })),
+      ...realm.contacts.map(({ key, at }) => ({ id: key, at, poseId: "seen:" + key })),
+      ...realm.residentGroups.map(({ id, at }) => ({ id, at, boxOnly: true })),
+    ];
+  }
+
+  private input(event: PortInput) {
+    const realm = this.snapshot?.realm;
+    switch (event.kind) {
+      case "primary": {
+        const raw = event.pick ?? this.port.pick(event.point.x, event.point.y);
+        const pick = primaryPick(raw, realm);
+        if (pick) this.onPrimary?.(pick.ground, pick.unit, event.shift, pick.town);
+        break;
+      }
+      case "secondary": {
+        const raw = event.pick ?? this.port.pick(event.point.x, event.point.y);
+        const pick = secondaryPick(raw, realm);
+        this.onSecondary?.(pick.ground, pick.enemy);
+        break;
+      }
+      case "box": {
+        const raw = event.pick ?? this.port.pickBox(event.from, event.to);
+        this.onBox?.(boxUnits(raw, realm), [...raw.towns], event.shift);
+        break;
+      }
+      case "hover":
+        if (this.placing)
+          this.onHover?.(event.pick ? event.pick.ground : event.point ? this.port.pick(event.point.x, event.point.y).ground : undefined);
+        break;
+      case "camera":
+        this.onCameraDraw?.();
+        break;
+      case "frame": {
+        const frame = this.motion.frame(event.now);
+        if (frame.poses.length) this.port.setPoses(frame.poses, frame.moved);
+        break;
+      }
+      case "modelsReady": {
+        const motion = this.motion.sync(this.snapshot, this.port.modelsReady());
+        if (motion.changed) this.port.setPoses(motion.poses);
+        break;
+      }
+    }
+  }
+
+  setPlacing(placing: boolean) {
+    if (this.placing === placing) return;
+    this.placing = placing;
+    this.port.setInteraction({ playing: this.active, placing });
+  }
+
+  select(ids: string[], town?: number, destination?: number) {
+    this.chosen = { ...this.chosen, units: ids, town, destination };
+    this.port.setSelection(this.selection());
+  }
+
+  showPreview(view?: PreviewView) {
+    this.preview = view;
+    this.port.showPreview(view);
+  }
+
+  stats() { return this.port.stats(); }
+  chartCorners() { return this.port.chartCorners(); }
+  panTo(at: number) { this.port.panTo(at); }
+  focus(at: number) { this.port.focus(at); }
+  overview() { this.port.overview(); }
+  cancelGesture() { this.port.cancelGesture(); }
+}

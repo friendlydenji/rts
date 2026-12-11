@@ -1,0 +1,60 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { Game } from "../src/sim";
+import { Session } from "../web/core/session";
+import { RecordingPort } from "../web/render/recording";
+
+test("session derives the scene and routes pointer input and motion through the port", () => {
+  const game = new Game({ solo: true, seed: 76392 });
+  game.add("A", "Alder");
+  game.action("A", { op: "claim", site: 0 });
+  game.action("A", { op: "start" });
+  const snapshot = game.view("A");
+  const realm = snapshot.realm!;
+  const ground = realm.town, next = ground + 24;
+  game.action("A", { op: "dispatch", kind: "Civilians", job: "all", n: 1, food: 0, water: 0, at: next });
+  game.parties[0].at = next - 1;
+  const party = game.view("A").realm!.parties[0];
+  const fixture = { ...snapshot, realm: { ...realm, parties: [party] } };
+  const port = new RecordingPort();
+  const session = new Session(port, 0);
+  session.update(game.world, fixture, ground);
+  assert.ok(port.calls.some(([name, scene]) => name === "apply" && scene.selection.ground === ground));
+  assert.ok(port.calls.some(([name, poses]) => name === "setPoses" && poses[0]?.id === party.id));
+
+  const pointer = { x: 12, y: 18 };
+  port.pickResult = { units: [{ id: party.id }], towns: [ground], ground };
+  let shift = false;
+  session.onPrimary = (_at, id, toggle) => {
+    shift = toggle;
+    if (id) session.select([id]);
+  };
+  port.emit({ kind: "primary", point: pointer, shift: true });
+  assert.equal(shift, true);
+  assert.ok(port.calls.some(([name, selection]) =>
+    name === "setSelection" && selection.targets?.[0]?.id === party.id,
+  ));
+
+  let hovered: number | undefined;
+  session.onHover = (at) => { hovered = at; };
+  port.emit({ kind: "hover", point: pointer });
+  assert.equal(hovered, undefined);
+  session.setPlacing(true);
+  port.emit({ kind: "hover", point: pointer });
+  assert.equal(hovered, ground);
+  const preview = { building: "Walls", at: next, cells: [next], allowed: true } as const;
+  session.showPreview(preview);
+  session.update(game.world, { ...fixture, time: 1, realm: {
+    ...fixture.realm, parties: [{ ...party, at: next, path: [] }],
+  } });
+  port.emit({ kind: "frame", now: 100 });
+  assert.ok(port.calls.some(([name, poses, moved]) =>
+    name === "setPoses" && moved && poses[0]?.id === party.id && poses[0].moving,
+  ));
+  assert.ok(port.calls.some(([name, scene]) => name === "apply" && scene.preview === preview));
+  assert.equal(port.calls.filter(([name]) => name === "setMap").length, 1);
+  session.dispose();
+  const count = port.calls.length;
+  port.emit({ kind: "primary", point: pointer, shift: true });
+  assert.equal(port.calls.length, count);
+});

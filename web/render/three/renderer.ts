@@ -1,19 +1,15 @@
 import { mapLimit, nearLimit, overview, translate } from "../../core/camera";
-import { deriveSelection } from "../../core/selection";
-import { boxUnits, primaryPick, secondaryPick, townsAt } from "../../core/pick";
-import type { Board } from "../board";
-import type { GroundPoint } from "../../core/types";
+import { townsAt } from "../../core/pick";
+import type { GroundPoint, ScreenPoint } from "../../core/types";
 import { Vegetation, cropGeometry, seedbedMaterial } from "./vegetation";
 import { Landscape } from "./landscape";
-import { Motion } from "../../core/motion";
 import { buildCrowd, FIGURE_SCALE, type Crowd } from "./crowd";
 import { actorsReady, loadActors } from "./actors";
 import { Explored, loadExplored, saveExplored } from "../../explored";
 import { Parchment } from "../../parchment";
 import { box, paint, sphere } from "./shapes";
-import { deriveScene } from "../../core/scene";
 import type {
-  CameraState, PickResult, PortInput, Pose, PreviewView, Quality, RenderPort,
+  CameraState, ChartView, FollowTarget, Interaction, PickResult, PickTarget, PortInput, Pose, PreviewView, Quality, RenderPort,
   SceneState, SelectionView, StandingPerson,
 } from "../port";
 import { figure as figureModel, vesselHull } from "../../core/looks";
@@ -23,7 +19,6 @@ import { UnitLayer, type UnitSpec } from "./units";
 import * as T from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { random, xy, type World } from "../../../src/world";
-import type { Snapshot } from "../../../src/sim";
 
 type Mover = {
   group: T.Group;
@@ -31,7 +26,7 @@ type Mover = {
   pose?: Pose;
   crowd?: Crowd;
 };
-export class ThreeRenderer implements Board, RenderPort {
+export class ThreeRenderer implements RenderPort {
   scene = new T.Scene();
   private viewCamera = new T.PerspectiveCamera(36, 1, 0.1, 3500);
   renderer: T.WebGLRenderer;
@@ -52,7 +47,12 @@ export class ThreeRenderer implements Board, RenderPort {
   private sceneTowns: NonNullable<SceneState["towns"]> = [];
   private portSelection?: SelectionView;
   private readonly inputHandlers = new Set<(input: PortInput) => void>();
-  private usingSnapshots = false;
+  private interaction: Interaction = { playing: false, placing: false };
+  private pickTargets?: readonly PickTarget[];
+  private chart?: ChartView;
+  private previewView?: PreviewView;
+  private poseMoved = false;
+  private poseFrameAt = performance.now();
   private cameraTransition?: { start: number; from: CameraState; to: CameraState };
   private pieceKey = "";
   private markerKey = "";
@@ -63,8 +63,6 @@ export class ThreeRenderer implements Board, RenderPort {
   map!: World;
   ray = new T.Raycaster();
   point = new T.Vector2();
-  selected = -1;
-  snap?: Snapshot;
   private dirty = true;
   private counters = {
     updates: 0,
@@ -76,7 +74,6 @@ export class ThreeRenderer implements Board, RenderPort {
     glides: 0,
   };
   private lastMode = "";
-  private readonly motion = new Motion(performance.now());
   private readonly drawnMovers = new Map<string, Mover>();
   private parchment!: Parchment;
   private explored?: Explored;
@@ -104,19 +101,9 @@ export class ThreeRenderer implements Board, RenderPort {
   private selection = new T.Group();
   private preview = new T.Group();
   private previewMaterials: T.Material[] = [];
-  private highlights: string[] = [];
-  private highlightTown?: number;
   private selectionKey = "";
-  private orderPoint?: number;
   private elevation = 0;
   private selectionBox = document.createElement("div");
-  onLeft: (at: number, unit: string | undefined, shift: boolean, town?: number) => void =
-    () => {};
-  onRight: (at: number | undefined, enemy: string | undefined) => void =
-    () => {};
-  onBox: (units: string[], towns: number[], shift: boolean) => void = () => {};
-  onHover: (at: number | undefined) => void = () => {};
-  placing = false;
   constructor(public el: HTMLElement) {
     this.renderer = new T.WebGLRenderer({
       antialias: true,
@@ -150,13 +137,11 @@ export class ThreeRenderer implements Board, RenderPort {
     this.renderer.toneMappingExposure = 1.02;
     void loadActors().then((ok) => {
       if (!ok) return;
-      if (this.usingSnapshots) this.syncMovers(this.snap);
-      else {
-        for (const mover of this.drawnMovers.values())
-          if (mover.pose?.look.kind === "crowd") this.drawLook(mover, mover.pose.look);
-        this.dirty = true;
-        this.renderer.shadowMap.needsUpdate = true;
-      }
+      for (const mover of this.drawnMovers.values())
+        if (mover.pose?.look.kind === "crowd") this.drawLook(mover, mover.pose.look);
+      this.dirty = true;
+      this.renderer.shadowMap.needsUpdate = true;
+      this.emit({ kind: "modelsReady" });
     });
     el.append(this.renderer.domElement);
     this.parchment = new Parchment(el);
@@ -219,32 +204,28 @@ export class ThreeRenderer implements Board, RenderPort {
       controls: this.controls,
       camera: this.viewCamera,
       box: this.selectionBox,
-      placing: () => this.placing,
+      placing: () => this.interaction.placing,
       commanding: () => Boolean(this.lastMode),
       mapped: () => Boolean(this.map),
-      playing: () => Boolean(this.snap?.active),
+      playing: () => this.interaction.playing,
       at: (x, y) => this.at(x, y),
-      boxSelect: (a, b, x, y, shift) => this.boxSelect(a, b, x, y, shift),
+      boxSelect: (a, b, x, y, shift) => {
+        const from = { x: a, y: b }, to = { x, y };
+        this.emit({ kind: "box", from, to, shift, pick: this.pickBox(from, to) });
+      },
       rayAt: (x, y) => this.rayAt(x, y),
       planeAt: (x, y, height) => this.planeAt(x, y, height),
       translate: (delta) => this.translate(delta),
       nearLimit: () => this.nearLimit(),
       mapLimit: (direction) => this.mapLimit(direction),
       left: (at, x, y, shift) => {
-        this.emit({ kind: "primary", point: { x, y }, shift });
-        const pick = primaryPick(this.pickAt(x, y, at), this.snap?.realm);
-        if (pick) this.onLeft(pick.ground, pick.unit, shift, pick.town);
+        this.emit({ kind: "primary", point: { x, y }, shift, pick: this.pickAt(x, y, at) });
       },
       right: (at, x, y) => {
-        this.emit({ kind: "secondary", point: { x, y } });
-        const pick = secondaryPick(this.pickAt(x, y, at), this.snap?.realm);
-        this.onRight(pick.ground, pick.enemy);
+        this.emit({ kind: "secondary", point: { x, y }, pick: this.pickAt(x, y, at) });
       },
-      hovering: () => this.placing || this.inputHandlers.size > 0,
-      hover: (at, point) => {
-        this.emit({ kind: "hover", point });
-        this.onHover(at);
-      },
+      hovering: () => this.interaction.placing,
+      hover: (at, point) => this.emit({ kind: "hover", point, pick: { ground: at, units: [], towns: [] } }),
       redraw: () => (this.dirty = true),
       chartOpen: () => this.chartOpacity >= 0.95,
       chartClick: (x, y) => {
@@ -277,6 +258,7 @@ export class ThreeRenderer implements Board, RenderPort {
       const now = performance.now();
       this.advanceCamera(now);
       this.cameraRules(now);
+      this.emit({ kind: "frame", now });
       this.glideFrame(now);
       const frameTime = now - previousFrame;
       // Measure a frame that drew during this gesture. A late wheel event by itself
@@ -309,7 +291,6 @@ export class ThreeRenderer implements Board, RenderPort {
         const drawStart = performance.now();
         if (!hidden) this.renderer.render(this.scene, this.viewCamera);
         this.counters.renderMs += performance.now() - drawStart;
-        this.onCameraDraw?.();
         if (this.inputHandlers.size) this.emit({ kind: "camera", state: this.camera() });
         if (pending) this.dirty = true;
       }
@@ -341,6 +322,10 @@ export class ThreeRenderer implements Board, RenderPort {
     this.pickedAt = -1;
     this.landscape = new Landscape(w, this.meadow);
     this.build.landscape = this.landscape;
+    for (const mover of this.drawnMovers.values()) {
+      if (mover.pose)
+        mover.group.position.copy(this.landscape.point(mover.pose.x, mover.pose.z));
+    }
     this.woodland = new Vegetation(this.landscape, this.canopy);
     this.ground.add(this.woodland.group);
     this.renderer.shadowMap.needsUpdate = true;
@@ -441,8 +426,9 @@ export class ThreeRenderer implements Board, RenderPort {
     this.edge.x = x;
     this.edge.y = y;
   }
-  private trackExplored(s?: Snapshot) {
-    if (!s?.realm || !this.map) return;
+  setChartData(s?: ChartView) {
+    this.chart = s;
+    if (!s || !this.map) return;
     const id = `${this.map.seed}:${this.map.template}:${this.map.width}x${this.map.height}:${s.you}`;
     if (this.exploredFor !== id) {
       this.exploredFor = id;
@@ -457,7 +443,7 @@ export class ThreeRenderer implements Board, RenderPort {
         ) ?? new Explored(this.map.width, this.map.height);
       // Paint the chart while the player is busy, not at the moment they zoom out.
       window.setTimeout(() => {
-        if (this.explored) this.parchment.render(this.map, this.explored, this.snap);
+        if (this.explored) this.parchment.render(this.map, this.explored, this.chart);
       }, 1500);
     }
     if (this.explored!.mark(s.realm.sight)) {
@@ -466,7 +452,7 @@ export class ThreeRenderer implements Board, RenderPort {
     }
   }
   private saveExploredNow() {
-    const s = this.snap;
+    const s = this.chart;
     if (!this.explored || !this.map || !s) return;
     window.clearTimeout(this.saveTimer);
     saveExplored(
@@ -502,7 +488,7 @@ export class ThreeRenderer implements Board, RenderPort {
       distance = this.controls.getDistance(),
       ratio = distance / limit;
     this.setChart(
-      this.explored && this.snap?.realm
+      this.explored && this.chart
         ? T.MathUtils.smoothstep(ratio, 0.9, 0.99)
         : 0,
     );
@@ -512,7 +498,7 @@ export class ThreeRenderer implements Board, RenderPort {
   }
   private setChart(opacity: number) {
     if (opacity > 0 && this.explored)
-      this.parchment.render(this.map, this.explored, this.snap);
+      this.parchment.render(this.map, this.explored, this.chart);
     if (opacity === this.chartOpacity) return;
     this.chartOpacity = opacity;
     this.parchment.setOpacity(opacity);
@@ -653,33 +639,32 @@ export class ThreeRenderer implements Board, RenderPort {
       visible: v.z >= -1 && v.z <= 1,
     };
   }
-  private unitPoints() {
-    if (!this.usingSnapshots)
+  setPickTargets(targets: readonly PickTarget[]) {
+    this.pickTargets = targets;
+  }
+
+  setInteraction(interaction: Interaction) {
+    this.interaction = interaction;
+  }
+
+  modelsReady() { return actorsReady(); }
+
+  private unitPoints(box: boolean) {
+    if (!this.pickTargets)
       return [
         ...[...this.drawnMovers].map(([id, mover]) => ({ id, point: mover.group.position.clone() })),
         ...this.scenePeople.map((person) => ({ id: person.id, point: this.standingPoint(person) })),
       ];
-    const realm = this.snap?.realm;
-    if (!realm) return [];
-    return [
-      ...realm.parties.map(({ id, at }) => ({
-        id, point: this.visual(id) ?? this.partyPosition(id, at),
-      })),
-      ...realm.civilians.map(({ id, at }) => ({ id: "civil:" + id, point: this.pos(at) })),
-      ...realm.contacts.map(({ key, at }) => ({
-        id: key, point: this.visual("seen:" + key) ?? this.pos(at),
-      })),
-    ];
+    return this.pickTargets.filter((target) => box || !target.boxOnly).map((target) => {
+      const visual = target.poseId && this.visual(target.poseId);
+      if (visual) return { id: target.id, point: visual };
+      const point = this.pos(target.at);
+      point.x += target.offsetX ?? 0;
+      point.z += target.offsetZ ?? 0;
+      return { id: target.id, point };
+    });
   }
 
-  private partyPosition(id: string, at: number) {
-    const o = this.motion.offset(id),
-      p = this.pos(at);
-    p.x += o.x;
-    p.z += o.z;
-    return p;
-  }
-  // Where a moving figure is drawn right now, as opposed to where the server says it is.
   private visual(id: string) {
     return this.drawnMovers.get(id)?.group.position.clone();
   }
@@ -690,62 +675,39 @@ export class ThreeRenderer implements Board, RenderPort {
 
   private pickAt(x: number, y: number, ground: number | undefined): PickResult {
     const hits: { id: string; distance: number }[] = [];
-    for (const { id, point } of this.unitPoints()) {
+    for (const { id, point } of this.unitPoints(false)) {
       point.y += 0.48;
       const projected = this.projectPoint(point);
       const distance = Math.hypot(x - projected.x, y - projected.y);
       if (projected.visible && distance < 14) hits.push({ id, distance });
     }
     hits.sort((a, b) => a.distance - b.distance);
-    const towns = this.usingSnapshots ? this.snap?.realm?.towns ?? [] : this.sceneTowns;
-    return { ground, units: hits.map(({ id }) => ({ id })), towns: townsAt(towns, ground) };
+    return { ground, units: hits.map(({ id }) => ({ id })), towns: townsAt(this.sceneTowns, ground) };
   }
 
-  private boxSelect(
-    a: number,
-    b: number,
-    x: number,
-    y: number,
-    shift: boolean,
-  ) {
-    this.emit({ kind: "box", from: { x: a, y: b }, to: { x, y }, shift });
+  pickBox(from: ScreenPoint, to: ScreenPoint): PickResult {
+    if (!this.map) return { units: [], towns: [] };
     const contains = (point: T.Vector3) => {
       const p = this.projectPoint(point);
       return (
-        p.visible &&
-        p.x >= Math.min(a, x) &&
-        p.x <= Math.max(a, x) &&
-        p.y >= Math.min(b, y) &&
-        p.y <= Math.max(b, y)
+        p.visible && p.x >= Math.min(from.x, to.x) && p.x <= Math.max(from.x, to.x) &&
+        p.y >= Math.min(from.y, to.y) && p.y <= Math.max(from.y, to.y)
       );
     };
-    const realm = this.snap?.realm;
-    const units = [
-      ...this.unitPoints(),
-      ...(realm?.residentGroups ?? []).map(({ id, at }) => ({ id, point: this.pos(at) })),
-    ].filter(({ point }) => contains(point)).map(({ id }) => ({ id }));
-    const towns = realm?.towns
+    const units = this.unitPoints(true).filter(({ point }) => contains(point)).map(({ id }) => ({ id }));
+    const towns = this.sceneTowns
       .filter((town) => [town.at, ...town.region].some((at) => contains(this.pos(at))))
-      .map((town) => town.at) ?? [];
-    const pick = { units, towns };
-    this.onBox(boxUnits(pick, realm), pick.towns, shift);
+      .map((town) => town.at);
+    return { units, towns };
   }
-  select(ids: string[], town?: number, destination?: number) {
-    this.highlights = ids;
-    this.highlightTown = town;
-    this.orderPoint = destination;
-    this.drawSelection();
-  }
-  private drawSelection() {
-    const selection = deriveSelection(this.snap?.realm, {
-      units: this.highlights,
-      town: this.highlightTown,
-      destination: this.orderPoint,
-    }, (id) => this.drawnMovers.has(id));
-    this.drawHighlights(selection);
-  }
+
   private drawHighlights(
-    selection: ReturnType<typeof deriveSelection>,
+    selection: {
+      units: NonNullable<SelectionView["targets"]>;
+      town?: number;
+      destination?: number;
+      key: string;
+    },
     standingPositions?: ReadonlyMap<string, StandingPerson>,
   ) {
     if (selection.key === this.selectionKey) return;
@@ -760,7 +722,7 @@ export class ThreeRenderer implements Board, RenderPort {
     this.trails.clear();
     for (const { id, at, path, followsPose } of selection.units) {
       const standing = standingPositions?.get(id);
-      const point = this.visual(id) ?? (standing ? this.standingPoint(standing) : this.partyPosition(id, at));
+      const point = this.visual(id) ?? (standing ? this.standingPoint(standing) : this.pos(at));
       const ring = this.ring(point, 0.38, "#f7d983");
       if (followsPose) this.rings.set(id, ring);
       if (path?.length) {
@@ -796,6 +758,8 @@ export class ThreeRenderer implements Board, RenderPort {
     return line;
   }
   showPreview(view?: PreviewView) {
+    if (this.previewView === view) return;
+    this.previewView = view;
     this.preview.clear();
     this.previewMaterials.forEach((m) => m.dispose());
     this.previewMaterials = [];
@@ -843,15 +807,6 @@ export class ThreeRenderer implements Board, RenderPort {
       this.preview.add(mesh);
     }
   }
-  update(w: World, s?: Snapshot, selected = this.selected) {
-    const started = performance.now();
-    try {
-      this.updateSnapshot(w, s, selected);
-    } finally {
-      this.counters.updates++;
-      this.counters.updateMs += performance.now() - started;
-    }
-  }
   private standingPoint(person: StandingPerson) {
     const at = this.pos(person.at);
     at.x += person.offsetX;
@@ -870,35 +825,10 @@ export class ThreeRenderer implements Board, RenderPort {
       this.dirty = true;
     }
   }
-  private updateSnapshot(w: World, s?: Snapshot, selected = this.selected) {
-    this.usingSnapshots = true;
-    this.setMap(w);
-    this.snap = s;
-    this.selected = selected;
-    const r = s?.realm;
-    this.trackExplored(s);
-    const scene = deriveScene(w, s, {
-      selection: {
-        units: this.highlights,
-        town: this.highlightTown,
-        ground: selected >= 0 ? selected : undefined,
-        route: [],
-      },
-    });
-    this.drawScene(scene);
-    this.syncMovers(s);
-    if (
-      this.highlights.length ||
-      this.highlightTown !== undefined ||
-      this.orderPoint !== undefined
-    )
-      this.drawSelection();
-    this.drawMarker(selected);
-    const mode = r?.command ?? "";
-    if (mode) {
-      const a = r!.parties.find((v) => v.id === mode);
-      if (a) {
-        const v = this.visual(a.id) ?? this.pos(a.at);
+  follow(target?: FollowTarget) {
+    const mode = target?.id ?? "";
+    if (target) {
+        const v = this.visual(target.id) ?? this.pos(target.at);
         if (this.lastMode !== mode) {
           if (!this.lastMode)
             this.strategy = {
@@ -914,7 +844,6 @@ export class ThreeRenderer implements Board, RenderPort {
         }
         this.commandPosition.copy(v);
         this.controls.minDistance = 0.5;
-      }
     } else if (this.lastMode) {
       if (this.strategy) {
         this.viewCamera.position.copy(this.strategy.camera);
@@ -971,15 +900,21 @@ export class ThreeRenderer implements Board, RenderPort {
   }
 
   apply(scene: SceneState) {
-    this.drawScene(scene);
-    this.setSelection(scene.selection);
-    this.showPreview(scene.preview);
+    const started = performance.now();
+    try {
+      this.drawScene(scene);
+      this.setSelection(scene.selection);
+      this.showPreview(scene.preview);
+    } finally {
+      this.counters.updates++;
+      this.counters.updateMs += performance.now() - started;
+    }
   }
 
   setSelection(view: SelectionView) {
     this.portSelection = view;
     const standingPositions = new Map<string, StandingPerson>();
-    const units = view.units.flatMap((id) => {
+    const units = view.targets ?? view.units.flatMap((id) => {
       const followsPose = this.drawnMovers.has(id);
       const standing = this.scenePeople.find((person) => person.id === id);
       if (!followsPose && !standing) return [];
@@ -987,38 +922,29 @@ export class ThreeRenderer implements Board, RenderPort {
       const path = view.units.length === 1 ? view.route : [];
       return [{ id, at: standing?.at ?? 0, path, followsPose }];
     });
+    for (const unit of units) {
+      if (unit.followsPose || standingPositions.has(unit.id)) continue;
+      const standing = this.scenePeople.find(({ id }) => id === unit.id);
+      if (standing) standingPositions.set(unit.id, standing);
+    }
     this.drawHighlights({
       units, town: view.town, destination: view.destination,
-      key: JSON.stringify([view.town, view.destination, units, [...standingPositions.values()]]),
+      key: JSON.stringify([view.town, view.destination, units.map(({ id, at, path, followsPose }) =>
+        [id, followsPose ? null : at, path]), [...standingPositions.values()]]),
     }, standingPositions);
     this.drawMarker(view.ground ?? -1);
   }
 
-  private syncMovers(s?: Snapshot) {
-    const { poses, changed } = this.motion.sync(s, actorsReady());
-    this.renderPoses(poses);
-    if (changed) {
-      this.dirty = true;
-      this.renderer.shadowMap.needsUpdate = true;
+  setPoses(poses: readonly Pose[], moved = false) {
+    let changed = false, repositioned = false;
+    const wanted = new Set(poses.map(({ id }) => id));
+    for (const [id, mover] of this.drawnMovers) {
+      if (wanted.has(id)) continue;
+      mover.crowd?.dispose();
+      this.movers.remove(mover.group);
+      this.drawnMovers.delete(id);
+      changed = true;
     }
-  }
-
-  setPoses(poses: readonly Pose[]) {
-    this.renderPoses(poses);
-    if (this.portSelection) this.setSelection(this.portSelection);
-    this.moveSelection();
-    this.dirty = true;
-    this.renderer.shadowMap.needsUpdate = true;
-  }
-
-  private renderPoses(poses: readonly Pose[]) {
-    const wanted = new Set(poses.map((pose) => pose.id));
-    for (const [id, mover] of this.drawnMovers)
-      if (!wanted.has(id)) {
-        mover.crowd?.dispose();
-        this.movers.remove(mover.group);
-        this.drawnMovers.delete(id);
-      }
     for (const pose of poses) {
       let mover = this.drawnMovers.get(pose.id);
       if (!mover) {
@@ -1027,8 +953,20 @@ export class ThreeRenderer implements Board, RenderPort {
         this.movers.add(mover.group);
         this.drawnMovers.set(pose.id, mover);
       }
-      if (mover.pose?.look !== pose.look) this.drawLook(mover, pose.look);
+      if (mover.pose?.look !== pose.look) {
+        this.drawLook(mover, pose.look);
+        changed = true;
+      }
+      const previous = mover.pose;
+      repositioned ||= previous?.x !== pose.x || previous?.z !== pose.z || previous?.yaw !== pose.yaw;
       this.placeMover(mover, pose);
+    }
+    this.poseMoved ||= moved;
+    if (changed || moved || repositioned) this.dirty = true;
+    if (changed || (repositioned && !moved)) this.renderer.shadowMap.needsUpdate = true;
+    if (this.portSelection && changed) {
+      this.selectionKey = "";
+      this.setSelection(this.portSelection);
     }
   }
 
@@ -1067,29 +1005,24 @@ export class ThreeRenderer implements Board, RenderPort {
   }
 
   private glideFrame(now: number) {
-    const frame = this.motion.frame(now);
-    const poses = this.usingSnapshots
-      ? frame.poses
-      : [...this.drawnMovers.values()].flatMap((mover) => mover.pose ? [mover.pose] : []);
-    if (!poses.length) return;
-    let moved = frame.moved;
-    for (const pose of poses) {
-      const mover = this.drawnMovers.get(pose.id);
-      if (!mover) continue;
-      this.placeMover(mover, pose);
-      // Keep advancing nearby model clips during short gaps between snapshots.
+    const dt = Math.min(now - this.poseFrameAt, 100) / 1000;
+    this.poseFrameAt = now;
+    if (!this.drawnMovers.size) return;
+    let moved = this.poseMoved;
+    this.poseMoved = false;
+    for (const mover of this.drawnMovers.values()) {
+      const pose = mover.pose;
       if (
-        mover.crowd &&
+        pose && mover.crowd &&
         mover.group.position.distanceToSquared(this.viewCamera.position) < 120 * 120 &&
-        mover.crowd.update(frame.dt, pose.speed, pose.moving)
-      )
-        moved = true;
+        mover.crowd.update(dt, pose.speed, pose.moving)
+      ) moved = true;
     }
     if (moved) {
       this.counters.glides++;
       this.dirty = true;
       this.moveSelection();
-      if (this.lastMode && this.lastMode === this.snap?.realm?.command)
+      if (this.lastMode)
         this.followCommand();
       // The shadow map is only redrawn on request; a few times a second is enough.
       if (now - this.shadowAt > 60) {
@@ -1116,7 +1049,7 @@ export class ThreeRenderer implements Board, RenderPort {
     }
   }
   private followCommand() {
-    const v = this.visual(this.snap?.realm?.command ?? "");
+    const v = this.visual(this.lastMode);
     if (!v) return;
     const delta = v.clone().sub(this.commandPosition);
     this.viewCamera.position.add(delta);
@@ -1170,7 +1103,6 @@ export class ThreeRenderer implements Board, RenderPort {
     for (const handler of this.inputHandlers) handler(input);
   }
 
-  onCameraDraw?: () => void;
   /** Render and update counters for the performance check; read-only. */
   stats() {
     const info = this.renderer.info;

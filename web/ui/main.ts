@@ -2,7 +2,8 @@ import "../style.css";
 import { Minimap } from "./minimap";
 import { loadMap } from "./map-loader";
 import { Client, type Room } from "colyseus.js";
-import type { Board } from "../render/board";
+import type { RenderPort } from "../render/port";
+import { Session } from "../core/session";
 import { MapCommands } from "./commands";
 import { YEAR, seasonAt, MAP_SIZES, TEMPLATES, climate } from "../../src/world";
 import type { Snapshot, Action } from "../../src/sim";
@@ -16,7 +17,7 @@ let room: Room | undefined,
   unit = "",
   land = -1;
 let revision = 0;
-let world: import("../../src/world").World, board: Board | undefined;
+let world: import("../../src/world").World, session: Session | undefined;
 let msgTimer: number,
   joining = false,
   connected = false;
@@ -37,11 +38,11 @@ let commands: MapCommands | undefined;
 let screen: "battlefield" | "realm" = "battlefield";
 let setup: "create" | "join" | "solo" = "create";
 const mapChart = new Minimap(el<HTMLCanvasElement>("#minimap"), (at) =>
-  board?.panTo(at),
+  session?.panTo(at),
 );
 function drawChart() {
-  if (s?.realm && screen === "battlefield" && board)
-    mapChart.draw(world, s, board.chartCorners());
+  if (s?.realm && screen === "battlefield" && session)
+    mapChart.draw(world, s, session.chartCorners());
 }
 function showScreen(next: typeof screen) {
   screen = next;
@@ -54,13 +55,13 @@ window.addEventListener("keydown", (e) => {
   if (screen === "realm") showScreen("battlefield");
   else commands?.cancel();
 });
-el("#overview").onclick = () => board?.overview();
+el("#overview").onclick = () => session?.overview();
 el("#guide").onclick = () => el<HTMLDialogElement>("#manual").showModal();
 el("#closeguide").onclick = () => el<HTMLDialogElement>("#manual").close();
 el("#home").onclick = () => {
   if (!world) return;
   const at = s?.realm?.town ?? world.capital;
-  board?.focus(at);
+  session?.focus(at);
 };
 function send(c: Action) {
   if (!connected) {
@@ -276,7 +277,7 @@ function render() {
       el("#atlas").append(detail);
     }
   }
-  board?.update(world, s, selected);
+  session?.update(world, s, selected);
   commands?.update(s, world);
   drawChart();
 }
@@ -331,11 +332,11 @@ el("#panel").addEventListener("click", async (e) => {
         parties.find((p) => p.id === unit) ??
         parties[0];
       if (party) {
-        board?.focus(party.at);
+        session?.focus(party.at);
         commands?.setUnits([party.id], false);
       }
     } else {
-      board?.focus(town);
+      session?.focus(town);
       commands?.chooseTown(town);
       if (b.dataset.mapJump === "build") commands?.openBuild();
       else commands?.openSow(val("grain"), num("sowcount"));
@@ -350,7 +351,7 @@ el("#panel").addEventListener("click", async (e) => {
   if (b.dataset.site) {
     land = Number(b.dataset.site);
     selected = world.sites[land].at;
-    board?.focus(selected);
+    session?.focus(selected);
     render();
     return;
   }
@@ -418,7 +419,7 @@ el("#panel").addEventListener("click", async (e) => {
   };
   send(actions[op] ?? { op, id: unit });
 });
-export async function startClient(createBoard: (element: HTMLElement) => Board) {
+export async function startClient(createRenderer: (element: HTMLElement) => RenderPort) {
   const map = await loadMap({
     seed: 76392,
     template: TEMPLATES[0],
@@ -426,19 +427,19 @@ export async function startClient(createBoard: (element: HTMLElement) => Board) 
   });
   world = map.world;
   try {
-    board = createBoard(el("#map"));
-    board.update(world);
+    session = new Session(createRenderer(el("#map")), performance.now());
+    session.update(world);
   } catch {
     toast("3D rendering is unavailable. Enable WebGL in your browser.");
   }
-  if (board && new URLSearchParams(location.search).has("stats"))
+  if (session && new URLSearchParams(location.search).has("stats"))
     Object.assign(window, {
-      marchwater: { stats: () => board!.stats(), send },
+      marchwater: { stats: () => session!.stats(), send },
     });
-  commands = board
+  commands = session
     ? new MapCommands(
         el("#rts-command"),
-        board,
+        session,
         send,
         (at) => room?.send("town", at),
         toast,
@@ -446,19 +447,19 @@ export async function startClient(createBoard: (element: HTMLElement) => Board) 
         () => showScreen("realm"),
       )
     : undefined;
-  if (board) {
-    board.onCameraDraw = drawChart;
-    board.onLeft = (at, id, shift, town) => {
+  if (session) {
+    session.onCameraDraw = drawChart;
+    session.onPrimary = (at, id, shift, town) => {
       if (!commands?.left(at, id, shift, town)) pick(at);
     };
-    board.onRight = (at, enemy) => {
+    session.onSecondary = (at, enemy) => {
       const commander = s?.realm?.command;
       if (commander && at !== undefined)
         send({ op: "order", id: commander, mission: "Engage", at });
       else commands?.right(at, enemy);
     };
-    board.onBox = (ids, towns, shift) => commands?.box(ids, towns, shift);
-    board.onHover = (at) => commands?.hover(at);
+    session.onBox = (ids, towns, shift) => commands?.box(ids, towns, shift);
+    session.onHover = (at) => commands?.hover(at);
   }
   render();
 }

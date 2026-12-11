@@ -27,6 +27,7 @@ export type SelectionView = Readonly<{
   ground?: CellId;
   destination?: CellId;
   route: readonly CellId[];
+  targets?: readonly Readonly<{ id: UnitId; at: CellId; path?: readonly CellId[]; followsPose: boolean }>[];
 }>;
 
 export type PreviewView = Readonly<{
@@ -68,12 +69,32 @@ export type PickResult = Readonly<{
   towns: readonly CellId[];
 }>;
 
+export type ChartView = Readonly<{
+  time: number;
+  you: string;
+  realm: Readonly<{
+    sight: readonly SightSource[];
+    towns: readonly Readonly<{ at: CellId; name: string }>[];
+    foreignTowns: readonly Readonly<{ at: CellId }>[];
+    contacts: readonly Readonly<{ at: CellId; live: boolean }>[];
+    parties: readonly Readonly<{ at: CellId }>[];
+  }>;
+}>;
+
+export type PickTarget = Readonly<{
+  id: UnitId; at: CellId; poseId?: UnitId; offsetX?: number; offsetZ?: number; boxOnly?: boolean;
+}>;
+export type Interaction = Readonly<{ placing: boolean; playing: boolean }>;
+export type FollowTarget = Readonly<{ id: UnitId; at: CellId }>;
+
 export type PortInput =
-  | Readonly<{ kind: "primary"; point: ScreenPoint; shift: boolean }>
-  | Readonly<{ kind: "secondary"; point: ScreenPoint }>
-  | Readonly<{ kind: "box"; from: ScreenPoint; to: ScreenPoint; shift: boolean }>
-  | Readonly<{ kind: "hover"; point?: ScreenPoint }>
-  | Readonly<{ kind: "camera"; state: CameraState }>;
+  | Readonly<{ kind: "primary"; point: ScreenPoint; shift: boolean; pick?: PickResult }>
+  | Readonly<{ kind: "secondary"; point: ScreenPoint; pick?: PickResult }>
+  | Readonly<{ kind: "box"; from: ScreenPoint; to: ScreenPoint; shift: boolean; pick?: PickResult }>
+  | Readonly<{ kind: "hover"; point?: ScreenPoint; pick?: PickResult }>
+  | Readonly<{ kind: "camera"; state: CameraState }>
+  | Readonly<{ kind: "frame"; now: number }>
+  | Readonly<{ kind: "modelsReady" }>;
 
 export type RenderStats = Readonly<{
   calls: number;
@@ -97,13 +118,24 @@ export type RenderStats = Readonly<{
 export interface RenderPort {
   setMap(world: World): void;
   apply(scene: SceneState): void;
-  setPoses(poses: readonly Pose[]): void;
+  setPoses(poses: readonly Pose[], moved?: boolean): void;
+  setPickTargets(targets: readonly PickTarget[]): void;
+  setInteraction(interaction: Interaction): void;
+  setChartData(chart?: ChartView): void;
+  follow(target?: FollowTarget): void;
+  modelsReady(): boolean;
   setSelection(view: SelectionView): void;
   showPreview(view?: PreviewView): void;
   setCamera(state: CameraState, animate?: boolean): void;
   camera(): CameraState;
   pick(x: number, y: number): PickResult;
+  pickBox(from: ScreenPoint, to: ScreenPoint): PickResult;
   project(world: GroundPoint): ScreenPoint | undefined;
+  chartCorners(): GroundPoint[];
+  panTo(at: CellId): void;
+  focus(at: CellId): void;
+  overview(): void;
+  cancelGesture(): void;
   setQuality(tier: Quality): void;
   stats(): RenderStats;
   onInput(handler: (input: PortInput) => void): () => void;
