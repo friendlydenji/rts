@@ -1,3 +1,5 @@
+import type { Recipe } from "./schema";
+
 /** Rules that change how a map plays. */
 export interface MapRules {
   /** High rock counts as an impassable cliff. */
@@ -22,9 +24,7 @@ export interface MapLook {
  * A number fixes it, so a larger map means longer marches.
  */
 export type Pace = "scaled" | number;
-/** A map made by the noise generator from a landform layout in `src/maps.ts`. */
-export interface ProceduralDef {
-  kind: "procedural";
+interface MapDefBase {
   id: string;
   climate: "Temperate" | "Tropical";
   pace: Pace;
@@ -32,4 +32,17 @@ export interface ProceduralDef {
   weather: MapWeather;
   look: MapLook;
 }
-export type MapDef = ProceduralDef;
+/** A map made by the noise generator from a landform layout in `src/maps.ts`. */
+export interface ProceduralDef extends MapDefBase {
+  kind: "procedural";
+}
+
+export interface RecipeDef extends MapDefBase {
+  kind: "recipe";
+  recipe: Recipe;
+  size: Readonly<{ width: number; height: number }>;
+  seats: number;
+  rules: MapRules & { guns: boolean };
+}
+
+export type MapDef = ProceduralDef | RecipeDef;

@@ -1,8 +1,9 @@
 import { MAPS } from "../maps";
 import { MAP_SIZES, sizeScale, TEMPLATES } from "../world/model";
 import type { MapDef } from "./def";
+import { recipeFixture } from "./recipe-fixture";
 
-export type { MapDef, MapLook, MapRules, MapWeather, Pace } from "./def";
+export type { MapDef, MapLook, MapRules, MapWeather, Pace, RecipeDef } from "./def";
 
 type LegacyName = (typeof TEMPLATES)[number];
 const plain = { cliffs: false } as const;
@@ -52,7 +53,11 @@ export const MAP_IDS = Object.keys(MAP_DEFS) as readonly LegacyName[];
 
 /** The definition for a template name. Unknown names fall back like the generator does. */
 export const mapDef = (template: string): MapDef =>
-  MAP_DEFS[template as LegacyName] ?? MAP_DEFS["River Basin"];
+  template === recipeFixture.id
+    ? recipeFixture
+    : Object.hasOwn(MAP_DEFS, template)
+      ? MAP_DEFS[template as LegacyName]
+      : MAP_DEFS["River Basin"];
 
 /** Players a room on this map can hold, before solo play is considered. */
 export function maxPlayers(template: string, mapSize: number) {

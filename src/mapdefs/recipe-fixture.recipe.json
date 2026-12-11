@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "id": "recipe-fixture",
+  "name": "Recipe Test Basin",
+  "notes": "Synthetic geography for tests and bake validation.",
+  "aspect": [64, 96],
+  "seaLevel": 0.32,
+  "land": [{"points": [[0.10, 0.10], [0.92, 0.10], [0.92, 0.90], [0.10, 0.90]]}],
+  "ridges": [{"points": [[0.34, 0.20], [0.34, 0.70]], "height": 0.8, "width": 0.13}],
+  "rivers": [{"points": [[0.72, 0.21], [0.72, 0.55], [0.72, 0.93]], "width": 0.040, "fords": [0.5]}],
+  "lakes": [{"points": [[0.48, 0.30], [0.60, 0.30], [0.60, 0.47], [0.48, 0.47]]}],
+  "passes": [[0.34, 0.48]],
+  "biomes": [{"zone": "north", "forest": 0.55, "rock": 0.14}],
+  "zones": [{"name": "north", "points": [[0, 0], [1, 0], [1, 0.52], [0, 0.52]]}],
+  "sites": [{"name": "Alder", "at": [0.23, 0.31]}, {"name": "Willow", "at": [0.57, 0.71]}],
+  "objectives": [{"name": "Capital", "at": [0.56, 0.59], "capital": true}]
+}

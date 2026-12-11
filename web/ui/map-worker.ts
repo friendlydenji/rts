@@ -1,5 +1,6 @@
 import {
   generateMap,
+  mapDimensions,
   packedLength,
   terrainHash,
   type MapSpec,
@@ -20,12 +21,13 @@ async function getTerrain({ spec, room }: Request): Promise<PackedMap> {
     decodeURIComponent(response.headers.get("X-Map-Metadata") ?? ""),
   );
   const data = await response.arrayBuffer();
+  const { width, height } = mapDimensions(spec);
   if (
-    metadata.width !== spec.mapSize ||
-    metadata.height !== spec.mapSize ||
+    metadata.width !== width ||
+    metadata.height !== height ||
     metadata.template !== spec.template ||
     metadata.seed !== spec.seed ||
-    data.byteLength !== packedLength(spec.mapSize, spec.mapSize) ||
+    data.byteLength !== packedLength(width, height) ||
     terrainHash(metadata, data) !== room.hash
   )
     throw new Error("Room terrain mismatch.");

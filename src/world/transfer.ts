@@ -1,3 +1,4 @@
+import { mapDef } from "../mapdefs";
 import { makeWorld } from "./generate";
 import { STRIDE, Tiles, type World } from "./model";
 
@@ -5,6 +6,10 @@ export interface MapSpec {
   seed: number;
   template: string;
   mapSize: number;
+}
+export function mapDimensions(spec: MapSpec) {
+  const def = mapDef(spec.template);
+  return def.kind === "recipe" ? def.size : { width: spec.mapSize, height: spec.mapSize };
 }
 export const mapKey = (spec: MapSpec) =>
   JSON.stringify([spec.seed, spec.template, spec.mapSize]);

@@ -1,0 +1,209 @@
+import type { RecipeDef } from "../mapdefs/def";
+import type { RecipePoint } from "../mapdefs/schema";
+import { terrainNoise } from "../maps";
+import { cell, sizeScale, STRIDE, Tiles, type Terrain, type World } from "./model";
+import { placeSiteResources } from "./site";
+
+type Point = Readonly<{ x: number; z: number }>;
+type Segment = Point & { dx: number; dz: number; lengthSquared: number };
+type Dimensions = Readonly<{ width: number; height: number }>;
+
+const square = (value: number) => value * value;
+const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
+function smooth(value: number) {
+  const t = clamp(value, 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+function segments(points: Point[], closed = false) {
+  const edges: Segment[] = [];
+  const count = closed ? points.length : points.length - 1;
+  for (let i = 0; i < count; i++) {
+    const { x, z } = points[i];
+    const next = points[(i + 1) % points.length];
+    const dx = next.x - x, dz = next.z - z;
+    const lengthSquared = square(dx) + square(dz);
+    if (lengthSquared > 0) edges.push({ x, z, dx, dz, lengthSquared });
+  }
+  return edges;
+}
+
+function field(edges: Segment[], x: number, z: number, signed = false) {
+  let nearest = Infinity, inside = false;
+  for (const edge of edges) {
+    const px = x - edge.x, pz = z - edge.z;
+    const t = clamp((px * edge.dx + pz * edge.dz) / edge.lengthSquared, 0, 1);
+    nearest = Math.min(nearest, square(px - edge.dx * t) + square(pz - edge.dz * t));
+    if (signed && (edge.z > z) !== (edge.z + edge.dz > z) && px < (edge.dx * pz) / edge.dz)
+      inside = !inside;
+  }
+  return Math.sqrt(nearest) * (signed && !inside ? -1 : 1);
+}
+
+function pointOnLine(edges: Segment[], fraction: number): Point {
+  const lengths = edges.map((edge) => Math.sqrt(edge.lengthSquared));
+  let remaining = lengths.reduce((sum, length) => sum + length, 0) * fraction;
+  for (const [i, edge] of edges.entries()) {
+    if (remaining <= lengths[i] || i === edges.length - 1) {
+      const t = clamp(remaining / lengths[i], 0, 1);
+      return { x: edge.x + edge.dx * t, z: edge.z + edge.dz * t };
+    }
+    remaining -= lengths[i];
+  }
+  throw new Error("Map recipe line has no edges.");
+}
+
+function clearSite(tiles: Tiles, size: Dimensions, centre: Point, radius: number) {
+  const { x, z } = centre;
+  const height = tiles.elevation[cell(x, z)];
+  for (let j = Math.max(0, z - radius); j <= Math.min(size.height - 1, z + radius); j++)
+    for (let i = Math.max(0, x - radius); i <= Math.min(size.width - 1, x + radius); i++) {
+      const index = cell(i, j), distance = square(i - x) + square(j - z);
+      if (distance >= square(radius) || tiles.depth[index] > 0) continue;
+      const blend = smooth(distance / square(radius));
+      tiles.elevation[index] = height + (tiles.elevation[index] - height) * blend;
+      if (blend < 0.8) tiles.setGround(index, "meadow");
+    }
+}
+
+export function rasterizeRecipe(
+  def: RecipeDef, options: { seed: number; size?: Dimensions },
+) {
+  const { recipe } = def;
+  const { seed, size = def.size } = options;
+  const { width, height } = size;
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) ||
+      width < 3 || width > STRIDE || height < 3 || height * STRIDE > 0x7fffffff)
+    throw new RangeError(`Invalid recipe dimensions ${width} × ${height}.`);
+
+  const shortSide = Math.min(width, height);
+  const reliefScale = 1 - recipe.seaLevel;
+  const topographyScale = sizeScale({ width });
+  const project = ([x, z]: RecipePoint): Point => ({ x: x * (width - 1), z: z * (height - 1) });
+  const projectCell = (point: RecipePoint) => {
+    const { x, z } = project(point);
+    return { x: Math.round(x), z: Math.round(z) };
+  };
+  const coast = recipe.land.map(({ points }) => segments(points.map(project), true));
+  const lakes = recipe.lakes.map(({ points }) => segments(points.map(project), true));
+  const ridges = recipe.ridges.map(({ points, height, width }) => ({
+    edges: segments(points.map(project)), height, radius: Math.max(1, width * shortSide),
+  }));
+  const rivers = recipe.rivers.map(({ points, width, fords }) => {
+    const edges = segments(points.map(project));
+    return { edges, radius: Math.max(0.75, width * shortSide / 2), fords: fords.map((at) => pointOnLine(edges, at)) };
+  });
+  const passes = recipe.passes.map(project);
+  const biomes = recipe.zones.flatMap(({ name, points }) => {
+    const biome = recipe.biomes.find(({ zone }) => zone === name);
+    return biome ? [{ ...biome, edges: segments(points.map(project), true) }] : [];
+  });
+
+  const tiles = new Tiles(STRIDE * height);
+  const channels = new Uint8Array(tiles.length);
+  const beach = new Uint8Array(tiles.length);
+  const shoreBand = Math.max(1.4, shortSide * 0.008);
+  const shallows = Math.max(4, shortSide * 0.035);
+  const passRadius = Math.max(2, shortSide * 0.025);
+  const noiseScale = 48 / shortSide;
+  for (let z = 0; z < height; z++)
+    for (let x = 0; x < width; x++) {
+      const at = cell(x, z);
+      let shore = -Infinity;
+      for (const edges of coast) shore = Math.max(shore, field(edges, x, z, true));
+      for (const edges of lakes) shore = Math.min(shore, -field(edges, x, z, true));
+      if (shore <= 0) {
+        tiles.depth[at] = 0.04 + 0.96 * smooth(-shore / shallows);
+        continue;
+      }
+
+      let ridge = 0;
+      for (const { edges, height, radius } of ridges) {
+        const strength = smooth(1 - field(edges, x, z) / radius);
+        ridge = Math.max(ridge, height * strength);
+      }
+      for (const pass of passes) {
+        const distance = Math.sqrt(square(x - pass.x) + square(z - pass.z));
+        ridge *= 0.12 + 0.88 * smooth(distance / passRadius);
+      }
+      const u = x * noiseScale, v = z * noiseScale;
+      const warpX = terrainNoise(u * 0.4, v * 0.4, seed ^ 87);
+      const warpZ = terrainNoise(u * 0.4, v * 0.4, seed ^ 171);
+      const detail = terrainNoise(u + 2 * warpX, v + 2 * warpZ, seed ^ 919);
+      const aboveSea = (6 + detail * 13 + ridge * 85) * reliefScale * topographyScale;
+      let elevation = aboveSea * smooth(shore / (shoreBand * 3));
+
+      let riverGround: Terrain | undefined;
+      for (const { edges, radius, fords } of rivers) {
+        const distance = field(edges, x, z);
+        elevation *= 0.12 + 0.88 * smooth((distance - radius) / (radius * 2));
+        if (distance > radius) continue;
+        channels[at] = 255;
+        const crossing = fords.some((p) => square(x - p.x) + square(z - p.z) <= square(radius + 1));
+        riverGround = crossing ? "bridge" : (riverGround ?? "river");
+      }
+      if (riverGround) {
+        tiles.setGround(at, riverGround);
+        tiles.depth[at] = 0.35;
+        continue;
+      }
+      tiles.elevation[at] = elevation;
+      tiles.depth[at] = 0;
+      tiles.fertility[at] = 0.72 + detail * 0.55;
+      beach[at] = Number(shore <= shoreBand);
+    }
+
+  for (let z = 0; z < height; z++)
+    for (let x = 0; x < width; x++) {
+      const at = cell(x, z);
+      if (tiles.depth[at] > 0) continue;
+      if (beach[at]) {
+        tiles.setGround(at, "beach");
+        continue;
+      }
+      const dx = tiles.elevation[cell(Math.min(width - 1, x + 1), z)] -
+        tiles.elevation[cell(Math.max(0, x - 1), z)];
+      const dz = tiles.elevation[cell(x, Math.min(height - 1, z + 1))] -
+        tiles.elevation[cell(x, Math.max(0, z - 1))];
+      const slope = square(dx) + square(dz);
+      const biome = biomes.find(({ edges }) => field(edges, x, z, true) >= 0);
+      const mix = terrainNoise(x * noiseScale, z * noiseScale, seed ^ 13);
+      const rock = biome?.rock ?? 0.05;
+      const forest = biome?.forest ?? 0.35;
+      const ground = slope > 16 || tiles.elevation[at] > 37 * topographyScale || mix < rock
+        ? "rock"
+        : mix > 1 - forest ? "forest" : "meadow";
+      tiles.setGround(at, ground);
+    }
+
+  const objectives = recipe.objectives.map(({ at }, index) => {
+    const { x, z } = projectCell(at);
+    const target = cell(x, z);
+    if (tiles.ground(target) === "river")
+      throw new Error(`Map recipe objectives[${index}].at is on water.`);
+    return target;
+  });
+  const capital = objectives[Math.max(0, recipe.objectives.findIndex(({ capital }) => capital))];
+  const reserved = new Set(objectives);
+  const clearRadius = Math.round(clamp(shortSide / 64, 4, 22));
+
+  const sites = recipe.sites.map(({ at, name }, index) => {
+    const point = projectCell(at);
+    const { x, z } = point;
+    const footprint = [cell(x, z), cell(x + 1, z + 1), cell(x - 1, z), cell(x, z + 1), cell(x + 1, z)];
+    if (x < 1 || x >= width - 1 || z >= height - 1 ||
+        footprint.some((at) => tiles.depth[at] > 0 || reserved.has(at)))
+      throw new Error(`Map recipe sites[${index}].at needs dry, unoccupied ground for its resources.`);
+    footprint.forEach((at) => reserved.add(at));
+    const river = rivers.some(({ edges, radius }) => field(edges, x, z) <= radius + clearRadius);
+    return { at: cell(x, z), name, river, road: false, point };
+  });
+  for (const { point } of sites) clearSite(tiles, size, point, clearRadius);
+  const world: World = {
+    width, height, seed, template: def.id, climateType: def.climate, tiles, capital, objectives,
+    sites: sites.map(({ point: { x, z }, ...site }) => ({
+      ...site, ...placeSiteResources(tiles, x, z, tiles.elevation[site.at]),
+    })),
+  };
+  return { world, channels };
+}

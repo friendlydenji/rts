@@ -125,12 +125,14 @@ Gates on this side's order:
 
   - Result: The 1536 × 1280 preview passed all 12 zoom inputs on AMD Renoir. One run recorded 19.0 ms median, 21.9 ms p95, and 45 median draw calls near the start, with 1930 calls at overview. See `.tmp/country-maps/t6/rectangular-zoom.log`. All 12 legacy template and size combinations matched the baseline overview pixel for pixel. Four live River Basin scenes also matched. Minimap and parchment click mapping passed on wide and tall rectangles.
 
-- [ ] **T7 Recipe format, schema and rasterizer**
+- [x] **T7 Recipe format, schema and rasterizer**
   - Define the portable JSON recipe (see plan "Data model"), `src/mapdefs/schema.ts` strict validator (fixed key list, coordinates in 0..1, known `version`), the `.ts` `MapDef` that imports a recipe, and the rasterizer pipeline from plan.md with smooth site clearing and the shared site-resource placement.
   - Prove JSON import works in all four runtimes: `tsc` (add `resolveJsonModule` to `tsconfig.json` if needed), `tsx` tests, the esbuild server and worker bundles, and Vite. If one fails, load through `JSON.parse` behind the same schema check.
   - Determinism rules: no `Math.sin/hypot` in the rasterizer path unless proven identical across Node and browser.
   - Done when: a 64 x 96 fixture recipe yields identical fingerprint twice; coast, ridge, river and lake each have a unit test; invalid recipes (unknown key, coordinate outside 0..1, unknown version) are rejected with a message naming the field; a 1536 x 1280 fixture generates within the generation budget; the fixture loads in all four runtimes.
   - Verify: `node --import tsx --test tests/recipe.test.ts`, then `ALL`.
+
+  - Result: Eight recipe cases passed. TypeScript, tsx, the compiled esbuild server and worker, and the Vite worker bundle passed. The Vite worker was executed in a Node VM for generation and rectangular terrain transfer. Its 64 × 96 packed bytes match tsx and the compiled Node worker. Three 1536 × 1280 worker runs took 0.744–0.752 s including packing and worker startup. All 12 legacy template and size fingerprints match the pre-T7 baseline. Build, test, and rooms passed. No browser was launched.
 
 - [ ] **T7b Bake export**
   - Add `scripts/bake.ts` and `"bake": "node --import tsx scripts/bake.ts"` to `package.json`. Usage: `npm run bake -- <mapId> --size WxH [--seed n] [--out dir]`. It reuses the rasterizer and writes `height16.raw`, the mask files and `bake.json` as described in plan "Data model". Any integer size is accepted (`2^n + 1` included); a clear error for sizes below 33 or above the world limit.

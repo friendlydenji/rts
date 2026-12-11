@@ -1,3 +1,6 @@
+import { mapDef } from "../mapdefs";
+import { rasterizeRecipe } from "./raster";
+import { placeSiteResources } from "./site";
 import {
   FOUNDING_SITES,
   ISLAND_OBJECTIVES,
@@ -20,6 +23,8 @@ export function makeWorld(
   template: string,
   size = MAP_SIZES[0] as number,
 ): World {
+  const def = mapDef(template);
+  if (def.kind === "recipe") return rasterizeRecipe(def, { seed }).world;
   const rng = random(seed),
     tiles = new Tiles(size * STRIDE);
   const layout = MAPS[template as keyof typeof MAPS] ?? MAPS["River Basin"];
@@ -159,10 +164,6 @@ export function makeWorld(
     const z = scaled(baseZ);
     x += Math.floor(rng() * 3) - 1;
     const at = cell(x, z);
-    const water = cell(x + 1, z + 1),
-      wood = cell(x - 1, z),
-      stone = cell(x, z + 1),
-      forage = cell(x + 1, z);
     const settlementHeight = tiles.elevation[at];
     for (let dz = -16; dz <= 16; dz++)
       for (let dx = -16; dx <= 16; dx++) {
@@ -187,13 +188,6 @@ export function makeWorld(
             (tiles.elevation[near] - settlementHeight) * margin * margin;
         }
       }
-    tiles.setGround(at, "meadow");
-    tiles.setGround(water, "river");
-    tiles.elevation[water] = settlementHeight - 0.15;
-    tiles.depth[water] = 0.12;
-    tiles.setGround(wood, "forest");
-    tiles.setGround(stone, "rock");
-    tiles.setGround(forage, "field");
     return {
       at,
       name,
@@ -201,10 +195,7 @@ export function makeWorld(
         layout.climate === "Tropical" ||
         Math.abs(x - mid - bend(z)) <= scaled(8),
       road: layout.landform !== "Archipelago" && (baseZ <= 10 || baseZ >= 23),
-      water,
-      wood,
-      stone,
-      forage,
+      ...placeSiteResources(tiles, x, z, settlementHeight),
     };
   });
   const capitalZ = scaled(14);
