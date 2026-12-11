@@ -1,10 +1,7 @@
-import { goodsOn, jobsOn, workshopProducts } from "../../src/mapdefs";
 import {
-  MODES,
-  MATCH_MINUTES,
-  MAP_SIZES,
-  TEMPLATES,
-} from "../../src/world";
+  goodsOn, jobsOn, MAP_CHOICES, mapDef, mapModes, maxPlayers, seatLimit, workshopProducts,
+} from "../../src/mapdefs";
+import { MATCH_MINUTES, MAP_SIZES } from "../../src/world";
 import type { World } from "../../src/world";
 import type { Snapshot } from "../../src/sim";
 import {
@@ -33,8 +30,10 @@ export type PanelState = {
   formation?: string;
 };
 
-export function landing(ui: PanelState) {
+export function landing(ui: PanelState, canResume = false) {
   const { world, setup } = ui;
+  const def = mapDef(world.template);
+  const seats = seatLimit({ template: def.id, mapSize: world.width, solo: setup === "solo" });
   return (
     `<h1>Campaign desk</h1><div class="setup-tabs">${(
       ["create", "join", "solo"] as const
@@ -49,18 +48,18 @@ export function landing(ui: PanelState) {
     (setup === "join"
       ? input("code", "Room code", "", "text") +
         button("join", "Join room", "primary")
-      : `<p>${h(world.template)} · ${h(world.climateType)} · ${world.width} × ${world.height}</p>` +
-        select("mode", "Victory condition", MODES) +
-        select("template", "Map", TEMPLATES) +
-        select(
+      : select("template", "Map", MAP_CHOICES, def.id) +
+        (def.kind === "procedural" ? select(
           "mapSize",
           "Map size",
-          MAP_SIZES.map((size, i) => [
+          MAP_SIZES.map((size) => [
             String(size),
-            size + " × " + size + " · up to " + [2, 4, 8][i] + " players",
+            size + " × " + size + " · up to " + maxPlayers(def.id, size) + " players",
           ]),
           String(world.width),
-        ) +
+        ) : "") +
+        `<p id="map-card">${world.width} × ${world.height} · ${seats} ${seats === 1 ? "seat" : "seats"}<br>${def.rules.guns ? "Guns allowed" : "Guns disabled"} · ${def.rules.cliffs ? "Cliffs block travel" : "Cliffs passable"}</p>` +
+        select("mode", "Victory condition", mapModes(def)) +
         '<details id="campaign-settings"><summary>Campaign settings</summary>' +
         select(
           "minutes",
@@ -84,7 +83,7 @@ export function landing(ui: PanelState) {
           ui.setup === "solo" ? "Start solo setup" : "Create room",
           "primary",
         )) +
-    (sessionStorage.getItem("march-token")
+    (canResume
       ? button("resume", "Resume seat")
       : "")
   );

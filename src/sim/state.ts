@@ -6,7 +6,6 @@ import {
   GENERATION,
   MAP_SIZES,
   MATCH_MINUTES,
-  MODES,
   TRAINING_STEP,
   YEAR,
   dist,
@@ -19,7 +18,7 @@ import {
   type Stock,
   type World,
 } from "../world";
-import { findMapDef, MAP_IDS, seatLimit, validMapSize, workshopProducts } from "../mapdefs";
+import { findMapDef, MAP_IDS, mapModes, seatLimit, validMapSize, workshopProducts } from "../mapdefs";
 import { serviceSummary } from "./service-summary";
 import { port } from "./systems/territory";
 
@@ -176,7 +175,7 @@ export function roomOptions(o: Partial<Options>): Options {
   if (authored)
     need(Number.isInteger(def.seats) && def.seats >= 1 && def.seats <= 8 &&
       def.seats <= def.recipe.sites.length, "Invalid map seat count.");
-  const modes = authored && def.recipe.objectives.length === 0 ? [MODES[1]] as const : MODES;
+  const modes = mapModes(def);
   const opts = {
     mode: choose(o.mode ?? modes[0], modes),
     template: def.id,

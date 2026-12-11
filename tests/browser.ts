@@ -1,5 +1,6 @@
 import { chromium, firefox, webkit } from "playwright-core";
 import { PerspectiveCamera, Vector3 } from "three";
+import { manySitesFixture } from "../src/mapdefs/many-sites-fixture";
 import { makeWorld, xy } from "../src/world";
 import { Landscape } from "../web/render/three/landscape";
 import assert from "node:assert/strict";
@@ -18,9 +19,10 @@ const browser = await { chromium, firefox, webkit }[engine].launch(
           "--disable-dev-shm-usage",
         ],
       }
-    : {},
+    : engine === "firefox" ? { firefoxUserPrefs: { "webgl.force-enabled": true } } : {},
 );
-try {
+
+async function checkLegacyRooms() {
   const a = await browser.newPage({ viewport: { width: Number(process.env.VIEW_WIDTH ?? 1320), height: Number(process.env.VIEW_HEIGHT ?? 850) } }),
     b = await browser.newPage({ viewport: { width: 1100, height: 760 } });
   const errors: string[] = [];
@@ -223,6 +225,81 @@ try {
   console.log(
     `Two isolated ${engine} ${browser.version()} sessions rendered the map, founded settlements, assigned workers, previewed and placed a district, dispatched a civilian group and agreed on the winner.`,
   );
+}
+async function checkRecipeRoom() {
+  const host = await browser.newPage({ viewport: { width: 1320, height: 850 } });
+  const guest = await browser.newPage({ viewport: { width: 1100, height: 760 } });
+  const errors: string[] = [];
+  try {
+    for (const page of [host, guest]) {
+      page.on("pageerror", (error) => errors.push(error.message));
+      page.setDefaultTimeout(Number(process.env.CHECK_TIMEOUT ?? 22000));
+      await page.goto(url);
+      await page.locator("#map canvas").waitFor();
+    }
+
+    await host.locator("#lord").fill("Alder");
+    await host.locator("#mapSize").selectOption("576");
+    await host.locator("#atlas h2").filter({ hasText: "576 × 576" }).waitFor();
+    const recipeCard = async (seats: string) => {
+      await host.locator("#atlas h2").filter({ hasText: "Founding Grounds · 128 × 160" }).waitFor();
+      assert.equal(await host.locator("#template").inputValue(), manySitesFixture.id);
+      assert.equal(await host.locator("#mapSize").count(), 0);
+      const card = await host.locator("#map-card").innerText();
+      assert.ok(card.includes(`128 × 160 · ${seats}`));
+      assert.match(card, /Guns disabled · Cliffs passable/);
+    };
+    let resumePreview = () => {};
+    const delay = new Promise<void>((resolve) => { resumePreview = resolve; });
+    await host.route("**/assets/map-worker-*.js", async (route) => {
+      await delay;
+      await route.continue();
+    }, { times: 1 });
+    await host.locator("#template").selectOption(manySitesFixture.id);
+    await host.getByRole("button", { name: "Solo Dev Test", exact: true }).click();
+    resumePreview();
+    await recipeCard("1 seat");
+    await host.getByRole("button", { name: "Create campaign", exact: true }).click();
+    await recipeCard("6 seats");
+    await host.locator("#template").selectOption("River Basin");
+    await host.locator("#atlas h2").filter({ hasText: "River Basin · 576 × 576" }).waitFor();
+    assert.equal(await host.locator("#mapSize").inputValue(), "576");
+    await host.locator("#template").selectOption(manySitesFixture.id);
+    await recipeCard("6 seats");
+    assert.equal(await host.locator("#lord").inputValue(), "Alder");
+    if (process.env.RECIPE_PREVIEW)
+      await host.screenshot({ path: process.env.RECIPE_PREVIEW });
+
+    await host.getByRole("button", { name: "Create room" }).click();
+    const code = await host.locator(".code").innerText();
+    await guest.getByRole("button", { name: "Join by code" }).click();
+    await guest.locator("#lord").fill("Birch");
+    await guest.locator("#code").fill(code);
+    await guest.getByRole("button", { name: "Join room" }).click();
+    for (const [page, site] of [[host, 0], [guest, 13]] as const) {
+      await page.locator("#atlas h2").filter({ hasText: "Founding Grounds · 128 × 160" }).waitFor();
+      assert.equal(await page.locator("[data-site]").count(), 14);
+      await page.locator(`[data-site="${site}"]`).click();
+      await page.locator('[data-action="claim"]').click();
+    }
+    await host.getByText("Birch · Homestead 14", { exact: true }).waitFor();
+    await host.locator('[data-action="start"]').click();
+    for (const page of [host, guest]) {
+      await page.locator("#minimap").waitFor({ state: "visible" });
+      await page.locator("#realm-view").click();
+      await page.getByText("Work assignments").waitFor();
+    }
+    assert.deepEqual(errors, []);
+    console.log(`Fixed-size recipe lobby created, joined and started a 128 × 160 game in ${engine} ${browser.version()}.`);
+  } finally {
+    await host.close();
+    await guest.close();
+  }
+}
+
+try {
+  if (process.env.BROWSER_SCENARIO !== "recipe") await checkLegacyRooms();
+  await checkRecipeRoom();
 } finally {
   await browser.close();
 }

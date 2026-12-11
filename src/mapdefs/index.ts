@@ -1,5 +1,5 @@
 import { MAPS } from "../maps";
-import { GOODS, JOBS, MAP_SIZES, sizeScale, TEMPLATES, TROOPS, type World } from "../world/model";
+import { GOODS, JOBS, MAP_SIZES, MODES, sizeScale, TEMPLATES, TROOPS, type World } from "../world/model";
 import type { MapDef, RecipeDef } from "./def";
 import { manySitesFixture } from "./many-sites-fixture";
 import { recipeFixture } from "./recipe-fixture";
@@ -24,7 +24,7 @@ const legacy = (
   look,
 });
 
-/** Every map the lobby can offer. Each legacy template is a procedural definition. */
+/** Legacy procedural templates. Authored maps have their own fixed dimensions. */
 export const MAP_DEFS: Record<LegacyName, MapDef> = {
   "River Basin": legacy(
     "River Basin",
@@ -57,6 +57,15 @@ const recipes = new Map<string, RecipeDef>([
   [recipeFixture.id, recipeFixture],
   [manySitesFixture.id, manySitesFixture],
 ]);
+
+export const mapTitle = (def: MapDef) => def.kind === "recipe" ? def.recipe.name : def.id;
+export const MAP_CHOICES: readonly [string, string][] = [
+  ...MAP_IDS.map((id): [string, string] => [id, mapTitle(MAP_DEFS[id])]),
+  ...Array.from(recipes, ([id, def]): [string, string] => [id, mapTitle(def)]),
+];
+
+export const mapModes = (def: MapDef) =>
+  def.kind === "recipe" && def.recipe.objectives.length === 0 ? [MODES[1]] as const : MODES;
 
 export const findMapDef = (template: string): MapDef | undefined =>
   recipes.get(template) ??

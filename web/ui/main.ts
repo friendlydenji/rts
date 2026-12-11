@@ -7,6 +7,8 @@ import { qualityFromParam } from "../core/quality";
 import { Session } from "../core/session";
 import { MapCommands } from "./commands";
 import { YEAR, seasonAt, MAP_SIZES, TEMPLATES, climate } from "../../src/world";
+import { mapDef, mapTitle } from "../../src/mapdefs";
+import { mapDimensions } from "../../src/world/transfer";
 import type { Snapshot, Action } from "../../src/sim";
 import { button, clock, coords, el, h, input, num, select, val } from "./ui";
 import { campaign, landing, lobby, type PanelState } from "./panels";
@@ -18,6 +20,7 @@ let room: Room | undefined,
   unit = "",
   land = -1;
 let revision = 0;
+let legacySize: number = MAP_SIZES[0];
 let world: import("../../src/world").World, session: Session | undefined;
 let msgTimer: number,
   joining = false,
@@ -113,6 +116,11 @@ function attach(r: Room) {
   });
   r.send("sync");
 }
+function setupMapSpec() {
+  const spec = { seed: num("seed"), template: val("template"), mapSize: legacySize };
+  return { ...spec, mapSize: mapDimensions(spec).width };
+}
+
 async function connect(op: string) {
   if (joining) return;
   joining = true;
@@ -127,13 +135,11 @@ async function connect(op: string) {
         op === "create"
           ? await client.create("march", {
               name,
-              mapSize: num("mapSize"),
+              ...setupMapSpec(),
               population: num("pop"),
               minutes: num("minutes"),
               solo: val("roomType") === "solo",
               mode: val("mode"),
-              template: val("template"),
-              seed: num("seed"),
             })
           : await client.joinById(val("code").trim(), { name }),
       );
@@ -164,7 +170,7 @@ function campaignPanel(v: Snapshot) {
 }
 let signature = "";
 let lastPanel = "";
-function render() {
+function render(refreshSetup = false) {
   const panel = el("#panel"),
     phase = !s ? "landing" : !s.active ? "lobby" : s.ended ? "end" : "play";
   const sig = phase + tab + unit + String(connected) + "/" + s?.realm?.town;
@@ -202,7 +208,7 @@ function render() {
     preserve &&
     panel.contains(document.activeElement) &&
     document.activeElement?.matches("input,select");
-  if (!editing) {
+  if (!editing || refreshSetup) {
     const markup =
       !connected && s
         ? "<h2>Connection lost</h2><p>Your existing orders continue.</p>" +
@@ -211,13 +217,14 @@ function render() {
           ? s.active
             ? campaignPanel(s)
             : lobby(s, panelState())
-          : landing(panelState());
+          : landing(panelState(), Boolean(sessionStorage.getItem("march-token")));
     if (markup !== lastPanel || !preserve) {
       panel.innerHTML = markup;
       lastPanel = markup;
     }
   }
   for (const [id, value] of existing) {
+    if (refreshSetup && (id === "template" || id === "mapSize")) continue;
     const e = document.getElementById(id) as
       | HTMLInputElement
       | HTMLSelectElement
@@ -257,7 +264,7 @@ function render() {
       ? h(s.realm.weather) + " · Next season " + h(s.realm.forecast)
       : world.climateType + " climate") +
     "</div><h2>" +
-    h(world.template) +
+    h(mapTitle(mapDef(world.template))) +
     " · " +
     world.width +
     " × " +
@@ -297,16 +304,17 @@ el("#panel").addEventListener("change", (e) => {
   }
   if (!s && t.id === "roomType") render();
   if (!room && ["seed", "template", "mapSize"].includes(t.id)) {
+    if (t.id === "mapSize") legacySize = num("mapSize");
     const request = ++revision;
-    void loadMap({
-      seed: num("seed"),
-      template: val("template"),
-      mapSize: num("mapSize"),
-    })
+    void loadMap(setupMapSpec())
       .then((map) => {
         if (request !== revision || room) return;
+        if (world !== map.world) {
+          land = -1;
+          selected = -1;
+        }
         world = map.world;
-        render();
+        render(true);
       })
       .catch(() => {
         if (request === revision) toast("Could not load this map.");

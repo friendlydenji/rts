@@ -163,10 +163,12 @@ Gates on this side's order:
 
   - Result: A 128 × 160 recipe supports 14 founding sites, 6 seats, and 12 objectives. Tests claim the highest site index, capture the twelfth objective, score all objectives, and verify the lobby markup, realm views, and minimap markers. An objective-free Conquest fixture also passed. Six WebSocket clients joined a room on the recipe map, verified the transferred terrain, and agreed on the result. Build and the full test suite passed.
 
-- [ ] **T11 Lobby and docs for fixed-size maps**
+- [x] **T11 Lobby and docs for fixed-size maps**
   - Lobby lists legacy and country maps; the card shows size, seats and flags; map-size selector hidden for recipe maps; preview regenerates through the existing worker path.
   - Done when: a fixture recipe map can be created, joined and started in a room; `check:browser` extended to start one.
   - Verify: `ALL && npm run check:browser`.
+
+  - Result: The creation form lists procedural and recipe maps, shows dimensions, seats, and rule flags, and restores the previous procedural size when switching back. The existing terrain worker refreshes the preview. In headless Firefox, two clients created, joined, and started the fixed-size 128 × 160 fixture. The test also covers switching setup tabs while terrain is loading. Build, the full test suite, and room checks passed.
 
 ## Phase 2: maps (one per task, in this order)
 

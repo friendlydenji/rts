@@ -16,7 +16,7 @@ Open [the game on this computer](http://127.0.0.1:2574). To host on your LAN, st
 
 ## Start a campaign
 
-1. Enter a name, choose the map, map seed, starting population, and victory condition, then select **Create room**. Other players open the same server, enter the room code, and select **Join room**.
+1. Enter a name and choose the map, seed, starting population, and victory condition. The map card shows dimensions, seats, and terrain rules. Choose a size for a procedural map. Recipe maps have a fixed size. Select **Create room**, then share the room code with players using **Join room**.
 2. Each player selects a distinct site and clicks **Claim selected land**. The host clicks **Begin campaign**.
 3. In **Realm → People**, assign water carriers and foragers (or fishers) first, followed by woodcutters, masons, builders, and farmers. In **Realm → Production**, select open ground near the settlement, sow seed, and set how much of the harvest to eat. Farmers must reach the field to grow the crop.
 4. In **Battlefield**, click the settlement and choose **Build**. Place a smithy to make arms and barracks to train recruits. Choose **March**, select people and supplies, then right-click a reachable destination.
@@ -66,7 +66,7 @@ npm run check:zoom
 npm run check:render
 ```
 
-Set `GAME_URL` for another server or `CHROME_BIN` for another Chrome executable. Set `CHECK_TIMEOUT` (milliseconds, default 22000) if the browser check times out on a slow machine. The default Chrome path on Linux is `/opt/google/chrome/chrome`. The room check connects up to eight independent WebSocket clients. The browser check plays a two-player campaign and a solo session.
+Set `GAME_URL` for another server or `CHROME_BIN` for another Chrome executable. Set `CHECK_TIMEOUT` (milliseconds, default 22000) if the browser check times out on a slow machine. The default Chrome path on Linux is `/opt/google/chrome/chrome`. The room check connects up to eight independent WebSocket clients. The browser check plays a legacy two-player campaign, a solo session, and a fixed-size recipe room. Set `BROWSER_SCENARIO=recipe` to run the recipe room check by itself.
 
 For Firefox and WebKit, install the corresponding Playwright browsers, then run the same browser check.
 
