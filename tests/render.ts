@@ -4,7 +4,9 @@ import { MAP_SIZES, STRIDE, TEMPLATES, makeWorld, route, xy } from "../src/world
 
 // Plays a solo campaign, sends parties on long marches and reports how much work
 // the browser does per second while they move. Needs a running server.
-const url = process.env.GAME_URL ?? "http://127.0.0.1:2574";
+const url = new URL(process.env.GAME_URL ?? "http://127.0.0.1:2574");
+url.searchParams.set("stats", "");
+if (process.env.GLIDE) url.searchParams.set("glide", process.env.GLIDE);
 const SECONDS = Number(process.env.SECONDS ?? 12);
 const PARTIES = Number(process.env.PARTIES ?? 3);
 const SEED = 76392;
@@ -57,9 +59,7 @@ try {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.setDefaultTimeout(22000);
-  await page.goto(
-    url + "?stats" + (process.env.GLIDE ? "&glide=" + process.env.GLIDE : ""),
-  );
+  await page.goto(url.href);
   await page.locator("#map canvas").waitFor();
   await page
     .getByRole("button", { name: "Solo Dev Test", exact: true })
@@ -119,6 +119,10 @@ try {
     const delta = (key) => end[key] - start[key];
     return {
       seconds,
+      quality: end.quality,
+      pixelRatio: end.pixelRatio,
+      bufferPixels: end.bufferPixels,
+      shadowUpdates: delta("shadowUpdates"),
       updates: delta("updates"),
       updateMsPerSecond: delta("updateMs") / seconds,
       rebuilds: delta("rebuilds"),

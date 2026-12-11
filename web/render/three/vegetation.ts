@@ -5,7 +5,8 @@ import { cell, random, sizeScale, STRIDE } from "../../../src/world";
 import type { Landscape } from "./landscape";
 
 const WIDTH = 24;
-const RANGE = 168;
+export const fullVegetationRange = { trees: 168, shadows: 76 };
+type VegetationRange = Readonly<typeof fullVegetationRange>;
 interface Grove {
   x: number;
   z: number;
@@ -208,7 +209,7 @@ export class Vegetation {
     grove.shadow.frustumCulled = false;
     this.group.add(mesh, grove.shadow);
   }
-  update(camera: T.PerspectiveCamera, winter: boolean) {
+  update(camera: T.PerspectiveCamera, winter: boolean, range: VegetationRange = fullVegetationRange) {
     this.material.uniforms.winter.value = Number(winter);
     camera.updateMatrixWorld();
     this.projection.multiplyMatrices(
@@ -221,7 +222,7 @@ export class Vegetation {
     for (const grove of this.groves) {
       const distance = grove.bounds.distanceToPoint(camera.position);
       const visible =
-        distance < RANGE && this.frustum.intersectsBox(grove.bounds);
+        distance < range.trees && this.frustum.intersectsBox(grove.bounds);
       if (visible && !grove.mesh) {
         if (built >= 4) {
           pending = true;
@@ -231,7 +232,7 @@ export class Vegetation {
         built++;
       }
       if (grove.mesh) grove.mesh.visible = visible;
-      if (grove.shadow) grove.shadow.visible = visible && distance < 76;
+      if (grove.shadow) grove.shadow.visible = visible && distance < range.shadows;
     }
     return pending;
   }

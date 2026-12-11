@@ -1,7 +1,7 @@
 import { mapLimit, nearLimit, overview, translate } from "../../core/camera";
 import { townsAt } from "../../core/pick";
 import type { GroundPoint, ScreenPoint } from "../../core/types";
-import { Vegetation, cropGeometry, seedbedMaterial } from "./vegetation";
+import { Vegetation, cropGeometry, fullVegetationRange, seedbedMaterial } from "./vegetation";
 import { Landscape } from "./landscape";
 import { buildCrowd, FIGURE_SCALE, type Crowd } from "./crowd";
 import { actorsReady, loadActors } from "./actors";
@@ -19,6 +19,15 @@ import { UnitLayer, type UnitSpec } from "./units";
 import * as T from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { random, xy, type World } from "../../../src/world";
+
+const qualitySettings = {
+  high: { pixelCap: 1.35, shadowInterval: 60, vegetation: fullVegetationRange },
+  low: { pixelCap: 0.77, shadowInterval: 180, vegetation: { trees: 96, shadows: 44 } },
+} satisfies Record<Quality, {
+  pixelCap: number;
+  shadowInterval: number;
+  vegetation: typeof fullVegetationRange;
+}>;
 
 type Mover = {
   group: T.Group;
@@ -72,6 +81,7 @@ export class ThreeRenderer implements RenderPort {
     frames: 0,
     renderMs: 0,
     glides: 0,
+    shadowUpdates: 0,
   };
   private lastMode = "";
   private readonly drawnMovers = new Map<string, Mover>();
@@ -131,7 +141,7 @@ export class ThreeRenderer implements RenderPort {
     cereal.colorSpace = T.SRGBColorSpace;
     this.build.cropMaterial.map = cereal;
     this.build.cropMaterial.alphaTest = 0.54;
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.35));
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, qualitySettings.high.pixelCap));
     this.renderer.setClearColor(0x102525);
     this.renderer.toneMapping = T.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.02;
@@ -273,7 +283,8 @@ export class ThreeRenderer implements RenderPort {
       }
       previousFrame = now;
       previousFrameDrew = false;
-      const pixelRatio = this.quality === "low" ? Math.min(movingRatio, 0.77) : movingRatio;
+      const quality = qualitySettings[this.quality];
+      const pixelRatio = Math.min(movingRatio, quality.pixelCap);
       if (this.renderer.getPixelRatio() !== pixelRatio) {
         this.renderer.setPixelRatio(pixelRatio);
         this.dirty = true;
@@ -287,9 +298,14 @@ export class ThreeRenderer implements RenderPort {
         const hidden = this.chartOpacity >= 0.999;
         const pending = hidden
           ? false
-          : this.woodland?.update(this.viewCamera, this.winter);
+          : this.woodland?.update(this.viewCamera, this.winter, quality.vegetation);
         const drawStart = performance.now();
-        if (!hidden) this.renderer.render(this.scene, this.viewCamera);
+        if (!hidden) {
+          const shadows = this.renderer.shadowMap;
+          const requested = shadows.needsUpdate;
+          this.renderer.render(this.scene, this.viewCamera);
+          if (requested && !shadows.needsUpdate) this.counters.shadowUpdates++;
+        }
         this.counters.renderMs += performance.now() - drawStart;
         if (this.inputHandlers.size) this.emit({ kind: "camera", state: this.camera() });
         if (pending) this.dirty = true;
@@ -1025,7 +1041,7 @@ export class ThreeRenderer implements RenderPort {
       if (this.lastMode)
         this.followCommand();
       // The shadow map is only redrawn on request; a few times a second is enough.
-      if (now - this.shadowAt > 60) {
+      if (now - this.shadowAt > qualitySettings[this.quality].shadowInterval) {
         this.renderer.shadowMap.needsUpdate = true;
         this.shadowAt = now;
       }
@@ -1090,6 +1106,7 @@ export class ThreeRenderer implements RenderPort {
   }
 
   setQuality(tier: Quality) {
+    if (this.quality === tier) return;
     this.quality = tier;
     this.dirty = true;
   }
@@ -1108,6 +1125,9 @@ export class ThreeRenderer implements RenderPort {
     const info = this.renderer.info;
     return {
       ...this.counters,
+      quality: this.quality,
+      pixelRatio: this.renderer.getPixelRatio(),
+      bufferPixels: this.renderer.domElement.width * this.renderer.domElement.height,
       calls: info.render.calls,
       triangles: info.render.triangles,
       geometries: info.memory.geometries,

@@ -3,6 +3,7 @@ import { Minimap } from "./minimap";
 import { loadMap } from "./map-loader";
 import { Client, type Room } from "colyseus.js";
 import type { RenderPort } from "../render/port";
+import { qualityFromParam } from "../core/quality";
 import { Session } from "../core/session";
 import { MapCommands } from "./commands";
 import { YEAR, seasonAt, MAP_SIZES, TEMPLATES, climate } from "../../src/world";
@@ -426,13 +427,15 @@ export async function startClient(createRenderer: (element: HTMLElement) => Rend
     mapSize: MAP_SIZES[0],
   });
   world = map.world;
+  const params = new URLSearchParams(location.search);
   try {
     session = new Session(createRenderer(el("#map")), performance.now());
+    session.setQuality(qualityFromParam(params.get("quality")));
     session.update(world);
   } catch {
     toast("3D rendering is unavailable. Enable WebGL in your browser.");
   }
-  if (session && new URLSearchParams(location.search).has("stats"))
+  if (session && params.has("stats"))
     Object.assign(window, {
       marchwater: { stats: () => session!.stats(), send },
     });

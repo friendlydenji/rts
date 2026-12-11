@@ -18,6 +18,10 @@ type PortCall = {
 }[keyof RenderPort];
 
 const ZERO_STATS: RenderStats = {
+  quality: "high",
+  pixelRatio: 0,
+  bufferPixels: 0,
+  shadowUpdates: 0,
   calls: 0,
   triangles: 0,
   geometries: 0,

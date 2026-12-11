@@ -4,6 +4,7 @@ import type { PickTarget, PortInput, PreviewView, RenderPort, SelectionView } fr
 import { Motion } from "./motion";
 import { boxUnits, primaryPick, secondaryPick } from "./pick";
 import { deriveScene } from "./scene";
+import type { Quality } from "./quality";
 import { deriveSelection } from "./selection";
 
 export class Session {
@@ -143,6 +144,7 @@ export class Session {
     this.port.showPreview(view);
   }
 
+  setQuality(tier: Quality) { this.port.setQuality(tier); }
   stats() { return this.port.stats(); }
   chartCorners() { return this.port.chartCorners(); }
   panTo(at: number) { this.port.panTo(at); }

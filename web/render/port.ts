@@ -1,8 +1,9 @@
 import type { Building, World, seasonAt } from "../../src/world";
+import type { Quality } from "../core/quality";
 import type { Figure } from "../core/formation";
 import type { CellId, GroundPoint, ScreenPoint, UnitId, Vec3 } from "../core/types";
 
-export type Quality = "low" | "high";
+export type { Quality };
 export type CameraState = Readonly<{ position: Vec3; target: Vec3 }>;
 export type SightSource = readonly [at: CellId, radius: number];
 
@@ -97,6 +98,10 @@ export type PortInput =
   | Readonly<{ kind: "modelsReady" }>;
 
 export type RenderStats = Readonly<{
+  quality: Quality;
+  pixelRatio: number;
+  bufferPixels: number;
+  shadowUpdates: number;
   calls: number;
   triangles: number;
   geometries: number;
