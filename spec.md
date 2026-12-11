@@ -44,7 +44,7 @@ working. Maps are added one at a time.
 8. Maps look authored: coherent coastlines, ridge lines, rivers that run from high ground to the sea, no flat discs around sites.
 9. `npm run bake -- <mapId> --size <W>x<H> [--seed <n>] [--out <dir>]` exports a map without starting the game: a 16-bit little-endian RAW heightmap,
    8-bit RAW mask layers (water, river, forest, rock, beach, buildable), and `bake.json` (size, seed, sea level, height range, sites, objectives, zones, recipe version).
-   Any integer size is accepted, including `2^n + 1` sizes such as 1025 and 2049. The default output folder is `.tmp/bake/<mapId>/`.
+   Each axis accepts integers from 33 up to the engine index limits, including `2^n + 1` sizes that fit. The fixed stride caps width at 1536, so a 2049-cell axis is supported as height. The default output folder is `.tmp/bake/<mapId>/`.
 10. **Marches plan by what the realm knows.** The server keeps the set of cells each realm has seen. A march or voyage is planned over known cells with their real terrain and
     unknown cells assumed open, so a party heads straight for its goal and finds its way around an obstacle only once it has seen it. A target already known to be impassable is refused;
     an unseen target is accepted. The party follows a detour when it discovers an obstacle and can backtrack out of a dead end. If the known terrain rules out every approach, the party stops and reports that no route remains. Orders never reveal unseen terrain through their answer.

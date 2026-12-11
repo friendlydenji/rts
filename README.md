@@ -38,6 +38,18 @@ After an unexpected disconnection, open the same server in the original tab and 
 | Adjust the camera | Scroll to zoom toward the pointer. Double-click to center on the pointer. Alt-drag to orbit. **Center** returns to your town and **Whole map** fits the board. |
 | Command one formation in battle | Select **Take Command** during a major engagement or siege. Other formations continue their orders. |
 
+## Export a recipe map
+
+Run the bake command from the repository root. It runs without starting the game.
+
+```sh
+npm run bake -- recipe-fixture --size 129x129 --seed 76392 --out .tmp/bake/example
+```
+
+The seed defaults to 0 and the output directory defaults to `.tmp/bake/<mapId>/`. Use an unused or empty directory. Each axis accepts any integer size from 33 within the engine's index limits. Width cannot exceed the fixed stride of 1536 cells.
+
+Each RAW file starts with the north row. `height16.raw` stores little-endian unsigned 16-bit samples. To recover an elevation, compute `min + sample / 65535 * (max - min)` using `heightRange` in `bake.json`. The JSON records the recipe's normalized sea level and the elevation datum `seaLevelHeight`. Each mask uses one byte per cell, with 255 marking the cells in that layer.
+
 ## Run the checks
 
 ```sh

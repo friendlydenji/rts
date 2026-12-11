@@ -72,9 +72,11 @@ export function rasterizeRecipe(
   const { recipe } = def;
   const { seed, size = def.size } = options;
   const { width, height } = size;
-  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) ||
-      width < 3 || width > STRIDE || height < 3 || height * STRIDE > 0x7fffffff)
-    throw new RangeError(`Invalid recipe dimensions ${width} × ${height}.`);
+  const maxHeight = Math.floor(0x7fffffff / STRIDE);
+  if (!Number.isSafeInteger(width) || width < 3 || width > STRIDE)
+    throw new RangeError(`Recipe width ${width} must be an integer from 3 to ${STRIDE}.`);
+  if (!Number.isSafeInteger(height) || height < 3 || height > maxHeight)
+    throw new RangeError(`Recipe height ${height} must be an integer from 3 to ${maxHeight}.`);
 
   const shortSide = Math.min(width, height);
   const reliefScale = 1 - recipe.seaLevel;

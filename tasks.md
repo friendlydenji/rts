@@ -134,10 +134,12 @@ Gates on this side's order:
 
   - Result: Eight recipe cases passed. TypeScript, tsx, the compiled esbuild server and worker, and the Vite worker bundle passed. The Vite worker was executed in a Node VM for generation and rectangular terrain transfer. Its 64 × 96 packed bytes match tsx and the compiled Node worker. Three 1536 × 1280 worker runs took 0.744–0.752 s including packing and worker startup. All 12 legacy template and size fingerprints match the pre-T7 baseline. Build, test, and rooms passed. No browser was launched.
 
-- [ ] **T7b Bake export**
+- [x] **T7b Bake export**
   - Add `scripts/bake.ts` and `"bake": "node --import tsx scripts/bake.ts"` to `package.json`. Usage: `npm run bake -- <mapId> --size WxH [--seed n] [--out dir]`. It reuses the rasterizer and writes `height16.raw`, the mask files and `bake.json` as described in plan "Data model". Any integer size is accepted (`2^n + 1` included); a clear error for sizes below 33 or above the world limit.
   - Done when: `tests/bake.test.ts` bakes the fixture at 129 x 129 and at a rectangular size, checks every file length, checks `bake.json` min/max height against the RAW data, and checks two bakes with the same seed are byte-identical.
   - Verify: `node --import tsx --test tests/bake.test.ts`, then `ALL`.
+
+  - Result: Five CLI test cases passed. The 129 × 129 and 96 × 160 exports have the expected file lengths, row order, masks, and height range. Repeat exports with the same seed match byte for byte. A 64 × 2049 export also passed through the npm entry point. Build and the full test suite passed.
 
 - [ ] **T8 Rule flags: guns**
   - Audit `workshop` choice (`orders/economy.ts`, `panels.ts`), Gunner recruitment, economy and march uses. With `guns: false`, the workshop only offers carts and Gunner cannot be recruited or appear.
