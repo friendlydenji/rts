@@ -31,13 +31,43 @@ function dataMap(
   return t;
 }
 
+/** Signed distance to an authored riverbank, in tiles, encoded from -3 to +3. */
+function riverBanks(world: World) {
+  const def = mapDef(world.template);
+  if (def.kind !== "recipe" || !def.look.reliefScale || !def.recipe.rivers.length) return;
+  const { width, height } = world;
+  const bank = new Uint8Array(width * height).fill(255);
+  for (const river of def.recipe.rivers) {
+    const radius = Math.max(.75, river.width * Math.min(width,height) * .5);
+    const reach = radius + 3;
+    for (let i = 1; i < river.points.length; i++) {
+      const [ax,az] = river.points[i-1], [bx,bz] = river.points[i];
+      const x0 = ax*(width-1), z0 = az*(height-1);
+      const x1 = bx*(width-1), z1 = bz*(height-1);
+      const dx = x1-x0, dz = z1-z0;
+      const length2 = dx*dx+dz*dz;
+      if (!length2) continue;
+      for (let z = Math.max(0,Math.floor(Math.min(z0,z1)-reach)); z <= Math.min(height-1,Math.max(z0,z1)+reach); z++)
+        for (let x = Math.max(0,Math.floor(Math.min(x0,x1)-reach)); x <= Math.min(width-1,Math.max(x0,x1)+reach); x++) {
+          const t = T.MathUtils.clamp(((x-x0)*dx+(z-z0)*dz)/length2,0,1);
+          const distance = Math.hypot(x-x0-t*dx,z-z0-t*dz)-radius;
+          const at = z*width+x;
+          bank[at] = Math.min(bank[at], Math.round(255*T.MathUtils.clamp(.5+distance/6,0,1)));
+        }
+    }
+  }
+  return bank;
+}
+
 export class Landscape {
+  readonly heightScale: number;
   readonly mesh = new T.Group();
   private material = new T.MeshLambertMaterial();
   private readonly indices = [gridIndex(1), gridIndex(2), gridIndex(4)];
   private level = 0;
   private previous = "";
   private pigment: T.DataTexture;
+  private banks?: T.DataTexture;
   private visibility: T.DataTexture;
   private visibleCells: Uint8Array<ArrayBuffer>;
   private winter = { value: 0 };
@@ -52,22 +82,27 @@ export class Landscape {
     const pigment = new Uint8Array(width * height * 4);
     this.visibleCells = new Uint8Array(width * height);
     this.visibility = dataMap(this.visibleCells, width, height, T.RedFormat);
-    const grass = tropical ? [104, 128, 75] : [128, 139, 91];
-    const forest = tropical ? [48, 84, 53] : [64, 88, 56];
-    const water = tropical ? [73, 153, 146] : [85, 132, 130];
-    const deep = tropical ? [27, 75, 99] : [43, 77, 91];
+    const relief = mapDef(world.template).look.reliefScale;
+    this.heightScale = relief ?? 1;
+    const grass = relief ? [151, 166, 103] : tropical ? [104, 128, 75] : [128, 139, 91];
+    const forest = relief ? [73, 110, 83] : tropical ? [48, 84, 53] : [64, 88, 56];
+    const water = relief ? [87, 169, 167] : tropical ? [73, 153, 146] : [85, 132, 130];
+    const deep = relief ? [39, 83, 108] : tropical ? [27, 75, 99] : [43, 77, 91];
+    const banks = riverBanks(world);
+    if (banks) this.banks = dataMap(banks, width, height, T.RedFormat);
     const alpine = mapDef(world.template).look.alpine;
     for (let z = 0; z < height; z++)
       for (let x = 0; x < width; x++) {
         const index = cell(x, z),
           ground = world.tiles.ground(index);
-        const wet = ground === "river" || ground === "bridge";
+        const channel = banks && banks[z*width+x] < 255 && Math.abs(world.tiles.depth[index]-.35) < .0001;
+        const wet = !channel && (ground === "river" || ground === "bridge");
         const base = wet
           ? water
           : ground === "forest"
             ? forest
             : ground === "rock"
-              ? [136, 132, 118]
+              ? (relief ? [91, 118, 91] : [136, 132, 118])
               : ground === "beach"
                 ? [198, 184, 145]
                 : grass;
@@ -83,12 +118,17 @@ export class Landscape {
                 0.93,
               )
             : 0;
+        const relativeHeight = world.tiles.elevation[index] / (elevationScale / 384);
+        const upland = relief && !wet ? T.MathUtils.smoothstep(relativeHeight, 5, 26) : 0;
+        const summit = relief && !wet ? T.MathUtils.smoothstep(relativeHeight, 22, 48) : 0;
         const k = (z * width + x) * 4;
         for (let c = 0; c < 3; c++) {
           const v = wet
             ? T.MathUtils.lerp(base[c], deep[c], world.tiles.depth[index])
             : base[c] * variance;
-          pigment[k + c] = T.MathUtils.lerp(v, 219 + c * 3, snow);
+          const ridge = T.MathUtils.lerp(v, [88, 116, 102][c] * variance, upland);
+          const crest = T.MathUtils.lerp(ridge, [184, 179, 164][c] * variance, summit);
+          pigment[k + c] = T.MathUtils.lerp(crest, 219 + c * 3, snow);
         }
         pigment[k + 3] = wet ? 0 : ground === "beach" ? 100 : 255;
       }
@@ -99,6 +139,8 @@ export class Landscape {
     this.material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, {
         groundColor: { value: this.pigment },
+        banks: { value: this.banks ?? this.visibility },
+        riverWash: { value: relief ? 1 : 0 },
         groundDetail: { value: detail },
         groundSight: { value: this.visibility },
         winter: this.winter,
@@ -113,9 +155,9 @@ export class Landscape {
         );
       shader.fragmentShader =
         `varying vec2 landUV; varying float altitude;
-        uniform sampler2D groundColor,groundDetail,groundSight;
+        uniform sampler2D groundColor,groundDetail,groundSight,banks;
         uniform vec2 worldSize;
-        uniform float winter,veil;
+        uniform float winter,veil,riverWash;
 ` +
         shader.fragmentShader.replace(
           "#include <color_fragment>",
@@ -126,6 +168,21 @@ export class Landscape {
           float second = texture2D(groundDetail, vec2(-metres.y,metres.x)*.167).r;
           float ripple = sin(metres.y*5.2+sin(metres.x*2.6))*.035/(1.+length(fwidth(metres))*4.);
           vec3 surface = land.rgb * mix(1.+ripple, .26 + grass*1.62 + second*.55, smoothstep(.1,.8,land.a));
+          // The pigment alpha distinguishes open water, the shoreline and dry land.
+          // Use its interpolated banks to blend gravel and shallow current at close zoom.
+          float bank = smoothstep(.12,.46,land.a)*(1.-smoothstep(.46,.94,land.a));
+          float grit = texture2D(groundDetail, metres*.81).g;
+          surface = mix(surface,vec3(.40,.36,.245)*(.71+grit*.77),bank*.70*riverWash);
+          float flow = sin(metres.x*3.9 + metres.y*2.2 + 3.*second);
+          surface += vec3(.033,.049,.043)*smoothstep(.78,1.,flow)*(1.-smoothstep(.03,.32,land.a))*riverWash/(1.+length(fwidth(metres))*2.);
+          if (riverWash > .5) {
+            float sd = (texture2D(banks,landUV).r-.5)*6.;
+            float bankEdge = sd + .09*sin(metres.x*1.6+metres.y*.8);
+            float channel = 1.-smoothstep(-.21,.14,bankEdge);
+            vec3 current = mix(vec3(.046,.188,.208),vec3(.16,.35,.33),smoothstep(-1.1,.0,sd));
+            surface = mix(surface,vec3(.37,.34,.23)*(.68+grit*.8),1.-smoothstep(.05,.68,abs(bankEdge)));
+            surface = mix(surface,current*(1.+ripple)+vec3(.012)*smoothstep(.72,1.,flow),channel);
+          }
           float frost = winter*smoothstep(.1,.9,land.a)*clamp(.19+altitude/(max(worldSize.x, worldSize.y)/384.)*.035,0.,.83);
           float light = mix(1.,.47+.53*texture2D(groundSight,landUV).r,veil);
           diffuseColor.rgb = mix(surface,vec3(.7,.77,.80),frost)*light;`,
@@ -146,7 +203,7 @@ export class Landscape {
             coords.push(point.x, point.y, point.z);
             tex.push((u + 0.5) / width, (v + 0.5) / height);
             const elev = (a: number, b: number) =>
-              world.tiles.elevation[
+              this.heightScale * world.tiles.elevation[
                 cell(this.clampX(Math.round(a)), this.clampZ(Math.round(b)))
               ];
             const normal = new T.Vector3(
@@ -234,7 +291,7 @@ export class Landscape {
       0.25 * noise(x * 0.5, z * 0.5, seed) +
       0.11 * noise(x * 3, z * 3, seed);
     const height =
-      elevation + shore * 0.13 * texture - (1 - shore) * depth * 0.14;
+      elevation * this.heightScale + shore * 0.13 * texture - (1 - shore) * depth * 0.14;
     return { height, shore, depth, texture, indices, weights };
   }
   offset(x: number, z: number) {
@@ -290,6 +347,7 @@ export class Landscape {
     for (const patch of this.mesh.children as T.Mesh[])
       patch.geometry.dispose();
     this.pigment.dispose();
+    this.banks?.dispose();
     this.visibility.dispose();
     this.material.dispose();
   }

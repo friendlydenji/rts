@@ -136,8 +136,8 @@ export function rasterizeRecipe(
   const tiles = new Tiles(STRIDE * height);
   const channels = new Uint8Array(tiles.length);
   const beach = new Uint8Array(tiles.length);
-  const shoreBand = Math.max(1.4, shortSide * 0.008);
-  const passRadius = Math.max(2, shortSide * 0.025);
+  const shoreBand = Math.max(1.4, shortSide * (sampleRelief ? 0.0015 : 0.008));
+  const passRadius = Math.max(2, shortSide * (sampleRelief ? 0.008 : 0.025));
   const noiseScale = 48 / shortSide;
   for (let z = 0; z < height; z++)
     for (let x = 0; x < width; x++) {
@@ -171,7 +171,8 @@ export function rasterizeRecipe(
       let riverGround: Terrain | undefined;
       for (const { edges, radius, fords } of rivers) {
         const distance = field(edges, x, z);
-        elevation *= 0.12 + 0.88 * smooth((distance - radius) / (radius * 2));
+        // Surveyed rivers follow their valley floor above sea level.
+        if (!sampleRelief) elevation *= 0.12 + 0.88 * smooth((distance - radius) / (radius * 2));
         if (distance > radius) continue;
         channels[at] = 255;
         const crossing = fords.some((p) => square(x - p.x) + square(z - p.z) <= square(radius + 1));
@@ -180,6 +181,7 @@ export function rasterizeRecipe(
       if (riverGround) {
         tiles.setGround(at, riverGround);
         tiles.depth[at] = 0.35;
+        if (sampleRelief) tiles.elevation[at] = Math.max(0, elevation - 0.12);
         continue;
       }
       tiles.elevation[at] = elevation;
@@ -220,7 +222,7 @@ export function rasterizeRecipe(
   });
   const capital = objectives[Math.max(0, recipe.objectives.findIndex(({ capital }) => capital))] ?? -1;
   const reserved = new Set(objectives);
-  const clearRadius = Math.round(clamp(shortSide / 64, 4, 22));
+  const clearRadius = sampleRelief ? 4 : Math.round(clamp(shortSide / 64, 4, 22));
 
   const sites = recipe.sites.map(({ at, name }, index) => {
     const point = projectCell(at);

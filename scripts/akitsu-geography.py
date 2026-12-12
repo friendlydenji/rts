@@ -17,7 +17,7 @@ from scipy.ndimage import gaussian_filter, map_coordinates
 ANGLE = math.radians(44)
 C, S = math.cos(ANGLE), math.sin(ANGLE)
 LATITUDE_SCALE = math.cos(math.radians(39))
-WIDTH, HEIGHT = 1024, 1536
+WIDTH, HEIGHT = 1536, 2304
 
 def project(lon, lat):
     east, south = (lon - 138) * LATITUDE_SCALE, 39 - lat
@@ -82,7 +82,7 @@ def main(countries, tile_dir):
     if np.max(dem) < 2500:
         raise ValueError("Missing the GSI elevation tiles for central Honshu")
     # Smooth lightly before resampling. Heights in the game use a separate scale.
-    gx, gz = np.meshgrid(np.linspace(left,left+map_w,192), np.linspace(top,top+map_h,288))
+    gx, gz = np.meshgrid(np.linspace(left,left+map_w,768), np.linspace(top,top+map_h,1152))
     lon = (gx*C - gz*S) / LATITUDE_SCALE + 138
     lat = 39 - (gx*S + gz*C)
     world_px = 64 * 256
@@ -95,13 +95,13 @@ def main(countries, tile_dir):
         "version": 1, "id": "akitsu", "name": "Akitsu Isles",
         "notes": "Natural Earth 1:10m coast and GSI DEM10B. Rotated projection, stylized rivers and playable crossings.",
         "aspect": [WIDTH, HEIGHT], "seaLevel": .30,
-        "land": [{"points": [normalized(p) for p in simplify(ring, .025)[:-1]]} for ring in islands],
-        "relief": {"width": 192, "height": 288, "samples": base64.b64encode(quantized.tobytes()).decode()},
+        "land": [{"points": [normalized(p) for p in simplify(ring, .009)[:-1]]} for ring in islands],
+        "relief": {"width": 768, "height": 1152, "samples": base64.b64encode(quantized.tobytes()).decode()},
         "ridges": [],
         "rivers": [
             river([(138.93,36.76),(139.00,36.63),(139.05,36.49),(139.07,36.38),(139.09,36.32),
                    (139.16,36.28),(139.37,36.28),(139.55,36.19),(139.72,36.11),(139.95,35.99),
-                   (140.12,35.93),(140.30,35.89),(140.52,35.88),(140.66,35.86),(140.89,35.76)], .0045, 5),
+                   (140.12,35.93),(140.30,35.89),(140.52,35.88),(140.66,35.86),(140.89,35.76)], .00155, 5),
         ],
         "lakes": [{"points": [at(*p) for p in [(136.00,35.11),(136.01,35.23),(136.08,35.37),
                                               (136.17,35.46),(136.24,35.32),(136.14,35.24),(135.93,35.06)]]}],

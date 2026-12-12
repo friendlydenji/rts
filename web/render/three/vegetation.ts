@@ -97,7 +97,7 @@ export class Vegetation {
           high = -Infinity;
         for (let j = z; j < Math.min(z + WIDTH, height); j++)
           for (let i = x; i < Math.min(x + WIDTH, width); i++) {
-            const h = land.world.tiles.elevation[cell(i, j)];
+            const h = land.heightScale * land.world.tiles.elevation[cell(i, j)];
             low = Math.min(low, h);
             high = Math.max(high, h);
           }
@@ -124,6 +124,7 @@ export class Vegetation {
       variants: number[] = [],
       slopes: number[] = [];
     const tropical = world.climateType === "Tropical";
+    const survey = mapDef(world.template).look.reliefScale;
     // Random candidate order also gives a stable, evenly distributed lower detail subset.
     for (let n = 0; n < WIDTH * WIDTH * 1.3; n++) {
       const x = grove.x + rng() * WIDTH - 0.5,
@@ -132,10 +133,12 @@ export class Vegetation {
         j = Math.round(z);
       if (i < 0 || j < 0 || i >= world.width || j >= world.height) continue;
       const ground = world.tiles.ground(cell(i, j));
-      if (ground !== "forest" && ground !== "meadow" && ground !== "field")
+      const woodedSlope = survey && ground === "rock" && world.tiles.elevation[cell(i,j)] < 26 * sizeScale(world)
+        && terrainNoise(x * .055,z * .055,world.seed ^ 532) > .43;
+      if (!woodedSlope && ground !== "forest" && ground !== "meadow" && ground !== "field")
         continue;
       const thicket = terrainNoise(x * 0.22, z * 0.22, world.seed ^ 67);
-      const understorey = ground !== "forest";
+      const understorey = ground !== "forest" && !woodedSlope;
       if (
         understorey &&
         ((ground === "meadow" && thicket < 0.66) || rng() > 0.15)
@@ -165,7 +168,7 @@ export class Vegetation {
         (understorey ? 0.24 + 0.54 * rng() : 1.05 + 1.48 * rng()) *
         (0.83 + 0.35 * thicket);
       const elevation = (dx: number, dz: number) =>
-        world.tiles.elevation[
+        this.land.heightScale * world.tiles.elevation[
           cell(
             Math.min(world.width - 1, Math.max(0, i + dx)),
             Math.min(world.height - 1, Math.max(0, j + dz)),

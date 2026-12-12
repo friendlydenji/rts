@@ -1,4 +1,5 @@
 import { cell, xy, type World } from "../src/world";
+import { mapDef } from "../src/mapdefs";
 import type { ChartView } from "./render/port";
 import type { Explored } from "./explored";
 
@@ -156,6 +157,7 @@ export class Parchment {
       bridge = names.indexOf("bridge"),
       forest = names.indexOf("forest");
     // Look every cell up once; the rest of the painting reads this array.
+    const relief = mapDef(world.template).look.reliefScale;
     const kind = new Uint8Array(width * height);
     for (let z = 0; z < height; z++)
       for (let x = 0; x < width; x++)
@@ -169,7 +171,16 @@ export class Parchment {
     for (let z = 0; z < height; z++)
       for (let x = 0; x < width; x++) {
         const [r, g, b] = colors[kind[z * width + x]],
-          shade = (noise(x, z) - 0.5) * 14;
+          grain = (noise(x, z) - 0.5) * 14;
+        let shade = grain;
+        if (relief) {
+          const index = cell(x, z);
+          const altitude = world.tiles.elevation[index];
+          const west = world.tiles.elevation[cell(Math.max(0, x - 1), z)];
+          const north = world.tiles.elevation[cell(x, Math.max(0, z - 1))];
+          const slope = altitude - (west + north) * .5;
+          shade = grain * .35 + Math.tanh(slope * .52) * 43 - world.tiles.depth[index] * 20;
+        }
         for (let dz = 0; dz < SCALE; dz++)
           for (let dx = 0; dx < SCALE; dx++) {
             const i = ((z * SCALE + dz) * pixelWidth + x * SCALE + dx) * 4;

@@ -28,6 +28,8 @@ export interface ClimateClock {
 export interface MapLook {
   /** Cold, grey ground colors. */
   alpine: boolean;
+  /** Vertical display scale for surveyed relief. Game elevation stays in simulation units. */
+  reliefScale?: number;
   /** Share of trees drawn as conifers on temperate maps. */
   conifers: number;
   /** Client artwork catalogue entry. Legacy artwork is the default. */

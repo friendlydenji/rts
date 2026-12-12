@@ -5,7 +5,10 @@ import type { StandingPerson } from "../port";
 import { visualVariant } from "./artwork";
 import type { BakedPart, BakedPoses, CivilianPose } from "./baked-poses";
 
-type Track = { person: StandingPerson; model: BakedPoses; glide: Glide; stride: number };
+import type { Actor } from "./actors";
+
+type LiveFigure = (variant: number, person: StandingPerson) => Actor | undefined;
+type Track = { person: StandingPerson; model: BakedPoses; glide: Glide; stride: number; actor?: Actor; position?: T.Vector3 };
 type InstanceBatch = { mesh: T.InstancedMesh; capacity: number };
 
 export class VillagerLayer {
@@ -21,20 +24,23 @@ export class VillagerLayer {
   private white = new T.Color(0xffffff);
   private time?: number;
   private shadows = true;
+  private liveFigure?: LiveFigure;
 
   constructor(private readonly point: (x: number, z: number) => T.Vector3) {}
   get size() { return this.entries.size; }
 
-  use(models: readonly (BakedPoses | undefined)[]) {
+  use(models: readonly (BakedPoses | undefined)[], liveFigure?: LiveFigure) {
     this.clear();
     for (const model of this.models)
       for (const parts of model?.values() ?? [])
         for (const { geometry } of parts) geometry.dispose();
     this.models = models;
+    this.liveFigure = liveFigure;
   }
 
   clear() {
     for (const { mesh } of this.batches.values()) mesh.dispose();
+    for (const track of this.entries.values()) track.actor?.dispose();
     this.group.clear();
     this.batches.clear();
     this.entries.clear();
@@ -52,9 +58,10 @@ export class VillagerLayer {
   }
 
   private positionOf(track: Track) {
+    if (track.position) return track.position;
     const at = this.point(track.glide.x, track.glide.z);
     at.x += track.person.offsetX;
-    return at;
+    return track.position = at;
   }
 
   sync(people: readonly StandingPerson[], time?: number) {
@@ -83,12 +90,15 @@ export class VillagerLayer {
         if (jump || stance === "work") track.glide.place(xy(person.at));
         else track.glide.push([xy(person.at)]);
       } else if (jump) track.glide.finish();
+      if (old.at !== person.at || old.offsetX !== person.offsetX || jump) track.position = undefined;
       track.person = person;
       changed ||= jump || old.at !== person.at || old.stance !== stance ||
         old.offsetX !== person.offsetX || old.scale !== person.scale || old.color !== person.color;
     }
     for (const id of this.entries.keys())
       if (!seen.has(id)) {
+        const actor = this.entries.get(id)?.actor;
+        if (actor) { this.group.remove(actor.root); actor.dispose(); }
         this.entries.delete(id);
         changed = true;
       }
@@ -96,25 +106,52 @@ export class VillagerLayer {
     return { fallback, changed };
   }
 
-  step(dt: number, stale: boolean) {
+  step(dt: number, stale: boolean, camera?: T.Vector3) {
     let changed = false;
+    let active = false;
+    let available = 20;
     for (const track of this.entries.values()) {
       const glide = track.glide;
+      if (this.liveFigure && camera) {
+        const near = this.positionOf(track).distanceToSquared(camera) < 55 * 55;
+        if (near && available > 0) {
+          available--;
+          if (!track.actor) {
+            track.actor = this.liveFigure(visualVariant(track.person.id, this.models.length), track.person);
+            if (track.actor) { this.group.add(track.actor.root); changed = true; }
+          }
+        } else if (track.actor) {
+          this.group.remove(track.actor.root);
+          track.actor.dispose();
+          track.actor = undefined;
+          changed = true;
+        }
+      }
+      if (track.actor) {
+        const actor = track.actor;
+        actor.root.position.copy(this.positionOf(track));
+        actor.root.scale.setScalar(track.person.scale * .5);
+        actor.root.rotation.y = glide.yaw;
+        active = actor.update(dt, glide.moving, .8, track.person.stance === "work") || active;
+      }
       if (!glide.moving && !track.stride) continue;
       const { x, z } = glide;
       if (stale) glide.finish();
       const moved = glide.step(dt);
+      track.position = undefined;
+      if (track.actor) track.actor.root.position.copy(this.positionOf(track));
       if (glide.moving) track.stride += Math.hypot(x - glide.x, z - glide.z);
       else track.stride = 0;
-      changed = moved || stale || changed;
+      changed ||= !track.actor && (moved || stale);
     }
     if (changed) this.paint();
-    return changed;
+    return changed || active;
   }
 
   private paint() {
     const visible = new Map<BakedPart, Track[]>();
     for (const track of this.entries.values()) {
+      if (track.actor) continue;
       const stance = track.person.stance ?? "stand";
       const pose: CivilianPose = track.glide.moving
         ? (Math.floor(track.stride / 0.4) % 2 ? "stepB" : "stepA")

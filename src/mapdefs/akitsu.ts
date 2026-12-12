@@ -17,7 +17,7 @@ export const akitsu = {
   kind: "recipe",
   id: recipe.id,
   recipe,
-  size: { width: 1024, height: 1536 },
+  size: { width: 1536, height: 2304 },
   seats: 8,
   climate: "Temperate",
   pace: 0.65,
@@ -25,5 +25,5 @@ export const akitsu = {
   weather: { snow: 0.43, drought: 0.15, blizzard: 0.25 },
   zones,
   clock: japanPilotClock,
-  look: { alpine: false, conifers: 0.32, artProfile: "akitsu" },
+  look: { alpine: false, reliefScale: 0.19, conifers: 0.32, artProfile: "akitsu" },
 } satisfies RecipeDef;

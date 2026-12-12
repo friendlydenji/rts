@@ -4,7 +4,8 @@ import type { GroundPoint, ScreenPoint } from "../../core/types";
 import { Vegetation, cropGeometry, fullVegetationRange, seedbedMaterial } from "./vegetation";
 import { Landscape } from "./landscape";
 import { buildCrowd, FIGURE_SCALE, type Crowd } from "./crowd";
-import { Artwork } from "./artwork";
+import { makeActor } from "./actors";
+import { Artwork, visualVariant } from "./artwork";
 import { bakePoses } from "./baked-poses";
 import { VillagerLayer } from "./villagers";
 import { mapDef } from "../../../src/mapdefs";
@@ -322,9 +323,11 @@ export class ThreeRenderer implements RenderPort {
     if (this.key === key) return;
     this.key = key;
     this.map = w;
+    const look = mapDef(w.template).look;
     this.elevation = 0;
     for (const height of w.tiles.elevation)
       this.elevation = Math.max(this.elevation, height);
+    this.elevation *= look.reliefScale ?? 1;
     this.updateCameraRange();
     this.overview();
     this.landscape?.dispose();
@@ -334,7 +337,13 @@ export class ThreeRenderer implements RenderPort {
     this.villagers.clear();
     this.scenePeople = [];
     this.personTime = undefined;
-    const profile = mapDef(w.template).look.artProfile ?? "legacy";
+    const profile = look.artProfile ?? "legacy";
+    const sky = look.reliefScale ? 0xbfcfcc : 0x102525;
+    this.renderer.setClearColor(sky);
+    if (this.scene.fog instanceof T.FogExp2) {
+      this.scene.fog.color.setHex(look.reliefScale ? sky : 0x132b2b);
+      this.scene.fog.density = look.reliefScale ? .00105 : .00045;
+    }
     if (profile !== this.artwork.id) {
       for (const mover of this.drawnMovers.values()) mover.crowd?.dispose();
       this.drawnMovers.clear();
@@ -342,7 +351,12 @@ export class ThreeRenderer implements RenderPort {
       this.villagers.use([]);
       void this.artwork.select(profile).then((current) => {
         if (!current) return;
-        this.villagers.use(this.artwork.villagers.map(({ model, gear }) => model && bakePoses(model, gear)));
+        this.villagers.use(this.artwork.villagers.map(({ model, gear }) => model && bakePoses(model, gear)),
+          profile === "akitsu" ? (variant, person) => {
+            const cast = this.artwork.actor("villager", variant);
+            return cast && makeActor(cast.model, { ...cast, workClip: "PickUp", realmColor: person.color,
+              offset: visualVariant(person.id, 97) / 97 });
+          } : undefined);
         this.syncUnits(this.scenePeople);
         this.emit({ kind: "modelsReady" });
       });
@@ -1051,7 +1065,7 @@ export class ThreeRenderer implements RenderPort {
     const dt = Math.min(gap, 100) / 1000;
     this.poseFrameAt = now;
     if (!this.drawnMovers.size && !this.villagers.size) return;
-    const peopleMoved = this.villagers.step(dt, gap > 750);
+    const peopleMoved = this.villagers.step(dt, gap > 750, this.viewCamera.position);
     let moved = this.poseMoved || peopleMoved;
     this.poseMoved = false;
     for (const mover of this.drawnMovers.values()) {

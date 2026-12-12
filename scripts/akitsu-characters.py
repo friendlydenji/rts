@@ -1,182 +1,349 @@
-"""Generate Marchwater's original low-poly Akitsu characters as GLB."""
-from collections import defaultdict
+"""Build the Akitsu cast. Original meshes and clothing use retargeted KayKit CC0 motion."""
+import copy
 import json
 import math
-from pathlib import Path
 import struct
+from collections import defaultdict
+from pathlib import Path
 
-OUTPUT = Path(__file__).resolve().parents[1] / "web" / "public" / "models"
+import numpy as np
+from scipy.spatial.transform import Rotation, Slerp
+
+OUT = Path(__file__).resolve().parents[1] / "web/public/models"
+TAU = 2 * math.pi
 
 
-class Model:
-    def __init__(self, name, palette):
-        self.glb = {"asset": {"version": "2.0", "generator": "Marchwater Akitsu"},
-                    "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [],
-                    "bufferViews": [], "accessors": [], "materials": [], "meshes": [],
-                    "animations": []}
+class Figure:
+    def __init__(self, role):
+        self.role = role
+        source = "Knight" if role == "Samurai" else "Rogue"
+        raw = (OUT / f"{source}.glb").read_bytes()
+        length = struct.unpack_from("<I", raw, 12)[0]
+        src = json.loads(raw[20:20+length])
         self.data = bytearray()
-        self.faces = defaultdict(lambda: defaultdict(list))
-        self.indices = {}
-        for material, rgb in palette.items():
-            self.indices[material] = len(self.glb["materials"])
-            self.glb["materials"].append({"name": material, "pbrMetallicRoughness": {
-                "baseColorFactor": [*(int(rgb[i:i+2], 16)/255 for i in (0, 2, 4)), 1],
-                "metallicFactor": 0, "roughnessFactor": .87}})
-        self.root = self.node(name, (0,0,0))
+        self.parts = defaultdict(lambda: ([], [], [], []))
+        self.palette = {"skin": "#bd8568", "hair": "#252323", "eye": "#302528",
+                        "lips": "#995d54", "linen": "#c2af8c", "indigo": "#354e60",
+                        "obi": "#8c5138", "iron": "#27373c", "red": "#853d33",
+                        "straw": "#c6a063", "gold": "#d6ae6b", "Realm Cloth": "#e1d9c6",
+                        "basket": "#856340", "boots": "#483f37", "steel": "#aebdc2"}
+        self.g = {"asset": {"version": "2.0", "generator": "Marchwater Akitsu wardrobe"},
+                  "scene": 0, "scenes": src["scenes"], "nodes": copy.deepcopy(src["nodes"]),
+                  "meshes": [], "materials": [], "accessors": [], "bufferViews": [], "animations": []}
+        nodes = self.g["nodes"]
+        skin = copy.deepcopy(src["skins"][0])
+        self.joints = {nodes[idx]["name"]: i for i, idx in enumerate(skin["joints"])}
+        def array(index):
+            a = src["accessors"][index]
+            v = src["bufferViews"][a["bufferView"]]
+            cols = {"MAT4": 16, "VEC4": 4, "VEC3": 3, "SCALAR": 1}[a["type"]]
+            return np.frombuffer(raw, dtype="<f4", count=cols*a["count"],
+                                 offset=28+length+v.get("byteOffset", 0)+a.get("byteOffset", 0)).reshape(-1, cols)
+        old = np.linalg.inv(array(skin["inverseBindMatrices"]).reshape(-1, 4, 4).transpose(0, 2, 1))
+        def retarget(name, value):
+            if name == "hips":
+                return value + [0, .264, 0]
+            if name.startswith(("lowerleg.", "foot.")):
+                return value * 1.7
+            return value
+        for node in nodes:
+            node.pop("mesh", None)
+            node.pop("skin", None)
+            if "translation" in node:
+                node["translation"] = retarget(node["name"], np.array(node["translation"])).tolist()
+        transforms = {}
+        def bind(i, parent):
+            node = nodes[i]
+            local = np.eye(4)
+            local[:3, :3] = Rotation.from_quat(node.get("rotation", [0, 0, 0, 1])).as_matrix()
+            local[:3, 3] = node.get("translation", [0, 0, 0])
+            transforms[i] = parent @ local
+            for child in node.get("children", []):
+                bind(child, transforms[i])
+        for root in self.g["scenes"][0]["nodes"]:
+            bind(root, np.eye(4))
+        new = np.array([transforms[i] for i in skin["joints"]])
+        self.bind = new
+        self.shift = new[:, :3, 3] - old[:, :3, 3]
+        skin["inverseBindMatrices"] = self.access(np.linalg.inv(new).transpose(0, 2, 1).reshape(-1, 16), "MAT4")
+        self.g["skins"] = [skin]
+        copied = {}
+        for clip in src["animations"]:
+            if clip["name"] not in {"Walking_A", "Running_B", "Idle", "Unarmed_Idle", "PickUp", "Sit_Chair_Idle"}:
+                continue
+            anim = copy.deepcopy(clip)
+            for channel in anim["channels"]:
+                target = channel["target"]
+                joint = nodes[target["node"]]["name"]
+                sampler = anim["samplers"][channel["sampler"]]
+                original = clip["samplers"][channel["sampler"]]
+                for field in ("input", "output"):
+                    idx = original[field]
+                    adjust = field == "output" and target["path"] == "translation"
+                    key = (idx, joint if adjust else None)
+                    if key not in copied:
+                        values = array(idx)
+                        copied[key] = self.access(retarget(joint, values) if adjust else values,
+                                                  src["accessors"][idx]["type"], bounds=field == "input")
+                    sampler[field] = copied[key]
+            self.g["animations"].append(anim)
 
-    def node(self, name, pos, parent=None):
-        index = len(self.glb["nodes"])
-        self.glb["nodes"].append({"name": name, "translation": pos})
-        if parent is not None:
-            self.glb["nodes"][parent].setdefault("children", []).append(index)
-        return index
-
-    def prism(self, joint, color, center, rings, n=8, theta=math.pi/8):
-        cx, cy, cz = center
-        loops = [[(cx + rx*math.cos(theta+i*2*math.pi/n), cy+y,
-                   cz + rz*math.sin(theta+i*2*math.pi/n)) for i in range(n)] for y, rx, rz in rings]
-        faces = self.faces[joint][color]
-        for lo, hi in zip(loops, loops[1:]):
-            for i in range(n):
-                j = (i+1) % n
-                faces.extend([lo[i], hi[i], hi[j], lo[i], hi[j], lo[j]])
-        for i in range(1,n-1):
-            faces.extend([loops[0][0], loops[0][i], loops[0][i+1],
-                          loops[-1][0], loops[-1][i+1], loops[-1][i]])
-
-    def box(self, joint, color, center, width, height, depth):
-        self.prism(joint, color, center, [(-height/2,width/2,depth/2),(height/2,width/2,depth/2)],
-                   4, math.pi/4)
-        # A square prism's circumscribed radius is larger than its half-width.
-        faces = self.faces[joint][color]
-        cx, _, cz = center
-        for i in range(len(faces)-36, len(faces)):
-            x,y,z = faces[i]
-            faces[i] = (cx+(x-cx)*math.sqrt(2),y,cz+(z-cz)*math.sqrt(2))
-
-    def accessor(self, values, kind, target=None, bounds=False):
-        flat = [v for row in values for v in row]
-        index = len(self.glb["accessors"])
+    def access(self, values, kind, dtype="<f4", bounds=False):
+        arr = np.asarray(values, dtype=dtype)
+        self.data.extend(bytes(-len(self.data) % 4))
         offset = len(self.data)
-        self.data.extend(struct.pack(f"<{len(flat)}f", *flat))
-        view = {"buffer": 0, "byteOffset": offset, "byteLength": len(self.data)-offset}
-        if target:
-            view["target"] = target
-        self.glb["bufferViews"].append(view)
-        accessor = {"bufferView": len(self.glb["bufferViews"])-1, "componentType": 5126,
-                    "count": len(values), "type": kind}
+        self.data.extend(arr.tobytes())
+        views = self.g["bufferViews"]
+        views.append({"buffer": 0, "byteOffset": offset, "byteLength": arr.nbytes})
+        a = {"bufferView": len(views)-1, "componentType": {"<f4": 5126, "<u2": 5123}[dtype],
+             "count": len(arr), "type": kind}
         if bounds:
-            accessor.update(min=[min(a) for a in zip(*values)], max=[max(a) for a in zip(*values)])
-        self.glb["accessors"].append(accessor)
-        return index
+            a.update(min=arr.min(axis=0).tolist(), max=arr.max(axis=0).tolist())
+        self.g["accessors"].append(a)
+        return len(self.g["accessors"])-1
 
-    def animate(self, name, seconds, tracks):
-        time = self.accessor([(t*seconds,) for t in (0,.25,.5,.75,1)], "SCALAR", bounds=True)
-        animation = {"name": name, "samplers": [], "channels": []}
-        for joint, axis, angles in tracks:
-            rotations = []
-            for angle in angles:
-                xyz = [0,0,0]
-                xyz[axis] = math.sin(angle/2)
-                rotations.append((*xyz,math.cos(angle/2)))
-            values = self.accessor(rotations, "VEC4")
-            animation["channels"].append({"sampler": len(animation["samplers"]),
-                "target": {"node": joint, "path": "rotation"}})
-            animation["samplers"].append({"input": time, "output": values, "interpolation": "LINEAR"})
-        self.glb["animations"].append(animation)
+    def surface(self, material, loops, bones):
+        pos, joints, weights, faces = self.parts[material]
+        start = len(pos)
+        sides = len(loops[0])
+        for loop, bone in zip(loops, bones):
+            weighted = [(bone, 1.)] if isinstance(bone, str) else bone
+            js = [self.joints[k] for k, _ in weighted]
+            ws = [w for _, w in weighted]
+            shift = sum(self.shift[j]*w for j, w in zip(js, ws))
+            for v in loop:
+                pos.append(np.array(v)+shift)
+                joints.append((js+[0]*4)[:4])
+                weights.append((ws+[0.]*4)[:4])
+        for row in range(len(loops)-1):
+            for i in range(sides):
+                a = start+row*sides+i
+                b = start+row*sides+(i+1)%sides
+                faces.extend([(a, a+sides, b+sides), (a, b+sides, b)])
 
-    def write(self, filename):
-        for joint, parts in self.faces.items():
-            primitives = []
-            for material, vertices in parts.items():
-                normals = []
-                for a,b,c in zip(vertices[::3],vertices[1::3],vertices[2::3]):
-                    u = [q-p for p,q in zip(a,b)]
-                    v = [q-p for p,q in zip(a,c)]
-                    cross = [u[(i+1)%3]*v[(i+2)%3]-u[(i+2)%3]*v[(i+1)%3] for i in range(3)]
-                    length = math.hypot(*cross) or 1
-                    normals.extend([tuple(p/length for p in cross)]*3)
-                primitives.append({"attributes": {
-                    "POSITION": self.accessor(vertices,"VEC3",34962,True),
-                    "NORMAL": self.accessor(normals,"VEC3",34962)},
-                    "material": self.indices[material]})
-            self.glb["nodes"][joint]["mesh"] = len(self.glb["meshes"])
-            self.glb["meshes"].append({"primitives": primitives})
-        self.glb["buffers"] = [{"byteLength": len(self.data)}]
-        metadata = json.dumps(self.glb,separators=(",",":")).encode()
-        metadata += b" " * (-len(metadata)%4)
-        total = 28+len(metadata)+len(self.data)
-        (OUTPUT/filename).write_bytes(
-            struct.pack("<III",0x46546C67,2,total) + struct.pack("<I4s",len(metadata),b"JSON") +
-            metadata + struct.pack("<I4s",len(self.data),b"BIN\0") + self.data)
+    def garment(self, mat, rows, x=0, z=0, folds=0, sides=32):
+        loops = []
+        for y, rx, rz, _ in rows:
+            loop = []
+            for i in range(sides):
+                a = TAU*i/sides
+                ripple = 1+folds*math.cos(8*a)
+                loop.append((x+rx*math.cos(a)*ripple, y, z+rz*math.sin(a)*ripple))
+            loops.append(loop)
+        self.surface(mat, loops, [row[3] for row in rows])
+
+    def oval(self, mat, bone, center, size):
+        x,y,z = center
+        rx,ry,rz = size
+        self.garment(mat, [(y+ry*math.sin(t), rx*max(.002,math.cos(t)),
+                            rz*max(.002,math.cos(t)), bone) for t in np.linspace(-math.pi/2, math.pi/2, 11)], x,z,sides=20)
+
+    def tube(self, mat, points, sides=12):
+        centers = np.array([p[:3] for p in points])
+        loops = []
+        for i, (_, _, _, radius, _) in enumerate(points):
+            tangent = centers[min(i+1,len(points)-1)]-centers[max(i-1,0)]
+            tangent /= np.linalg.norm(tangent)
+            ref = [0.,0.,1.] if abs(tangent[2])<.9 else [1.,0.,0.]
+            axis = np.cross(tangent,ref)
+            axis /= np.linalg.norm(axis)
+            cross = np.cross(axis,tangent)
+            loops.append([centers[i]+radius*(axis*math.cos(TAU*j/sides)+cross*math.sin(TAU*j/sides)) for j in range(sides)])
+        self.surface(mat, loops, [p[-1] for p in points])
+
+    def plant_feet(self, anim):
+        """Retarget hip height against the two sandal soles as the longer shins flex."""
+        def values(i):
+            a = self.g["accessors"][i]
+            v = self.g["bufferViews"][a["bufferView"]]
+            return np.frombuffer(self.data, dtype="<f4", count=v["byteLength"]//4,
+                                 offset=v["byteOffset"]).copy().reshape(a["count"], -1)
+        channels = {(c["target"]["node"],c["target"]["path"]): anim["samplers"][c["sampler"]] for c in anim["channels"]}
+        nodes = self.g["nodes"]
+        by_name = {n["name"]: i for i,n in enumerate(nodes)}
+        hips = by_name["hips"]
+        parent = {c:i for i,n in enumerate(nodes) for c in n.get("children",[])}
+        feet = [by_name["foot.l"],by_name["foot.r"]]
+        active = set()
+        for foot in feet:
+            i = foot
+            while i is not None:
+                active.add(i)
+                i = parent.get(i)
+        duration = max(values(s["input"])[-1,0] for s in anim["samplers"])
+        ts = np.linspace(0,duration,round(duration*30)+1)
+        local = {}
+        translations = {}
+        for i in active:
+            node = nodes[i]
+            def sample(path, default):
+                sam = channels.get((i,path))
+                if not sam:
+                    return np.tile(node.get(path,default),(len(ts),1))
+                time = values(sam["input"])[:,0]
+                keys = values(sam["output"])
+                if len(time)==1:
+                    return np.tile(keys[0],(len(ts),1))
+                if path=="rotation":
+                    return Slerp(time,Rotation.from_quat(keys))(np.clip(ts,time[0],time[-1])).as_quat()
+                return np.stack([np.interp(ts,time,col) for col in keys.T],axis=-1)
+            m = np.tile(np.eye(4),(len(ts),1,1))
+            translations[i] = sample("translation",[0,0,0])
+            m[:,:3,3] = translations[i]
+            m[:,:3,:3] = Rotation.from_quat(sample("rotation",[0,0,0,1])).as_matrix()*sample("scale",[1,1,1])[:,None,:]
+            local[i] = m
+        def world(i):
+            return world(parent[i]) @ local[i] if i in parent else local[i]
+        lowest = np.full(len(ts),np.inf)
+        for sign,i in zip((1,-1),feet):
+            j = self.joints[nodes[i]["name"]]
+            center = np.array([sign*.17,.078,.055])+self.shift[j]
+            deform = world(i) @ np.linalg.inv(self.bind[j])
+            yc = deform[:,1,:3] @ center + deform[:,1,3]
+            bottom = yc - np.linalg.norm(deform[:,1,:3]*[.079,.059,.145],axis=1)
+            lowest = np.minimum(lowest,bottom)
+        correction = np.linalg.inv(world(parent[hips])[:,:3,:3])[:,:,1] * lowest[:,None]
+        track = channels[(hips,"translation")]
+        track["input"] = self.access(ts[:,None],"SCALAR",bounds=True)
+        track["output"] = self.access(translations[hips]-correction,"VEC3")
+
+    def write(self):
+        for anim in self.g["animations"]:
+            if anim["name"] not in ("Running_B","Sit_Chair_Idle"):
+                self.plant_feet(anim)
+        primitives = []
+        batches = defaultdict(lambda: ([], [], [], [], []))
+        for mat, (positions, bones, influences, triangles) in self.parts.items():
+            surface = "metal" if mat in ("iron","gold","steel") else "fabric"
+            if mat == "Realm Cloth":
+                surface = mat
+            pos, joints, weights, faces, colors = batches[surface]
+            offset = len(pos)
+            pos.extend(positions)
+            joints.extend(bones)
+            weights.extend(influences)
+            faces.extend(np.array(triangles)+offset)
+            rgb = bytes.fromhex(self.palette[mat][1:])
+            colors.extend([[(n/255)**2.2 for n in rgb]] * len(positions))
+        for mat, (pos, joints, weights, faces, colors) in batches.items():
+            vertices, tri = np.array(pos), np.array(faces)
+            normals = np.zeros_like(vertices)
+            cross = np.cross(vertices[tri[:,1]]-vertices[tri[:,0]], vertices[tri[:,2]]-vertices[tri[:,0]])
+            for col in range(3):
+                np.add.at(normals, tri[:,col], cross)
+            normals /= np.maximum(np.linalg.norm(normals,axis=1,keepdims=True),1e-10)
+            self.g["materials"].append({"name": mat, "doubleSided": True, "pbrMetallicRoughness": {
+                "baseColorFactor": [1,1,1,1],
+                "metallicFactor": .42 if mat == "metal" else 0, "roughnessFactor": .73}})
+            primitives.append({"material": len(primitives), "attributes": {
+                "COLOR_0": self.access(colors,"VEC3"),
+                "POSITION": self.access(vertices,"VEC3",bounds=True), "NORMAL": self.access(normals,"VEC3"),
+                "JOINTS_0": self.access(joints,"VEC4","<u2"), "WEIGHTS_0": self.access(weights,"VEC4")},
+                "indices": self.access(tri.reshape(-1,1),"SCALAR","<u2")})
+        self.g["meshes"].append({"name": self.role, "primitives": primitives})
+        nodes = self.g["nodes"]
+        nodes[self.g["scenes"][0]["nodes"][0]].setdefault("children",[]).append(len(nodes))
+        nodes.append({"name":self.role,"mesh":0,"skin":0})
+        self.data.extend(bytes(-len(self.data)%4))
+        self.g["buffers"] = [{"byteLength":len(self.data)}]
+        header = json.dumps(self.g,separators=(",",":")).encode()
+        header += b" " * (-len(header)%4)
+        raw = struct.pack("<4sIII4s",b"glTF",2,28+len(header)+len(self.data),len(header),b"JSON")
+        (OUT/f"Akitsu_{self.role}.glb").write_bytes(raw+header+struct.pack("<I4s",len(self.data),b"BIN\0")+self.data)
 
 
-def character(filename, job, cloth):
-    samurai = job == "samurai"
-    model = Model(filename[:-4], {
-        "Cloth": cloth, "Realm Cloth": "dad2bb", "Skin": "bd8261", "Dark": "23262a",
-        "Trim": "916946" if samurai else "a17d4e", "Straw": "b28c54"})
-    root = model.root
-    hips = model.node("Hips", (0,.75,0), root)
-    chest = model.node("Chest", (0,.20,0), hips)
-    head = model.node("Head", (0,.54,0), chest)
-    legs, shins, arms = [], [], []
-    for side in (-1,1):
-        name = "Left" if side < 0 else "Right"
-        leg = model.node(name+"Leg",(side*.15,-.03,0),hips)
-        shin = model.node(name+"Shin",(0,-.34,0),leg)
-        arm = model.node(name+"Arm",(side*.30,.39,0),chest)
-        legs.append(leg)
-        shins.append(shin)
-        arms.append(arm)
-        model.box(leg,"Cloth",(0,-.16,0),.26,.35,.24)
-        model.box(shin,"Dark" if samurai else "Cloth",(0,-.15,0),.20,.32,.185)
-        model.box(shin,"Straw" if not samurai else "Dark",(0,-.335,.061),.21,.11,.29)
-        model.prism(arm,"Cloth",(0,-.10,0),[(-.21,.115,.105),(.05,.14,.135)])
-        model.box(arm,"Dark" if samurai else "Cloth",(0,-.26,.01),.16,.16,.17)
-        model.box(arm,"Skin",(0,-.365,.025),.13,.13,.14)
-        if samurai:
-            for row in range(3):
-                model.box(arm,"Dark" if row%2 == 0 else "Cloth",
-                          (side*.059,-row*.071,.018),.27,.074,.31)
-            model.box(hips,"Cloth",(side*.195,-.09,.138),.19,.29,.085)
-    model.prism(chest,"Cloth",(0,.19,0),[(-.21,.26,.15),(.18,.335,.172),(.26,.23,.14)])
-    model.box(chest,"Realm Cloth",(0,-.027,.022),.53,.102,.32)
-    model.prism(head,"Skin",(0,.07,0),[(-.17,.108,.11),(-.055,.17,.136),(.12,.169,.144),(.18,.115,.114)])
-    for side in (-1,1):
-        model.box(head,"Dark",(side*.064,.052,.135),.026,.026,.022)
-    if samurai:
-        model.prism(head,"Dark",(0,.14,0),[(-.055,.285,.224),(.04,.24,.212),(.19,.151,.146),(.24,.085,.081)],12)
-        model.box(head,"Trim",(0,.292,.154),.049,.16,.055)
-        for side in (-1,1):
-            model.box(head,"Trim",(side*.072,.35,.147),.115,.047,.057)
-            model.box(head,"Cloth",(side*.155,-.035,-.02),.15,.15,.28)
-        for row in range(4):
-            model.box(chest,"Dark" if row%2 == 0 else "Cloth",
-                      (0,.106+row*.073,.152),.49+row*.026,.063,.12)
-        model.box(chest,"Realm Cloth",(0,.30,-.164),.36,.34,.065)
-        model.box(chest,"Realm Cloth",(0,.299,.221),.15,.071,.04)
-        model.box(hips,"Dark",(-.29,-.12,-.02),.066,.65,.073)
+def dress(role):
+    f = Figure(role)
+    warrior, porter = role == "Samurai", role == "Porter"
+    head, chest, hip, spine = "head","chest","hips","spine"
+    cloth = "red" if warrior else "indigo" if porter else "linen"
+    def ring(mat,y,rx,rz,bone,thick=.015):
+        f.garment(mat,[(y,rx,rz,bone),(y+thick,rx,rz,bone)])
+    f.garment(cloth,[(.40,.28,.15,hip),(.62,.23,.14,spine),(.83,.21,.145,[(spine,.5),(chest,.5)]),
+                      (1.05,.265,.15,chest),(1.15,.22,.13,chest),(1.21,.10,.095,chest)],folds=.028)
+    f.garment("skin", [(1.135,.080,.070,chest),(1.24,.075,.069,[(head,.5),(chest,.5)]),
+                       (1.335,.080,.082,head)])
+    f.garment("skin",[(1.29,.058,.08,head),(1.32,.095,.105,head),(1.39,.135,.128,head),
+                       (1.48,.151,.146,head),(1.57,.148,.143,head),(1.63,.125,.114,head),(1.66,.045,.055,head)],z=.015)
+    f.oval("skin",head,(0,1.431,.149),(.027,.048,.036))
+    f.oval("lips",head,(0,1.373,.136),(.043,.008,.009))
+    f.oval("hair",head,(0,1.58,-.016),(.153,.113,.146))
+    if porter:
+        f.oval("hair",head,(0,1.665,-.085),(.073,.064,.065))
+    for sign,side in [(1,"l"),(-1,"r")]:
+        f.oval("skin",head,(sign*.145,1.455,0),(.027,.043,.025))
+        f.oval("eye",head,(sign*.065,1.478,.147),(.026,.009,.008))
+        f.tube("hair",[(sign*.034,1.497,.151,.006,head),(sign*.065,1.506,.145,.008,head),(sign*.101,1.503,.125,.003,head)])
+        arm,elbow,wrist,hand = [b+"."+side for b in ("upperarm","lowerarm","wrist","hand")]
+        f.tube(cloth,[(sign*.16,1.11,0,.09,chest),(sign*.259,1.107,0,.119,arm),
+                      (sign*.42,1.10,-.012,.103,[(arm,.7),(elbow,.3)]),(sign*.52,1.105,-.01,.10,elbow)])
+        f.tube("iron" if warrior else "skin",[(sign*.49,1.106,-.014,.068,elbow),(sign*.57,1.105,-.012,.073,elbow),
+                     (sign*.71,1.106,0,.047,wrist),(sign*.765,1.106,0,.04,hand)])
+        f.oval("skin",hand,(sign*.798,1.095,.004),(.082,.052,.042))
+        f.oval("skin",hand,(sign*.788,1.077,.041),(.045,.023,.024))
+        thigh,knee,ankle = [b+"."+side for b in ("upperleg","lowerleg","foot")]
+        f.garment("indigo",[(.23,.082,.092,knee),(.29,.12,.116,[(knee,.6),(thigh,.4)]),
+                  (.40,.131,.132,thigh),(.54,.13,.14,thigh),(.60,.102,.116,[(hip,.5),(thigh,.5)])],x=sign*.15,folds=.055)
+        f.garment("boots" if warrior else "linen",[(.08,.065,.066,ankle),(.15,.076,.078,knee),(.245,.081,.088,knee)],x=sign*.17)
+        f.oval("boots",ankle,(sign*.17,.078,.055),(.079,.059,.145))
+        for y in (.17,.203):
+            f.garment("obi",[(y,.08,.083,knee),(y+.009,.08,.083,knee)],x=sign*.17)
+        if warrior:
+            for y in (1.04,1.092,1.143):
+                f.garment("iron",[(y,.122,.165,arm),(y+.05,.105,.153,arm)],x=sign*.286)
+        if not warrior:
+            for offset in (.43,.465):
+                f.tube("obi" if not porter else "linen",[(sign*offset,1.105,-.012,.103,elbow),
+                      (sign*(offset+.009),1.105,-.012,.103,elbow)])
+        # The under-collar ends where the overlapping outer lapel crosses it.
+        f.tube("gold" if warrior else "indigo" if not porter else "linen",
+               [(sign*.073,1.205,.083,.019,chest),(sign*.097,1.11,.134,.019,chest),
+                (sign*.035,1.00,.151,.021,chest),(-sign*.09,.83,.146,.016,spine) if sign==1 else (.001,.945,.155,.008,chest)])
+    ring("Realm Cloth" if warrior else "obi",.70,.237,.156,spine,.108)
+    if warrior:
+        for y in (.48,.55,.62,.82,.91,1.0):
+            bone = hip if y<.7 else chest
+            rx=.32 if y<.7 else .275
+            f.garment("iron",[(y,rx,.191,bone),(y+.084,rx-.01,.179,bone)],folds=.025)
+            ring("red",y+.011,rx,.193,bone,.009)
+        f.garment("iron",[(1.51,.258,.222,head),(1.555,.226,.206,head),(1.59,.196,.18,head),
+                          (1.67,.172,.159,head),(1.745,.12,.117,head),(1.78,.014,.014,head)])
+        ring("gold",1.551,.237,.21,head,.011)
+        for s in (-1,1):
+            f.tube("gold",[(0,1.63,.17,.021,head),(s*.083,1.65,.168,.025,head),
+                         (s*.146,1.71,.142,.022,head),(s*.196,1.81,.111,.014,head),(s*.208,1.855,.092,.002,head)])
+        f.tube("boots",[(.22,.61,-.16,.034,hip),(.31,.83,.01,.032,hip),(.355,.92,.073,.025,hip)])
+        f.tube("basket",[(.12,.66,-.25,.018,chest),(.12,1.99,-.25,.018,chest)])
+        # Back banner has a curved edge and raised roundel.
+        rows=[[(.12, y,-.254),(.27,y,-.28),(.42,y-.018,-.26),(.42,y-.018,-.254),(.27,y,-.274),(.12,y,-.248)] for y in (1.51,1.73,1.98)]
+        f.surface("Realm Cloth",rows,[chest]*3)
+        f.oval("red",chest,(.277,1.824,-.276),(.064,.064,.01))
+    elif porter:
+        for i in range(18):
+            a = TAU*i/18
+            f.tube("straw",[(.16*math.cos(a),.69,-.248+.123*math.sin(a),.005,chest),
+                            (.221*math.cos(a),1.20,-.248+.169*math.sin(a),.006,chest)],sides=6)
+        ring("linen",1.54,.152,.161,head,.038)
+        f.garment("basket",[(.67,.157,.111,chest),(.73,.179,.145,chest),(1.12,.225,.17,chest),
+                          (1.20,.216,.168,chest)],z=-.248,folds=.023)
+        for i in range(8):
+            y=.73+i*.063
+            f.garment("straw",[(y,.184+i*.006,.147+i*.004,chest),(y+.013,.184+i*.006,.147+i*.004,chest)],z=-.248)
+        for s in (-1,1):
+            f.tube("straw",[(s*.143,.76,.135,.015,spine),(s*.19,1.07,.12,.022,chest),
+                        (s*.17,1.18,0,.021,chest),(s*.14,1.08,-.22,.02,chest)])
     else:
-        model.prism(head,"Straw",(0,.17,0),[(0,.37,.30),(.043,.34,.282),(.21,.075,.063),(.235,.04,.039)],12)
-        model.box(chest,"Realm Cloth",(0,.298,.165),.08,.22,.034)
-        if job == "porter":
-            model.prism(chest,"Straw",(0,.13,-.28),[(-.19,.16,.125),(.20,.24,.15)],10)
-    quiet = (0,.025,0,-.025,0)
-    model.animate("Unarmed_Idle",2.5,[(chest,2,quiet),(head,1,quiet)])
-    model.animate("PickUp",2,[(chest,0,(0,.35,.48,.35,0)),
-                              *((arm,0,(0,-.25,-.5,-.25,0)) for arm in arms)])
-    for clip, duration, swing in [("Walking_A",1,.49),("Running_B",.65,.7)]:
-        pattern = (0,swing,0,-swing,0)
-        reverse = tuple(-p for p in pattern)
-        model.animate(clip,duration,[(legs[0],0,pattern),(legs[1],0,reverse),
-                                     (arms[0],0,reverse),(arms[1],0,pattern)])
-    model.animate("Sit_Chair_Idle",1,[(leg,0,(-1.35,)*5) for leg in legs] +
-                  [(shin,0,(1.35,)*5) for shin in shins])
-    model.write(filename)
+        # Short-handled sickle, with its blade turning inward.
+        grip = "hand.r"
+        f.tube("basket",[(-.80,1.1,-.07,.016,grip),(-.80,1.1,.22,.016,grip)])
+        f.tube("steel",[(-.80,1.1,.215,.025,grip),(-.84,1.1,.267,.022,grip),
+                         (-.89,1.1,.276,.012,grip),(-.94,1.1,.253,.002,grip)])
+        f.garment("straw",[(1.53,.316,.303,head),(1.552,.322,.308,head),(1.619,.223,.216,head),
+                           (1.704,.104,.10,head),(1.733,.016,.016,head)])
+        for y,r in [(1.562,.305),(1.596,.257),(1.64,.196),(1.677,.144)]:
+            ring("basket",y,r,r*.96,head,.004)
+    f.write()
 
 
-if __name__ == "__main__":
-    character("Akitsu_Samurai.glb","samurai","592f2c")
-    character("Akitsu_Farmer.glb","farmer","436262")
-    character("Akitsu_Porter.glb","porter","534660")
+for name in ("Farmer","Porter","Samurai"):
+    dress(name)

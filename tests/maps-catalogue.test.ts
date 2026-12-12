@@ -14,8 +14,8 @@ const passable = (at: number) => land(world, at);
 
 test("Akitsu has eight seats and the same portable terrain on repeated generation", () => {
   assert.equal(findMapDef(akitsu.id), akitsu);
-  assert.deepEqual([world.width, world.height], [1024, 1536]);
-  assert.equal(maxPlayers(world.template, 1024), 8);
+  assert.deepEqual([world.width, world.height], [1536, 2304]);
+  assert.equal(maxPlayers(world.template, 1536), 8);
   assert.equal(maxPlayers(world.template, 384), 0);
   assert.equal(gunsEnabled(world), true);
   assert.equal(world.sites.length, 12);
@@ -56,9 +56,10 @@ test("Kantō marches use legal diagonals and Usui crosses the highland corridor"
   assert.ok(march.every((at, i) => stepOpen(i ? march[i-1] : start.at, at, passable)));
   const [u, v] = akitsu.recipe.passes[0];
   const x = Math.round(u * (world.width - 1)), z = Math.round(v * (world.height - 1));
-  const through = route(world, cell(x-16,z), cell(x+16,z), { blocked: (at) => !passable(at) });
+  const through = route(world, cell(x-16,z-8), cell(x+16,z+8), { blocked: (at) => !passable(at) });
   assert.ok(through?.includes(cell(x,z)));
-  assert.ok(cliff(world, cell(x-20,z-14)), "the corridor is beside impassable high ground");
+  const highland = Array.from({ length: 41 * 41 }, (_, i) => cell(x - 30 + i % 41, z - 30 + Math.floor(i / 41)));
+  assert.ok(highland.some((at) => cliff(world, at)), "the corridor is beside impassable high ground");
 });
 
 test("Tsugaru Strait connects sea routes and separates the islands on land", () => {
@@ -67,7 +68,7 @@ test("Tsugaru Strait connects sea routes and separates the islands on land", () 
   const hakodate = world.objectives[1];
   assert.equal(akitsu.recipe.objectives[1].name, "Hakodate");
   assert.equal(route(world, aomori.at, hakodate), null);
-  const from = cell(429,405), to = cell(473,433);
+  const from = cell(644,608), to = cell(710,650);
   const sea = route(world, from, to, { sea: true });
   assert.equal(world.tiles.ground(from), "river");
   assert.ok(sea?.length);

@@ -96,3 +96,23 @@ test("styled civilian expeditions use the civilian role and cap the figures", ()
   assert.ok(styled.every(({ role }) => role === "villager"));
   assert.equal(layout({ ...civilians, people: 7 }, true).length, 3);
 });
+
+test("a nearby worker keeps playing the work clip, then returns to the shared distant pose", () => {
+  const asset = model();
+  const work = new T.AnimationClip("PickUp", 1, [new T.NumberKeyframeTrack(".rotation[x]", [0,.5,1], [0,.65,0])]);
+  const template = { scene: asset.scene, clips: new Map([...asset.clips, [work.name, work]]) };
+  const layer = new VillagerLayer((x,z) => new T.Vector3(x,0,z));
+  const pose = bakePoses(template, []);
+  layer.use([pose], () => makeActor(template, { gear: [], clips: {idle: idle.name, walk: walk.name}, workClip: work.name }));
+  layer.sync([{ id: "worker", at: 0, offsetX: 0, scale: 1, color: "white", stance: "work" }]);
+  const near = new T.Vector3(0,3,1);
+  for (let i=0; i<8; i++) assert.ok(layer.step(.1, false, near));
+  const actor = layer.group.children.find((node) => node instanceof T.Group)!;
+  const angle = actor.rotation.x;
+  layer.step(.1, false, near);
+  assert.notEqual(actor.rotation.x, angle);
+  layer.step(.1, false, new T.Vector3(0,200,0));
+  assert.equal(actor.parent, null);
+  assert.ok(layer.group.children.some((node) => node instanceof T.InstancedMesh && node.visible));
+  layer.use([]);
+});

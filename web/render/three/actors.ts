@@ -48,6 +48,7 @@ export type ActorOptions = {
   gear: readonly string[];
   clips: ActorClips;
   seated?: boolean;
+  workClip?: string;
   /** Multiplies the colours, used for formations that are not ours. */
   tint?: number;
   accentMaterial?: string;
@@ -60,6 +61,7 @@ export class Actor {
   readonly root: T.Group;
   private mixer: T.AnimationMixer;
   private idle: T.AnimationAction;
+  private work?: T.AnimationAction;
   private walk: T.AnimationAction;
   private run: T.AnimationAction;
   private current?: T.AnimationAction;
@@ -95,6 +97,7 @@ export class Actor {
     this.mixer = new T.AnimationMixer(this.root);
     const action = (name: string) => this.mixer.clipAction(template.clips.get(name)!);
     this.idle = action(options.clips.idle);
+    if (options.workClip && template.clips.has(options.workClip)) this.work = action(options.workClip);
     this.walk = action(options.clips.walk);
     this.run = options.clips.run ? action(options.clips.run) : this.walk;
     if (this.seated) {
@@ -106,9 +109,9 @@ export class Actor {
   }
 
   /** Advance the animation. Returns false once the figure is at rest and needs no redraw. */
-  update(dt: number, moving: boolean, speed: number) {
+  update(dt: number, moving: boolean, speed: number, working = false) {
     if (this.seated) return false;
-    const want = !moving ? this.idle : speed > RUN_FROM ? this.run : this.walk;
+    const want = !moving ? (working && this.work ? this.work : this.idle) : speed > RUN_FROM ? this.run : this.walk;
     if (want !== this.current) {
       want.reset().play();
       want.time = (this.offset * want.getClip().duration) % want.getClip().duration;
@@ -120,7 +123,7 @@ export class Actor {
       const ref = want === this.run && this.run !== this.walk ? RUN_SPEED : WALK_SPEED;
       want.timeScale = Math.min(2.4, Math.max(0.6, speed / ref));
       this.rest = 0.5;
-    } else {
+    } else if (!this.work) {
       this.rest -= dt;
       if (this.rest <= 0) return false;
     }

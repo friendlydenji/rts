@@ -33,6 +33,7 @@ function bakeMesh(mesh: T.Mesh) {
   const indexed = new T.BufferGeometry();
   indexed.setAttribute("position", new T.BufferAttribute(vertices, 3));
   indexed.setAttribute("uv", new T.BufferAttribute(uvs, 2));
+  if (source.hasAttribute("color")) indexed.setAttribute("color", source.getAttribute("color").clone());
   indexed.setIndex(source.index?.clone() ?? null);
   indexed.computeVertexNormals();
   if (!source.index) return indexed;
@@ -43,7 +44,7 @@ function bakeMesh(mesh: T.Mesh) {
 
 function slice(geometry: T.BufferGeometry, start: number, count: number) {
   const part = new T.BufferGeometry();
-  for (const name of ["position", "normal", "uv"]) {
+  for (const name of Object.keys(geometry.attributes)) {
     const attribute = geometry.getAttribute(name);
     const values = new Float32Array(count * attribute.itemSize);
     for (let index = 0; index < count; index++)
