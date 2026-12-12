@@ -25,7 +25,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { random, xy, type World } from "../../../src/world";
 
 const qualitySettings = {
-  high: { pixelCap: 1.35, shadowInterval: 60, vegetation: fullVegetationRange },
+  high: { pixelCap: 1.35, shadowInterval: 120, vegetation: fullVegetationRange },
   low: { pixelCap: 0.77, shadowInterval: 180, vegetation: { trees: 96, shadows: 44 } },
 } satisfies Record<Quality, {
   pixelCap: number;
@@ -263,6 +263,10 @@ export class ThreeRenderer implements RenderPort {
           this.overview();
       }
     }).observe(el);
+    const lastView = new T.Matrix4(), lastProjection = new T.Matrix4();
+    let lastLand: Landscape | undefined, lastQuality: Quality | undefined, lastWinter: boolean | undefined;
+    let grovePending = false;
+    let steadyRatio = restRatio, slowFrames = 0, fastFrames = 0;
     const draw = () => {
       this.controls.update();
       const now = performance.now();
@@ -281,10 +285,24 @@ export class ThreeRenderer implements RenderPort {
       ) {
         movingRatio = Math.min(movingRatio, frameTime > 65 ? 0.55 : 0.77);
       }
+      // Adjust for sustained load even when the player is watching a stationary camera.
+      if (previousFrameDrew && frameTime > 0 && frameTime < 250) {
+        slowFrames = frameTime > 24 ? slowFrames + 1 : 0;
+        fastFrames = frameTime < 19 ? fastFrames + 1 : 0;
+        if (slowFrames >= 12) {
+          steadyRatio = Math.max(Math.min(restRatio, .6), steadyRatio * .84);
+          slowFrames = 0;
+        } else if (fastFrames >= 360) {
+          steadyRatio = Math.min(restRatio, steadyRatio + .08);
+          fastFrames = 0;
+        }
+      } else {
+        slowFrames = fastFrames = 0;
+      }
       previousFrame = now;
       previousFrameDrew = false;
       const quality = qualitySettings[this.quality];
-      const pixelRatio = Math.min(movingRatio, quality.pixelCap);
+      const pixelRatio = Math.min(movingRatio, steadyRatio, quality.pixelCap);
       if (this.renderer.getPixelRatio() !== pixelRatio) {
         this.renderer.setPixelRatio(pixelRatio);
         this.dirty = true;
@@ -293,12 +311,20 @@ export class ThreeRenderer implements RenderPort {
         previousFrameDrew = true;
         this.counters.frames++;
         this.dirty = false;
-        this.landscape?.detail(this.controls.getDistance(), this.viewCamera);
-        // Nothing of the 3D view shows while the chart covers it.
+        this.viewCamera.updateMatrixWorld();
+        const viewChanged = lastLand !== this.landscape || !lastView.equals(this.viewCamera.matrixWorld) ||
+          !lastProjection.equals(this.viewCamera.projectionMatrix);
+        const visibilityChanged = viewChanged || lastQuality !== this.quality || lastWinter !== this.winter;
         const hidden = this.chartOpacity >= 0.999;
-        const pending = hidden
-          ? false
-          : this.woodland?.update(this.viewCamera, this.winter, quality.vegetation);
+        if (!hidden && (visibilityChanged || grovePending)) {
+          if (viewChanged) this.landscape?.detail(this.controls.getDistance(), this.viewCamera);
+          grovePending = !!this.woodland?.update(this.viewCamera, this.winter, quality.vegetation);
+          lastLand = this.landscape;
+          lastView.copy(this.viewCamera.matrixWorld);
+          lastProjection.copy(this.viewCamera.projectionMatrix);
+          lastQuality = this.quality;
+          lastWinter = this.winter;
+        }
         const drawStart = performance.now();
         if (!hidden) {
           const shadows = this.renderer.shadowMap;
@@ -307,8 +333,8 @@ export class ThreeRenderer implements RenderPort {
           if (requested && !shadows.needsUpdate) this.counters.shadowUpdates++;
         }
         this.counters.renderMs += performance.now() - drawStart;
-        if (this.inputHandlers.size) this.emit({ kind: "camera", state: this.camera() });
-        if (pending) this.dirty = true;
+        if (viewChanged && this.inputHandlers.size) this.emit({ kind: "camera", state: this.camera() });
+        if (!hidden && grovePending) this.dirty = true;
       }
       requestAnimationFrame(draw);
     };

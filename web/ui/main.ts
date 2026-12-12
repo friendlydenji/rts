@@ -436,6 +436,45 @@ el("#panel").addEventListener("click", async (e) => {
   };
   send(actions[op] ?? { op, id: unit });
 });
+/** Local frame timing for diagnosing stutter on the player's actual display. */
+function enableFrameMeter() {
+  const meter = document.createElement("output");
+  Object.assign(meter.style, {position:"fixed", top:"8px", right:"8px", zIndex:"100",
+    background:"#182322", color:"#fff", padding:"6px 10px", pointerEvents:"none"});
+  let frame = 0, start = 0, previous = 0, count = 0, longest = 0, stalls = 0;
+  const reset = () => { start = previous = count = longest = stalls = 0; };
+  const tick = (now: number) => {
+    if (previous) {
+      const dt = now - previous;
+      longest = Math.max(longest, dt);
+      if (dt > 50) stalls++;
+      count++;
+    } else start = now;
+    previous = now;
+    if (now - start >= 2000) {
+      meter.textContent = Math.round(count * 1000 / (now - start)) + " FPS · max " +
+        Math.round(longest) + " ms · >50 ms: " + stalls;
+      start = now;
+      count = longest = stalls = 0;
+    }
+    frame = requestAnimationFrame(tick);
+  };
+  document.addEventListener("visibilitychange", reset);
+  window.addEventListener("keydown", (event) => {
+    if (event.key !== "F8" || event.repeat) return;
+    event.preventDefault();
+    if (meter.isConnected) {
+      cancelAnimationFrame(frame);
+      meter.remove();
+    } else {
+      reset();
+      meter.textContent = "Measuring frames…";
+      document.body.append(meter);
+      frame = requestAnimationFrame(tick);
+    }
+  });
+}
+
 export async function startClient(createRenderer: (element: HTMLElement) => RenderPort) {
   const map = await loadMap({
     seed: 76392,
@@ -467,6 +506,7 @@ export async function startClient(createRenderer: (element: HTMLElement) => Rend
       )
     : undefined;
   if (session) {
+    enableFrameMeter();
     session.onCameraDraw = drawChart;
     session.onPrimary = (at, id, shift, town) => {
       if (!commands?.left(at, id, shift, town)) pick(at);
