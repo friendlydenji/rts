@@ -18,6 +18,7 @@ interface Grove {
 export class Vegetation {
   readonly group = new T.Group();
   private groves: Grove[] = [];
+  private visible = new Set<Grove>();
   private material: T.ShaderMaterial;
   private shadowMaterial = new T.ShaderMaterial({
     transparent: true,
@@ -224,21 +225,35 @@ export class Vegetation {
     this.frustum.setFromProjectionMatrix(this.projection);
     let built = 0,
       pending = false;
-    for (const grove of this.groves) {
-      const distance = grove.bounds.distanceToPoint(camera.position);
-      const visible =
-        distance < range.trees && this.frustum.intersectsBox(grove.bounds);
-      if (visible && !grove.mesh) {
-        if (built >= 4) {
-          pending = true;
-          continue;
+    const { width, height } = this.land.world;
+    const columns = Math.ceil(width / WIDTH), rows = Math.ceil(height / WIDTH);
+    const x = camera.position.x + (width - 1) / 2, z = camera.position.z + (height - 1) / 2;
+    // Grove bounds include three tiles of canopy beyond their nominal footprint.
+    const radius = range.trees + 3;
+    const minX = Math.max(0, Math.floor((x - radius) / WIDTH));
+    const maxX = Math.min(columns - 1, Math.floor((x + radius) / WIDTH));
+    const minZ = Math.max(0, Math.floor((z - radius) / WIDTH));
+    const maxZ = Math.min(rows - 1, Math.floor((z + radius) / WIDTH));
+    const next = new Set<Grove>();
+    for (let row = minZ; row <= maxZ; row++)
+      for (let col = minX; col <= maxX; col++) {
+        const grove = this.groves[row * columns + col];
+        const distance = grove.bounds.distanceToPoint(camera.position);
+        if (distance >= range.trees || !this.frustum.intersectsBox(grove.bounds)) continue;
+        if (!grove.mesh) {
+          if (built >= 4) { pending = true; continue; }
+          this.plant(grove);
+          built++;
         }
-        this.plant(grove);
-        built++;
+        next.add(grove);
+        grove.mesh!.visible = true;
+        grove.shadow!.visible = distance < range.shadows;
       }
-      if (grove.mesh) grove.mesh.visible = visible;
-      if (grove.shadow) grove.shadow.visible = visible && distance < range.shadows;
+    for (const grove of this.visible) if (!next.has(grove)) {
+      grove.mesh!.visible = false;
+      grove.shadow!.visible = false;
     }
+    this.visible = next;
     return pending;
   }
   dispose() {

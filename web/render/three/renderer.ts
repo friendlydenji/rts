@@ -293,7 +293,7 @@ export class ThreeRenderer implements RenderPort {
         previousFrameDrew = true;
         this.counters.frames++;
         this.dirty = false;
-        this.landscape?.detail(this.controls.getDistance());
+        this.landscape?.detail(this.controls.getDistance(), this.viewCamera);
         // Nothing of the 3D view shows while the chart covers it.
         const hidden = this.chartOpacity >= 0.999;
         const pending = hidden

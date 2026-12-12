@@ -91,3 +91,29 @@ test("rectangular patches and sight stop at the playable edges", () => {
     land.dispose();
   }
 });
+
+test("panning across a large map reveals the destination and preserves terrain picking", () => {
+  const width = 1024, height = 257;
+  const land = new Landscape({
+    width, height, seed: 42, template: "River Basin", climateType: "Temperate",
+    tiles: new Tiles(STRIDE * height), sites: [], objectives: [], capital: 0,
+  });
+  const camera = new T.PerspectiveCamera(45, 1, .1, 150);
+  const ray = new T.Raycaster();
+  try {
+    land.mesh.updateMatrixWorld(true);
+    for (const x of [40, 970, 40]) {
+      const point = land.point(x, 92);
+      camera.position.copy(point).add(new T.Vector3(0, 15, 5));
+      camera.lookAt(point);
+      land.detail(16, camera);
+      assert.ok(land.mesh.children.some(region => !region.visible));
+      ray.setFromCamera(new T.Vector2(0, 0), camera);
+      const hit = ray.intersectObject(land.mesh)[0];
+      assert.ok(hit?.object.parent?.visible);
+      assert.equal(land.location(hit.point.x, hit.point.z), cell(x, 92));
+    }
+  } finally {
+    land.dispose();
+  }
+});

@@ -59,11 +59,23 @@ function riverBanks(world: World) {
   return bank;
 }
 
+// Patches have map-local coordinates in a common, untransformed group.
+class TerrainRegion extends T.Group {
+  readonly bounds = new T.Box3();
+  raycast(ray: T.Raycaster) {
+    return ray.ray.intersectsBox(this.bounds);
+  }
+}
+
 export class Landscape {
   readonly heightScale: number;
   readonly mesh = new T.Group();
   private material = new T.MeshLambertMaterial();
   private readonly indices = [gridIndex(1), gridIndex(2), gridIndex(4)];
+  private patches: T.Mesh<T.BufferGeometry>[] = [];
+  private regions = new Map<number, TerrainRegion>();
+  private frustum = new T.Frustum();
+  private projection = new T.Matrix4();
   private level = 0;
   private previous = "";
   private pigment: T.DataTexture;
@@ -222,13 +234,35 @@ export class Landscape {
         g.computeBoundingSphere();
         const patch = new T.Mesh(g, this.material);
         patch.receiveShadow = true;
-        this.mesh.add(patch);
+        patch.matrixAutoUpdate = false;
+        this.patches.push(patch);
+        if (width * height <= 512 * 512) this.mesh.add(patch);
+        else {
+          const regionWidth = PATCH * 8;
+          const id = Math.floor(z / regionWidth) * Math.ceil(width / regionWidth) + Math.floor(x / regionWidth);
+          let region = this.regions.get(id);
+          if (!region) {
+            region = new TerrainRegion();
+            region.matrixAutoUpdate = false;
+            this.regions.set(id, region);
+            this.mesh.add(region);
+          }
+          g.computeBoundingBox();
+          region.bounds.union(g.boundingBox!);
+          region.add(patch);
+        }
       }
   }
-  detail(distance: number) {
+  detail(distance: number, camera?: T.Camera) {
+    if (camera && this.regions.size) {
+      camera.updateMatrixWorld();
+      this.projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      this.frustum.setFromProjectionMatrix(this.projection);
+      for (const region of this.regions.values()) region.visible = this.frustum.intersectsBox(region.bounds);
+    }
     const level = distance > 260 ? 2 : distance > 110 ? 1 : 0;
     if (level === this.level) return;
-    for (const patch of this.mesh.children as T.Mesh[])
+    for (const patch of this.patches)
       patch.geometry.setIndex(this.indices[level]);
     this.level = level;
   }
@@ -344,7 +378,7 @@ export class Landscape {
     return true;
   }
   dispose() {
-    for (const patch of this.mesh.children as T.Mesh[])
+    for (const patch of this.patches)
       patch.geometry.dispose();
     this.pigment.dispose();
     this.banks?.dispose();
