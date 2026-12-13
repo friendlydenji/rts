@@ -54,7 +54,7 @@ export class RecordingPort implements RenderPort {
   };
   private readonly handlers = new Set<(input: PortInput) => void>();
 
-  async prepareMap(world: World) { this.calls.push(["prepareMap", world]); }
+  async prepareMap(world: World, fingerprint: string) { this.calls.push(["prepareMap", world, fingerprint]); }
   setMap(world: World) {
     this.calls.push(["setMap", world]);
   }

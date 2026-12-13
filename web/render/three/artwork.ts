@@ -68,15 +68,16 @@ export class Artwork {
   async preload(id: string) {
     const profile = profiles.get(id);
     if (!profile || this.name === id) return [];
-    for (const { file } of [...profile.villagers, ...Object.values(profile.troops).map(cast => cast.asset)]) {
+    const files = new Set([...profile.villagers, ...Object.values(profile.troops).map(cast => cast.asset)].map(asset => asset.file));
+    for (const file of files) {
       if (this.warmed.has(file)) continue;
       const model = this.load(file);
       this.warmed.set(file, model);
       void model.catch(() => { if (this.warmed.get(file) === model) this.warmed.delete(file); });
     }
-    return Promise.all(profile.villagers.map(async ({ file, gear }) => ({
-      model: await this.warmed.get(file)?.catch(() => undefined), gear,
-    })));
+    const ready = new Map(await Promise.all([...files].map(async file =>
+      [file, await this.warmed.get(file)?.catch(() => undefined)] as const)));
+    return profile.villagers.map(({ file, gear }) => ({ model: ready.get(file), gear, file }));
   }
 
   get id() { return this.name; }

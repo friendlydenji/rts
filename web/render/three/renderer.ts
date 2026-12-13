@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import { cameraRange, mapLimit, nearLimit, overview, translate } from "../../core/camera";
 import { townsAt } from "../../core/pick";
 import type { GroundPoint, ScreenPoint } from "../../core/types";
@@ -6,7 +7,9 @@ import { Landscape } from "./landscape";
 import { buildCrowd, FIGURE_SCALE, type Crowd } from "./crowd";
 import { makeActor, type ActorModel } from "./actors";
 import { Artwork, visualVariant } from "./artwork";
-import { bakePoses } from "./baked-poses";
+import { isStartupMap } from "../../../src/world/startup-map";
+import { loadBakedScene } from "./baked-scene";
+import { bakePoses, restorePoses } from "./baked-poses";
 import { VillagerLayer } from "./villagers";
 import { mapDef } from "../../../src/mapdefs";
 import { Explored, loadExplored, saveExplored } from "../../explored";
@@ -348,25 +351,34 @@ export class ThreeRenderer implements RenderPort {
   private prepared = new WeakMap<World, { landscape: Landscape; vegetation: Vegetation }>();
   private preparing = new WeakMap<World, Promise<void>>();
 
-  prepareMap(world: World) {
+  prepareMap(world: World, fingerprint: string) {
     const look = mapDef(world.template).look;
     if (!look.reliefScale || world === this.map) return Promise.resolve();
     let ready = this.preparing.get(world);
     if (!ready) {
-      const figures = this.artwork.preload(look.artProfile ?? "legacy").then(async civilians => {
-        for (const { model, gear } of civilians) {
-          if (!model || this.preparedPoses.has(model)) continue;
-          await new Promise(resolve => setTimeout(resolve, 0));
-          this.preparedPoses.set(model, bakePoses(model, gear));
-        }
-      });
-      ready = Promise.all([Landscape.prepare(world, this.meadow), figures]).then(([land]) => {
-        this.prepared.set(world, { landscape: land, vegetation: new Vegetation(land, this.canopy) });
-      });
+      ready = this.loadScene(world, fingerprint, look.artProfile ?? "legacy");
       this.preparing.set(world, ready);
       void ready.catch(() => this.preparing.delete(world));
     }
     return ready;
+  }
+
+  private async loadScene(world: World, fingerprint: string, profile: string) {
+    const spec = { template: world.template, seed: world.seed, mapSize: world.width };
+    const [assets, civilians] = await Promise.all([
+      isStartupMap(spec) ? loadBakedScene(fingerprint).catch(() => undefined) : undefined,
+      this.artwork.preload(profile),
+    ]);
+    if (import.meta.env?.PROD && isStartupMap(spec) && !assets)
+      throw new Error("The installed Akitsu scene asset is missing or incompatible.");
+    const land = await Landscape.prepare(world, this.meadow, assets?.terrain);
+    for (const { file, model, gear } of civilians) {
+      if (!model || this.preparedPoses.has(model)) continue;
+      await new Promise(resolve => setTimeout(resolve, 0));
+      const saved = assets?.poses.get(file);
+      this.preparedPoses.set(model, saved ? restorePoses(model, saved) : bakePoses(model, gear));
+    }
+    this.prepared.set(world, { landscape: land, vegetation: new Vegetation(land, this.canopy, assets?.vegetation) });
   }
 
   setMap(w: World) {

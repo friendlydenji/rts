@@ -67,6 +67,14 @@ class TerrainRegion extends T.Group {
   }
 }
 
+export type TerrainGraphics = {
+  maxElevation: number;
+  decorations: Uint32Array;
+  pigment: Uint8Array<ArrayBuffer>;
+  banks: Uint8Array<ArrayBuffer>;
+  vertices: Float32Array[];
+};
+
 export class Landscape {
   readonly decorationCells: number[] = [];
   maxElevation = 0;
@@ -95,10 +103,10 @@ export class Landscape {
     if (!defer) for (const _ of this.build(detail)) { /* synchronous caller */ }
   }
 
-  static async prepare(world: World, detail: T.Texture) {
+  static async prepare(world: World, detail: T.Texture, baked?: TerrainGraphics) {
     const land = new Landscape(world, detail, true);
     let deadline = performance.now() + 6;
-    for (const _ of land.build(detail)) {
+    for (const _ of land.build(detail, baked)) {
       if (performance.now() >= deadline) {
         await new Promise(resolve => setTimeout(resolve, 0));
         deadline = performance.now() + 6;
@@ -107,12 +115,23 @@ export class Landscape {
     return land;
   }
 
-  private *build(detail?: T.Texture) {
+  bake(): TerrainGraphics {
+    return {
+      maxElevation: this.maxElevation,
+      decorations: Uint32Array.from(this.decorationCells),
+      pigment: this.pigment.image.data as Uint8Array<ArrayBuffer>,
+      banks: (this.banks?.image.data as Uint8Array<ArrayBuffer> | undefined) ?? new Uint8Array(),
+      vertices: this.patches.flatMap(patch =>
+        ["position", "uv", "normal"].map(name => patch.geometry.getAttribute(name).array as Float32Array)),
+    };
+  }
+
+  private *build(detail?: T.Texture, baked?: TerrainGraphics) {
     const world = this.world;
     const { width, height, seed } = world;
     const elevationScale = Math.max(width, height);
     const tropical = world.climateType === "Tropical";
-    const pigment = new Uint8Array(width * height * 4);
+    const pigment = baked?.pigment ?? new Uint8Array(width * height * 4);
     this.visibleCells = new Uint8Array(width * height);
     this.visibility = dataMap(this.visibleCells, width, height, T.RedFormat);
     const relief = mapDef(world.template).look.reliefScale;
@@ -121,11 +140,15 @@ export class Landscape {
     const forest = relief ? [73, 110, 83] : tropical ? [48, 84, 53] : [64, 88, 56];
     const water = relief ? [87, 169, 167] : tropical ? [73, 153, 146] : [85, 132, 130];
     const deep = relief ? [39, 83, 108] : tropical ? [27, 75, 99] : [43, 77, 91];
-    const banks = riverBanks(world);
-    if (banks) this.banks = dataMap(banks, width, height, T.RedFormat);
+    const banks = baked ? baked.banks : riverBanks(world);
+    if (banks?.length) this.banks = dataMap(banks, width, height, T.RedFormat);
     const quarries = new Set(world.sites.map(site => site.stone));
     const alpine = mapDef(world.template).look.alpine;
-    for (let z = 0; z < height; z++) {
+    if (baked) {
+      this.maxElevation = baked.maxElevation;
+      this.decorationCells.push(...baked.decorations);
+    }
+    for (let z = 0; !baked && z < height; z++) {
       yield;
       for (let x = 0; x < width; x++) {
         const index = cell(x, z),
@@ -226,36 +249,43 @@ export class Landscape {
           diffuseColor.rgb = mix(surface,vec3(.7,.77,.80),frost)*light;`,
         );
     };
+    let patchIndex = 0;
     for (let z = 0; z < height; z += PATCH)
       for (let x = 0; x < width; x += PATCH) {
         yield;
         const patchWidth = Math.min(PATCH, width - x),
           patchHeight = Math.min(PATCH, height - z);
-        const coords: number[] = [],
-          tex: number[] = [],
-          normals: number[] = [];
-        for (let j = 0; j <= STEPS; j++)
-          for (let i = 0; i <= STEPS; i++) {
-            const u = x - 0.5 + (i * patchWidth) / STEPS,
-              v = z - 0.5 + (j * patchHeight) / STEPS;
-            const point = this.point(u, v);
-            coords.push(point.x, point.y, point.z);
-            tex.push((u + 0.5) / width, (v + 0.5) / height);
-            const elev = (a: number, b: number) =>
-              this.heightScale * world.tiles.elevation[
-                cell(this.clampX(Math.round(a)), this.clampZ(Math.round(b)))
-              ];
-            const normal = new T.Vector3(
-              elev(u - 1, v) - elev(u + 1, v),
-              2,
-              elev(u, v - 1) - elev(u, v + 1),
-            ).normalize();
-            normals.push(normal.x, normal.y, normal.z);
-          }
         const g = new T.BufferGeometry();
-        g.setAttribute("position", new T.Float32BufferAttribute(coords, 3));
-        g.setAttribute("uv", new T.Float32BufferAttribute(tex, 2));
-        g.setAttribute("normal", new T.Float32BufferAttribute(normals, 3));
+        if (baked) {
+          g.setAttribute("position", new T.BufferAttribute(baked.vertices[patchIndex++], 3));
+          g.setAttribute("uv", new T.BufferAttribute(baked.vertices[patchIndex++], 2));
+          g.setAttribute("normal", new T.BufferAttribute(baked.vertices[patchIndex++], 3));
+        } else {
+          const coords: number[] = [],
+            tex: number[] = [],
+            normals: number[] = [];
+          for (let j = 0; j <= STEPS; j++)
+            for (let i = 0; i <= STEPS; i++) {
+              const u = x - 0.5 + (i * patchWidth) / STEPS,
+                v = z - 0.5 + (j * patchHeight) / STEPS;
+              const point = this.point(u, v);
+              coords.push(point.x, point.y, point.z);
+              tex.push((u + 0.5) / width, (v + 0.5) / height);
+              const elev = (a: number, b: number) =>
+                this.heightScale * world.tiles.elevation[
+                  cell(this.clampX(Math.round(a)), this.clampZ(Math.round(b)))
+                ];
+              const normal = new T.Vector3(
+                elev(u - 1, v) - elev(u + 1, v),
+                2,
+                elev(u, v - 1) - elev(u, v + 1),
+              ).normalize();
+              normals.push(normal.x, normal.y, normal.z);
+            }
+          g.setAttribute("position", new T.Float32BufferAttribute(coords, 3));
+          g.setAttribute("uv", new T.Float32BufferAttribute(tex, 2));
+          g.setAttribute("normal", new T.Float32BufferAttribute(normals, 3));
+        }
         g.setIndex(this.indices[0]);
         // Three culls each patch using the bounds of its displaced vertices.
         g.computeBoundingSphere();

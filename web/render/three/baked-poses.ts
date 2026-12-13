@@ -113,3 +113,21 @@ export function bakePoses(model: ActorModel, gear: readonly string[]): BakedPose
   mixer.uncacheRoot(root);
   return result;
 }
+
+
+export type SavedPoses = [CivilianPose, { geometry: object; material: string }[]][];
+
+export function restorePoses(model: ActorModel, saved: SavedPoses): BakedPoses {
+  const materials = new Map<string, T.Material>();
+  model.scene.traverse(node => {
+    if (!(node instanceof T.Mesh)) return;
+    for (const material of Array.isArray(node.material) ? node.material : [node.material])
+      materials.set(material.name, material);
+  });
+  const loader = new T.BufferGeometryLoader();
+  return new Map(saved.map(([pose, parts]) => [pose, parts.map(part => {
+    const material = materials.get(part.material);
+    if (!material) throw new Error("Missing baked pose material " + part.material);
+    return { geometry: loader.parse(part.geometry), material };
+  })]));
+}

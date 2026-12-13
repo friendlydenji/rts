@@ -79,7 +79,7 @@ function send(c: Action) {
 let renderer: RenderPort | undefined;
 async function loadScene(...args: Parameters<typeof loadMap>) {
   const map = await loadMap(...args);
-  await renderer?.prepareMap(map.world);
+  await renderer?.prepareMap(map.world, map.fingerprint);
   return map;
 }
 

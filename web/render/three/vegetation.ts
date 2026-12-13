@@ -44,6 +44,7 @@ export class Vegetation {
   constructor(
     private land: Landscape,
     canopy: T.Texture,
+    private baked?: readonly Float32Array[],
   ) {
     const { width, height } = land.world;
     const halfX = (width - 1) / 2, halfZ = (height - 1) / 2;
@@ -96,12 +97,17 @@ export class Vegetation {
       for (let x = 0; x < width; x += WIDTH) {
         let low = Infinity,
           high = -Infinity;
-        for (let j = z; j < Math.min(z + WIDTH, height); j++)
+        for (let j = z; !baked && j < Math.min(z + WIDTH, height); j++)
           for (let i = x; i < Math.min(x + WIDTH, width); i++) {
             const h = land.heightScale * land.world.tiles.elevation[cell(i, j)];
             low = Math.min(low, h);
             high = Math.max(high, h);
           }
+        if (baked) {
+          const bounds = baked[this.groves.length * 4];
+          low = bounds[0];
+          high = bounds[1];
+        }
         this.groves.push({
           x,
           z,
@@ -114,7 +120,14 @@ export class Vegetation {
         });
       }
   }
-  private plant(grove: Grove) {
+  bake() {
+    return this.groves.flatMap(grove => [
+      Float32Array.of(grove.bounds.min.y + 3, grove.bounds.max.y - 5),
+      ...this.sample(grove),
+    ]);
+  }
+
+  private sample(grove: Grove) {
     const { world } = this.land,
       rng = random(
         world.seed ^
@@ -182,6 +195,13 @@ export class Vegetation {
       roots.push(pos.x, pos.y - 0.035, pos.z, height);
       variants.push(type, 0.82 + 0.34 * rng(), rng());
     }
+    return [Float32Array.from(roots), Float32Array.from(variants), Float32Array.from(slopes)];
+  }
+
+  private plant(grove: Grove) {
+    const columnCount = Math.ceil(this.land.world.width / WIDTH);
+    const index = (grove.z / WIDTH * columnCount + grove.x / WIDTH) * 4;
+    const [roots, variants, slopes] = this.baked?.slice(index + 1, index + 4) ?? this.sample(grove);
     const g = new T.InstancedBufferGeometry();
     g.setIndex([0, 1, 2, 2, 1, 3]);
     g.setAttribute(
@@ -197,11 +217,11 @@ export class Vegetation {
     );
     g.setAttribute(
       "tree",
-      new T.InstancedBufferAttribute(new Float32Array(roots), 4),
+      new T.InstancedBufferAttribute(roots, 4),
     );
     g.setAttribute(
       "variety",
-      new T.InstancedBufferAttribute(new Float32Array(variants), 3),
+      new T.InstancedBufferAttribute(variants, 3),
     );
     g.instanceCount = roots.length / 4;
     const mesh = new T.Mesh(g, this.material);
@@ -209,7 +229,7 @@ export class Vegetation {
     grove.mesh = mesh;
     g.setAttribute(
       "slope",
-      new T.InstancedBufferAttribute(new Float32Array(slopes), 2),
+      new T.InstancedBufferAttribute(slopes, 2),
     );
     grove.shadow = new T.Mesh(g, this.shadowMaterial);
     grove.shadow.frustumCulled = false;

@@ -125,7 +125,7 @@ export type RenderStats = Readonly<{
 }>;
 
 export interface RenderPort {
-  prepareMap(world: World): Promise<void>;
+  prepareMap(world: World, fingerprint: string): Promise<void>;
   setMap(world: World): void;
   apply(scene: SceneState): void;
   setPoses(poses: readonly Pose[], moved?: boolean): void;
