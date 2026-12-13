@@ -68,6 +68,8 @@ class TerrainRegion extends T.Group {
 }
 
 export class Landscape {
+  readonly decorationCells: number[] = [];
+  maxElevation = 0;
   readonly heightScale: number;
   readonly mesh = new T.Group();
   private material = new T.MeshLambertMaterial();
@@ -78,16 +80,35 @@ export class Landscape {
   private projection = new T.Matrix4();
   private level = 0;
   private previous = "";
-  private pigment: T.DataTexture;
+  private pigment!: T.DataTexture;
   private banks?: T.DataTexture;
-  private visibility: T.DataTexture;
-  private visibleCells: Uint8Array<ArrayBuffer>;
+  private visibility!: T.DataTexture;
+  private visibleCells!: Uint8Array<ArrayBuffer>;
   private winter = { value: 0 };
   private veil = { value: 0 };
   constructor(
     public world: World,
     detail?: T.Texture,
+    defer = false,
   ) {
+    this.heightScale = mapDef(world.template).look.reliefScale ?? 1;
+    if (!defer) for (const _ of this.build(detail)) { /* synchronous caller */ }
+  }
+
+  static async prepare(world: World, detail: T.Texture) {
+    const land = new Landscape(world, detail, true);
+    let deadline = performance.now() + 6;
+    for (const _ of land.build(detail)) {
+      if (performance.now() >= deadline) {
+        await new Promise(resolve => setTimeout(resolve, 0));
+        deadline = performance.now() + 6;
+      }
+    }
+    return land;
+  }
+
+  private *build(detail?: T.Texture) {
+    const world = this.world;
     const { width, height, seed } = world;
     const elevationScale = Math.max(width, height);
     const tropical = world.climateType === "Tropical";
@@ -95,18 +116,22 @@ export class Landscape {
     this.visibleCells = new Uint8Array(width * height);
     this.visibility = dataMap(this.visibleCells, width, height, T.RedFormat);
     const relief = mapDef(world.template).look.reliefScale;
-    this.heightScale = relief ?? 1;
+
     const grass = relief ? [151, 166, 103] : tropical ? [104, 128, 75] : [128, 139, 91];
     const forest = relief ? [73, 110, 83] : tropical ? [48, 84, 53] : [64, 88, 56];
     const water = relief ? [87, 169, 167] : tropical ? [73, 153, 146] : [85, 132, 130];
     const deep = relief ? [39, 83, 108] : tropical ? [27, 75, 99] : [43, 77, 91];
     const banks = riverBanks(world);
     if (banks) this.banks = dataMap(banks, width, height, T.RedFormat);
+    const quarries = new Set(world.sites.map(site => site.stone));
     const alpine = mapDef(world.template).look.alpine;
-    for (let z = 0; z < height; z++)
+    for (let z = 0; z < height; z++) {
+      yield;
       for (let x = 0; x < width; x++) {
         const index = cell(x, z),
           ground = world.tiles.ground(index);
+        this.maxElevation = Math.max(this.maxElevation, world.tiles.elevation[index]);
+        if (ground === "bridge" || (ground === "rock" && quarries.has(index))) this.decorationCells.push(index);
         const channel = banks && banks[z*width+x] < 255 && Math.abs(world.tiles.depth[index]-.35) < .0001;
         const wet = !channel && (ground === "river" || ground === "bridge");
         const base = wet
@@ -144,6 +169,7 @@ export class Landscape {
         }
         pigment[k + 3] = wet ? 0 : ground === "beach" ? 100 : 255;
       }
+    }
     this.pigment = dataMap(pigment, width, height, T.RGBAFormat);
     this.pigment.colorSpace = T.SRGBColorSpace;
     this.pigment.generateMipmaps = true;
@@ -202,6 +228,7 @@ export class Landscape {
     };
     for (let z = 0; z < height; z += PATCH)
       for (let x = 0; x < width; x += PATCH) {
+        yield;
         const patchWidth = Math.min(PATCH, width - x),
           patchHeight = Math.min(PATCH, height - z);
         const coords: number[] = [],

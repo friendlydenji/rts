@@ -64,6 +64,21 @@ export class Artwork {
   private models = new Map<string, ActorModel>();
   constructor(private readonly load = loadActor) {}
 
+  private warmed = new Map<string, Promise<ActorModel>>();
+  async preload(id: string) {
+    const profile = profiles.get(id);
+    if (!profile || this.name === id) return [];
+    for (const { file } of [...profile.villagers, ...Object.values(profile.troops).map(cast => cast.asset)]) {
+      if (this.warmed.has(file)) continue;
+      const model = this.load(file);
+      this.warmed.set(file, model);
+      void model.catch(() => { if (this.warmed.get(file) === model) this.warmed.delete(file); });
+    }
+    return Promise.all(profile.villagers.map(async ({ file, gear }) => ({
+      model: await this.warmed.get(file)?.catch(() => undefined), gear,
+    })));
+  }
+
   get id() { return this.name; }
   get ready() { return this.models.size > 0; }
   get villagers() {
@@ -96,7 +111,9 @@ export class Artwork {
     ]);
     const loaded = await Promise.all([...files].map(async (file) => {
       try {
-        return { file, model: await this.load(file) };
+        const model = this.warmed.get(file) ?? this.load(file);
+        this.warmed.delete(file);
+        return { file, model: await model };
       } catch (error) {
         console.warn(`Could not load character model ${file}.`, error);
         return undefined;

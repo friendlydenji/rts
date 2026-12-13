@@ -1,3 +1,4 @@
+import { isStartupMap, readStartupMap, startupAsset } from "../../src/world/startup-map";
 import {
   generateMap,
   mapDimensions,
@@ -9,7 +10,18 @@ import {
 
 type Request = { spec: MapSpec; room?: { id: string; hash: string } };
 async function getTerrain({ spec, room }: Request): Promise<PackedMap> {
-  if (!room) return generateMap(spec);
+  if (!room) {
+    if (isStartupMap(spec)) {
+      try {
+        const response = await fetch("/" + startupAsset);
+        if (response.ok && response.body) {
+          const decoded = response.body.pipeThrough(new DecompressionStream("gzip"));
+          return readStartupMap(await new Response(decoded).arrayBuffer());
+        }
+      } catch { /* Development builds can generate the same map locally. */ }
+    }
+    return generateMap(spec);
+  }
   const url =
     "/terrain/" +
     encodeURIComponent(room.id) +

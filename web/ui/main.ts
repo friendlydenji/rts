@@ -1,5 +1,6 @@
 import "../style.css";
 import { Minimap } from "./minimap";
+import { startupMap } from "../../src/world/startup-map";
 import { loadMap } from "./map-loader";
 import { Client, type Room } from "colyseus.js";
 import type { RenderPort } from "../render/port";
@@ -75,6 +76,13 @@ function send(c: Action) {
   }
   room?.send("order", { ...c, town: c.town ?? s?.realm?.town });
 }
+let renderer: RenderPort | undefined;
+async function loadScene(...args: Parameters<typeof loadMap>) {
+  const map = await loadMap(...args);
+  await renderer?.prepareMap(map.world);
+  return map;
+}
+
 function attach(r: Room) {
   room = r;
   connected = true;
@@ -83,10 +91,10 @@ function attach(r: Room) {
   r.onMessage("view", async (v: Snapshot) => {
     const request = ++revision;
     try {
-      terrain ??= loadMap(v.opts).then((local) =>
+      terrain ??= loadScene(v.opts).then((local) =>
         local.fingerprint === v.mapHash
           ? local
-          : loadMap(v.opts, { id: r.roomId, hash: v.mapHash }),
+          : loadScene(v.opts, { id: r.roomId, hash: v.mapHash }),
       );
       const map = await terrain;
       if (request !== revision || r !== room) return;
@@ -306,7 +314,9 @@ el("#panel").addEventListener("change", (e) => {
   if (!room && ["seed", "template", "mapSize"].includes(t.id)) {
     if (t.id === "mapSize") legacySize = num("mapSize");
     const request = ++revision;
-    void loadMap(setupMapSpec())
+    const spec = setupMapSpec();
+    el("#status").textContent = "Preparing " + mapTitle(mapDef(spec.template)) + "…";
+    void loadScene(spec)
       .then((map) => {
         if (request !== revision || room) return;
         if (world !== map.world) {
@@ -484,7 +494,8 @@ export async function startClient(createRenderer: (element: HTMLElement) => Rend
   world = map.world;
   const params = new URLSearchParams(location.search);
   try {
-    session = new Session(createRenderer(el("#map")), performance.now());
+    renderer = createRenderer(el("#map"));
+    session = new Session(renderer, performance.now());
     session.setQuality(qualityFromParam(params.get("quality")));
     session.update(world);
   } catch {
@@ -521,6 +532,7 @@ export async function startClient(createRenderer: (element: HTMLElement) => Rend
     session.onHover = (at) => commands?.hover(at);
   }
   render();
+  if (renderer) void loadScene(startupMap).catch(() => { /* Foreground selection retries. */ });
 }
 export function showStartupError() {
   el("#status").textContent =

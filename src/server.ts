@@ -4,7 +4,8 @@ import { fileURLToPath } from "node:url";
 import { Server } from "@colyseus/core";
 import { WebSocketTransport } from "@colyseus/ws-transport";
 import { MarchRoom } from "./net/room";
-import { compressedTerrain, roomTerrain } from "./net/maps";
+import { startupMap } from "./world/startup-map";
+import { compressedTerrain, loadMap, roomTerrain } from "./net/maps";
 const app = express();
 app.get("/health", (_req, res) => {
   res.json({ game: "Marchwater", version: 8, ready: true });
@@ -40,3 +41,5 @@ server.define("march", MarchRoom);
 const port = Number(process.env.PORT ?? 2574);
 await server.listen(port, process.env.BIND ?? "127.0.0.1");
 console.log("Marchwater ready on http://localhost:" + port);
+
+void loadMap(startupMap).catch(error => console.warn("Startup terrain warmup failed", error));

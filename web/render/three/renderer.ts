@@ -4,7 +4,7 @@ import type { GroundPoint, ScreenPoint } from "../../core/types";
 import { Vegetation, cropGeometry, fullVegetationRange, seedbedMaterial } from "./vegetation";
 import { Landscape } from "./landscape";
 import { buildCrowd, FIGURE_SCALE, type Crowd } from "./crowd";
-import { makeActor } from "./actors";
+import { makeActor, type ActorModel } from "./actors";
 import { Artwork, visualVariant } from "./artwork";
 import { bakePoses } from "./baked-poses";
 import { VillagerLayer } from "./villagers";
@@ -344,16 +344,40 @@ export class ThreeRenderer implements RenderPort {
     const v = xy(at);
     return this.landscape.point(v.x, v.z);
   }
+  private preparedPoses = new WeakMap<ActorModel, ReturnType<typeof bakePoses>>();
+  private prepared = new WeakMap<World, { landscape: Landscape; vegetation: Vegetation }>();
+  private preparing = new WeakMap<World, Promise<void>>();
+
+  prepareMap(world: World) {
+    const look = mapDef(world.template).look;
+    if (!look.reliefScale || world === this.map) return Promise.resolve();
+    let ready = this.preparing.get(world);
+    if (!ready) {
+      const figures = this.artwork.preload(look.artProfile ?? "legacy").then(async civilians => {
+        for (const { model, gear } of civilians) {
+          if (!model || this.preparedPoses.has(model)) continue;
+          await new Promise(resolve => setTimeout(resolve, 0));
+          this.preparedPoses.set(model, bakePoses(model, gear));
+        }
+      });
+      ready = Promise.all([Landscape.prepare(world, this.meadow), figures]).then(([land]) => {
+        this.prepared.set(world, { landscape: land, vegetation: new Vegetation(land, this.canopy) });
+      });
+      this.preparing.set(world, ready);
+      void ready.catch(() => this.preparing.delete(world));
+    }
+    return ready;
+  }
+
   setMap(w: World) {
     const key = `${w.seed}:${w.template}:${w.width}x${w.height}`;
     if (this.key === key) return;
     this.key = key;
     this.map = w;
     const look = mapDef(w.template).look;
-    this.elevation = 0;
-    for (const height of w.tiles.elevation)
-      this.elevation = Math.max(this.elevation, height);
-    this.elevation *= look.reliefScale ?? 1;
+    const prepared = this.prepared.get(w);
+    const landscape = prepared?.landscape ?? new Landscape(w, this.meadow);
+    this.elevation = landscape.maxElevation * landscape.heightScale;
     this.updateCameraRange();
     this.overview();
     this.landscape?.dispose();
@@ -377,7 +401,12 @@ export class ThreeRenderer implements RenderPort {
       this.villagers.use([]);
       void this.artwork.select(profile).then((current) => {
         if (!current) return;
-        this.villagers.use(this.artwork.villagers.map(({ model, gear }) => model && bakePoses(model, gear)),
+        this.villagers.use(this.artwork.villagers.map(({ model, gear }) => {
+          if (!model) return;
+          const poses = this.preparedPoses.get(model) ?? bakePoses(model, gear);
+          this.preparedPoses.delete(model);
+          return poses;
+        }),
           profile === "akitsu" ? (variant, person) => {
             const cast = this.artwork.actor("villager", variant);
             return cast && makeActor(cast.model, { ...cast, workClip: "PickUp", realmColor: person.color,
@@ -392,13 +421,15 @@ export class ThreeRenderer implements RenderPort {
     this.ground.clear();
     this.picked = undefined;
     this.pickedAt = -1;
-    this.landscape = new Landscape(w, this.meadow);
+    this.landscape = landscape;
+    this.prepared.delete(w);
+    this.preparing.delete(w);
     this.build.landscape = this.landscape;
     for (const mover of this.drawnMovers.values()) {
       if (mover.pose)
         mover.group.position.copy(this.landscape.point(mover.pose.x, mover.pose.z));
     }
-    this.woodland = new Vegetation(this.landscape, this.canopy);
+    this.woodland = prepared?.vegetation ?? new Vegetation(this.landscape, this.canopy);
     this.ground.add(this.woodland.group);
     this.renderer.shadowMap.needsUpdate = true;
     this.ground.add(this.landscape.mesh);
@@ -422,15 +453,9 @@ export class ThreeRenderer implements RenderPort {
       d.updateMatrix();
       decor.push({ geo, c, m: d.matrix.clone() });
     };
-    for (let i = 0; i < w.tiles.length; i++) {
+    for (const i of landscape.decorationCells) {
       const { x, z } = xy(i);
-      if (x >= w.width) continue;
       const ground = w.tiles.ground(i);
-      if (
-        ground !== "bridge" &&
-        !(ground === "rock" && w.sites.some((site) => site.stone === i))
-      )
-        continue;
       const center = this.landscape.point(x, z),
         X = center.x,
         Z = center.z,
