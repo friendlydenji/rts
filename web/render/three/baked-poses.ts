@@ -6,6 +6,7 @@ import { hideEquipment, type ActorModel } from "./actors";
 const poses = {
   stand: ["Unarmed_Idle", 0],
   work: ["PickUp", 0.35],
+  build: ["Interact", 0.35],
   stepA: ["Walking_A", 0.25],
   stepB: ["Walking_A", 0.75],
 } as const;

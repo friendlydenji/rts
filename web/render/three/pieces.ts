@@ -1,8 +1,8 @@
 import * as T from "three";
 import type { Landscape } from "./landscape";
 import { cropGeometry, seedbedMaterial } from "./vegetation";
-import { geometryFor, paint } from "./shapes";
-import { cityLook, districtParts, figure as figureModel, flagParts, hutParts, type Part, wallTile } from "../../core/looks";
+import { box as barGeometry, geometryFor, paint } from "./shapes";
+import { cityLook, constructionParts, districtParts, figure as figureModel, flagParts, hutParts, type Part, wallTile } from "../../core/looks";
 import { xy } from "../../../src/world";
 import type { ScenePiece } from "../port";
 
@@ -186,13 +186,28 @@ export class Pieces {
           this.hut(parent, this.landscape.point(piece.at.x, piece.at.z), piece.color, "House");
           break;
         case "district":
+          const progress = piece.progress ?? Number(piece.complete);
           if (piece.building === "Walls") {
-            const parts = [wallTile(piece.complete)];
-            for (const tile of piece.cells) this.model(parent, pos(tile), parts);
+            const built = Math.floor(piece.cells.length * progress);
+            for (const [index, tile] of piece.cells.entries())
+              this.model(parent, pos(tile), [wallTile(index < built)]);
+          } else if (piece.complete) {
+            this.model(parent, pos(piece.at), districtParts(piece.building, true));
           } else {
             const point = pos(piece.at);
-            if (!piece.complete) point.y -= 0.34;
-            this.model(parent, point, districtParts(piece.building, piece.complete));
+            this.model(parent, point, constructionParts(piece.building, progress));
+          }
+          if (!piece.complete) {
+            const point = pos(piece.at);
+            const bar = new T.Group();
+            bar.position.copy(point).add(new T.Vector3(0, 1.55, 0));
+            const back = new T.Mesh(barGeometry, this.mat("#302720"));
+            back.scale.set(1.36, .15, .12);
+            const fill = new T.Mesh(barGeometry, this.mat("#efc373"));
+            fill.scale.set(1.26 * progress, .095, .14);
+            fill.position.x = -.63 * (1 - progress);
+            bar.add(back, fill);
+            parent.add(bar);
           }
           break;
         case "field": {

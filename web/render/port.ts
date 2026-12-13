@@ -11,14 +11,14 @@ export type ScenePiece =
   | Readonly<{ kind: "flag"; at: CellId; color: string }>
   | Readonly<{ kind: "city"; at: CellId; fortified: boolean; population: number }>
   | Readonly<{ kind: "house"; at: GroundPoint; color: string }>
-  | Readonly<{ kind: "district"; building: Building; at: CellId; complete: boolean; cells: readonly CellId[] }>
+  | Readonly<{ kind: "district"; building: Building; at: CellId; complete: boolean; progress?: number; cells: readonly CellId[] }>
   | Readonly<{ kind: "field"; at: CellId; stage: 0 | 1 | 2 | 3; rye: boolean }>;
 
 export type StandingPerson = Readonly<{
   id: UnitId;
   at: CellId;
   offsetX: number;
-  stance?: "stand" | "work";
+  stance?: "stand" | "work" | "build";
   color: string;
   scale: number;
 }>;
@@ -87,10 +87,11 @@ export type ChartView = Readonly<{
 export type PickTarget = Readonly<{
   id: UnitId; at: CellId; poseId?: UnitId; offsetX?: number; offsetZ?: number; boxOnly?: boolean;
 }>;
-export type Interaction = Readonly<{ placing: boolean; playing: boolean }>;
+export type Interaction = Readonly<{ placing: boolean; playing: boolean; forming?: boolean }>;
 export type FollowTarget = Readonly<{ id: UnitId; at: CellId }>;
 
 export type PortInput =
+  | Readonly<{ kind: "formation"; from: CellId; to: CellId }>
   | Readonly<{ kind: "primary"; point: ScreenPoint; shift: boolean; pick?: PickResult }>
   | Readonly<{ kind: "secondary"; point: ScreenPoint; pick?: PickResult }>
   | Readonly<{ kind: "box"; from: ScreenPoint; to: ScreenPoint; shift: boolean; pick?: PickResult }>

@@ -518,8 +518,8 @@ export async function startClient(createRenderer: (element: HTMLElement) => Rend
   if (session) {
     enableFrameMeter();
     session.onCameraDraw = drawChart;
-    session.onPrimary = (at, id, shift, town) => {
-      if (!commands?.left(at, id, shift, town)) pick(at);
+    session.onPrimary = (at, id, shift) => {
+      if (!commands?.left(at, id, shift)) pick(at);
     };
     session.onSecondary = (at, enemy) => {
       const commander = s?.realm?.command;
@@ -527,7 +527,8 @@ export async function startClient(createRenderer: (element: HTMLElement) => Rend
         send({ op: "order", id: commander, mission: "Engage", at });
       else commands?.right(at, enemy);
     };
-    session.onBox = (ids, towns, shift) => commands?.box(ids, towns, shift);
+    session.onBox = (ids, _towns, shift) => commands?.box(ids, shift);
+    session.onFormation = (from, to) => commands?.dragFormation(from, to);
     session.onHover = (at) => commands?.hover(at);
   }
   render();

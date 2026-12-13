@@ -69,7 +69,6 @@ async function bakeCivilianAssets(profile: string) {
     const gltf = await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer, "");
     return { scene: gltf.scene, clips: new Map(gltf.animations.map(clip => [clip.name, clip])) };
   });
-  if (profile === "legacy") return [];
   await artwork.select(profile);
   return artwork.villagers.map(({ file, model, gear }) => {
     if (!model) throw new Error("Could not bake poses for " + file);

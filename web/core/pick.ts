@@ -28,7 +28,7 @@ function ownIds(realm: PickRealm, box: boolean) {
     if (canSelectParty(party, box))
       ids.add(party.id);
   for (const person of realm.civilians) ids.add("civil:" + person.id);
-  if (box) for (const group of realm.residentGroups) ids.add(group.id);
+  for (const group of realm.residentGroups) ids.add(group.id);
   return ids;
 }
 

@@ -47,7 +47,9 @@ export type Works = Placement & {
   workerAt?: number;
 };
 export type Mission = "Hold" | "March" | "Engage" | "Escort" | "Return";
+export type FormationOrder = { shape: "line" | "arc" | "column"; width: number; yaw: number };
 export type Party = {
+  formation?: FormationOrder;
   id: string;
   name: string;
   kind: "Army" | "Convoy" | "Vessel" | "Civilians";

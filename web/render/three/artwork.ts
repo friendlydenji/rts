@@ -35,7 +35,7 @@ const legacy: Profile = {
     rider: { asset: knight, carry: ["1H_Sword", "Round_Shield"] },
     archer: { asset: hood, carry: ["1H_Crossbow"] },
   },
-  villagers: [],
+  villagers: [rogue],
 };
 const profiles = new Map<string, Profile>([
   ["legacy", legacy],

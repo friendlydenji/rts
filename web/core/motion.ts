@@ -1,14 +1,14 @@
 import type { Snapshot } from "../../src/sim";
 import { xy } from "../../src/world";
 import type { Pose } from "../render/port";
-import { convoyLoad, isCrowd, layout, signature, type Troops } from "./formation";
+import { arrange, convoyLoad, isCrowd, layout, signature, type Troops } from "./formation";
 import { Glide, traveled, type Pt } from "./glide";
 import { colors } from "./looks";
 
 type Realm = NonNullable<Snapshot["realm"]>;
 type Party = Pick<Realm["parties"][number],
   "id" | "at" | "path" | "kind" | "people" | "types" | "stock" | "capacity"
-> & { insideTown?: number };
+> & { insideTown?: number; formation?: Realm["parties"][number]["formation"] };
 type Contact = Pick<Realm["contacts"][number], "key" | "at" | "live" | "types">;
 type MotionSnapshot = Pick<Snapshot, "time" | "you"> & {
   members: readonly Pick<Snapshot["members"][number], "id">[];
@@ -24,6 +24,7 @@ type Target = Troops & {
   own: boolean;
   offset: Pt;
   tint?: number;
+  formation?: Party["formation"];
 };
 type Track = {
   glide: Glide;
@@ -34,6 +35,7 @@ type Track = {
   look: Pose["look"];
   movedAt: number;
   speed: number;
+  facing?: number;
 };
 
 const centered: Pt = { x: 0, z: 0 };
@@ -58,7 +60,10 @@ function partyOffsets(parties: readonly Party[]) {
 }
 
 function appearance(target: Target, modelsReady: boolean, civilians: boolean): [string, Pose["look"]] {
-  const figures = modelsReady && isCrowd(target.kind, civilians) ? layout(target, civilians) : [];
+  const shaped = target.formation && target.kind !== "Convoy";
+  const visible = shaped && target.people ? Math.max(target.people, Math.min(4, target.people) * (target.kind === "Army" ? 6 : 3)) : target.people;
+  const figures = modelsReady && isCrowd(target.kind, civilians || !!shaped) ? layout({ ...target, people: visible }, civilians || !!shaped) : [];
+  if (shaped) arrange(figures, target.formation!.shape, target.formation!.width);
   const look: Pose["look"] = figures.length
     ? { kind: "crowd", figures, tint: target.tint, flagColor: target.flag ? target.color : undefined }
     : {
@@ -101,7 +106,7 @@ export class Motion {
         wanted.set(party.id, {
           at: party.at, path: party.path, color, scale: 1, flag: true, own: true, live: true,
           offset: this.offsets.get(party.id) ?? centered,
-          kind: party.kind, people: party.people, types: party.types,
+          formation: party.formation, kind: party.kind, people: party.people, types: party.types,
           carts: party.stock.carts, load: convoyLoad(party.stock, party.capacity),
         });
       }
@@ -126,7 +131,7 @@ export class Motion {
         this.tracks.set(id, {
           glide: new Glide(xy(target.at), target.offset),
           at: target.at, path: target.path, live: target.live,
-          lookKey, look, movedAt: -Infinity, speed: 1,
+          lookKey, look, movedAt: -Infinity, speed: 1, facing: target.formation?.yaw,
         });
         changed = true;
         continue;
@@ -140,6 +145,8 @@ export class Motion {
         else track.glide.push([point]);
         changed = true;
       }
+      if (track.facing !== target.formation?.yaw) changed = true;
+      track.facing = target.formation?.yaw;
       track.at = target.at;
       track.path = target.path;
       track.live = target.live;
@@ -172,9 +179,9 @@ export class Motion {
 
   private poses(): Pose[] {
     const poses: Pose[] = [];
-    for (const [id, { glide, look, speed, movedAt }] of this.tracks)
+    for (const [id, { glide, look, speed, movedAt, facing }] of this.tracks)
       poses.push({
-        id, x: glide.x + glide.ox, z: glide.z + glide.oz, yaw: glide.yaw,
+        id, x: glide.x + glide.ox, z: glide.z + glide.oz, yaw: this.frameAt - movedAt < 400 ? glide.yaw : facing ?? glide.yaw,
         speed, moving: this.frameAt - movedAt < 400, look,
       });
     return poses;

@@ -69,7 +69,7 @@ class Figure:
         self.g["skins"] = [skin]
         copied = {}
         for clip in src["animations"]:
-            if clip["name"] not in {"Walking_A", "Running_B", "Idle", "Unarmed_Idle", "PickUp", "Sit_Chair_Idle"}:
+            if clip["name"] not in {"Walking_A", "Running_B", "Idle", "Unarmed_Idle", "PickUp", "Interact", "Sit_Chair_Idle"}:
                 continue
             anim = copy.deepcopy(clip)
             for channel in anim["channels"]:

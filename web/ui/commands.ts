@@ -41,7 +41,8 @@ type Mode =
   | "sow"
   | "land"
   | "split"
-  | "cargo";
+  | "cargo"
+  | "formation";
 const icons: Record<Building, [string, number]> = {
   Housing: ["#a96f51", 0],
   Walls: ["#a99f91", 1],
@@ -122,7 +123,7 @@ export class MapCommands {
   get ids() { return this.session.selectedUnits; }
   private set ids(ids: string[]) { this.session.selectedUnits = ids; }
   town?: number;
-  private townChoices: number[] = [];
+  private formation: "line" | "arc" | "column" = "line";
   private mode?: Mode;
   private building?: Building;
   private wallStart?: number;
@@ -205,6 +206,7 @@ export class MapCommands {
   private render() {
     const r = this.snapshot?.realm;
     if (!r) return;
+    this.session.setForming(this.mode === "formation");
     this.session.setPlacing([
       "destination",
       "building",
@@ -227,7 +229,11 @@ export class MapCommands {
     );
     const field = (id: string, title: string, n: number, max = 999) =>
       `<label>${title}<input id="${id}" type="number" min="0" max="${max}" value="${n}"></label>`;
-    if (this.mode === "catalog") {
+    if (this.mode === "formation") {
+      controls = '<strong>Formation</strong><span>Hold the left mouse button and drag to set the front and facing.</span>' +
+        (["line", "arc", "column"] as const).map(shape =>
+          `<button data-map-action="shape" data-value="${shape}" aria-pressed="${shape === this.formation}">${shape[0].toUpperCase() + shape.slice(1)}</button>`).join("");
+    } else if (this.mode === "catalog") {
       controls = `<h3>Construction</h3><div class="build-cards">${BUILDINGS.map(
         (kind) => {
           const label = kind === "Walls" ? "Wall" : kind;
@@ -267,6 +273,8 @@ export class MapCommands {
         (active
           ? `<span>${this.escape(active.name)} · ${active.people} adults · ${this.escape(active.mission)} · ${Math.floor(active.stock.food)} food · ${Math.floor(active.stock.water)} water</span>`
           : "") +
+        this.button("build", "Build") +
+        (this.ids.some(id => !r.parties.some(p => p.id === id && p.kind === "Vessel")) ? this.button("formation", "Formation") : "") +
         (active?.kind === "Army" && active.people > 1
           ? this.button("split", "Split")
           : "") +
@@ -291,13 +299,6 @@ export class MapCommands {
               .map(([kind, n]) => `<span>${n} ${this.escape(kind)}</span>`)
               .join("")
           : "");
-    } else if (this.townChoices.length > 1) {
-      controls =
-        "<b>Choose a town</b>" +
-        r.towns
-          .filter((t) => this.townChoices.includes(t.at))
-          .map((t) => this.button("town", t.name, String(t.at)))
-          .join("");
     } else if (town) {
       controls =
         `<strong>${this.escape(town.name)}</strong><span>${town.population} residents · ${town.garrison} garrison · ${Math.floor(town.food)} food · ${Math.floor(town.water)} water</span>` +
@@ -307,6 +308,11 @@ export class MapCommands {
         arriving
           .map((p) => this.button("arrival", p.name + " cargo", p.id))
           .join("");
+    }
+    const work = town?.works.find(work => work.progress < 1);
+    if (work) {
+      const progress = Math.floor(work.progress * 100);
+      controls += `<label class="construction-progress">${this.escape(work.kind)} · ${progress}% <progress value="${progress}" max="100"></progress></label>`;
     }
     if (r.command) controls += this.button("release", "Return to strategy");
     if (this.mode) controls += this.button("cancel", "Cancel");
@@ -382,12 +388,13 @@ export class MapCommands {
       });
       return;
     }
-    if (op === "town") {
-      this.chooseTown(Number(value));
-      return;
-    }
     if (op === "cancel") {
       this.cancel();
+      return;
+    }
+    if (op === "shape" && (value === "line" || value === "arc" || value === "column")) {
+      this.formation = value;
+      this.render();
       return;
     }
     if (op === "buildkind") {
@@ -427,14 +434,13 @@ export class MapCommands {
   }
   chooseTown(at: number) {
     this.ids = [];
-    this.townChoices = [];
     this.town = at;
     this.point = undefined;
     this.session.select([], at);
     this.selectTown(at);
     this.render();
   }
-  left(at: number, id: string | undefined, shift: boolean, town?: number) {
+  left(at: number, id: string | undefined, shift: boolean) {
     if (
       !this.snapshot?.realm ||
       this.snapshot.ended ||
@@ -457,7 +463,7 @@ export class MapCommands {
       this.cancel();
       return true;
     }
-    if (this.mode === "destination" || this.mode === "march") return true;
+    if (this.mode === "formation" || this.mode === "destination" || this.mode === "march") return true;
     if (this.mode === "found") {
       this.pending = true;
       this.panel.setAttribute("aria-busy", "true");
@@ -498,10 +504,7 @@ export class MapCommands {
       this.setUnits([id], shift);
       return true;
     }
-    if (town !== undefined) {
-      this.chooseTown(town);
-      return false;
-    }
+
     this.setUnits([], false);
     return false;
   }
@@ -534,25 +537,29 @@ export class MapCommands {
     if (available.length)
       this.send({ op: "moveGroup", ids: available, at, enemy });
   }
-  box(ids: string[], towns: number[], shift: boolean) {
-    if (ids.length) {
-      this.setUnits(ids, shift);
-      return;
-    }
-    if (towns.length === 1) {
-      this.chooseTown(towns[0]);
-      return;
-    }
-    this.ids = [];
-    this.townChoices = towns;
-    this.session.select([]);
+  box(ids: string[], shift: boolean) {
+    this.setUnits(ids, shift);
+  }
+  dragFormation(from: number, to: number) {
+    if (this.mode !== "formation" || this.pending) return;
+    const ids = this.ids.filter(id => !this.snapshot?.realm?.parties.some(p => p.id === id && p.kind === "Vessel"));
+    if (!ids.length) return;
+    this.pending = true;
     this.render();
+    this.send({ op: "formation", from, at: to, ids, shape: this.formation });
   }
   get selectedFormation() { return this.ids.length === 1 ? this.ids[0] : undefined; }
   setUnits(ids: string[], shift: boolean) {
     this.cancel();
     this.ids = selectUnits(this.ids, ids, shift);
-    this.townChoices = [];
+    const realm = this.snapshot?.realm;
+    const source = this.ids[0];
+    if (source && realm) {
+      const home = source.startsWith("residents:") ? Number(source.split(":")[1])
+        : realm.civilians.find(person => "civil:" + person.id === source)?.town
+          ?? realm.parties.find(party => party.id === source)?.insideTown;
+      if (home !== undefined) this.town = home;
+    }
     this.point = undefined;
     this.session.select(this.ids, this.ids.length ? undefined : this.town);
     this.render();
@@ -702,6 +709,7 @@ export class MapCommands {
       this.cancel();
       this.chooseTown(result.town);
     }
+    if (this.mode === "formation") this.mode = undefined;
     if (result.placed) {
       this.mode = "catalog";
       this.building = undefined;

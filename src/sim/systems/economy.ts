@@ -38,6 +38,7 @@ export function economy(game: GameState, p: Realm) {
     : Math.max(12, p.people.length * 2);
   const farm = p.crops[0],
     work = p.works.find((w) => w.progress < 1);
+  let buildBudget = 1 / 12;
   const gather = (v: Person, at: number, k: Good, amount: number) => {
     if (v.load > 0) {
       if (v.at !== home) {
@@ -104,11 +105,13 @@ export function economy(game: GameState, p: Realm) {
           step = Math.min(
             1 - work.progress,
             e / 22,
-            p.stock.wood / wood,
-            p.stock.stone / stone,
+            buildBudget,
+            wood ? p.stock.wood / wood : Infinity,
+            stone ? p.stock.stone / stone : Infinity,
           );
         p.stock.wood = Math.max(0, p.stock.wood - step * wood);
         p.stock.stone = Math.max(0, p.stock.stone - step * stone);
+        buildBudget -= step;
         work.progress += step;
         if (work.progress >= 0.999999) {
           work.progress = 1;

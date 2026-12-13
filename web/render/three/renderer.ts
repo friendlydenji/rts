@@ -217,6 +217,8 @@ export class ThreeRenderer implements RenderPort {
       camera: this.viewCamera,
       box: this.selectionBox,
       placing: () => this.interaction.placing,
+      forming: () => !!this.interaction.forming,
+      form: (from, to) => this.emit({ kind: "formation", from, to }),
       commanding: () => Boolean(this.lastMode),
       mapped: () => Boolean(this.map),
       playing: () => this.interaction.playing,
@@ -418,11 +420,12 @@ export class ThreeRenderer implements RenderPort {
           this.preparedPoses.delete(model);
           return poses;
         }),
-          profile === "akitsu" ? (variant, person) => {
+          (variant, person) => {
+            if (profile !== "akitsu" && person.stance !== "build") return;
             const cast = this.artwork.actor("villager", variant);
-            return cast && makeActor(cast.model, { ...cast, workClip: "PickUp", realmColor: person.color,
-              offset: visualVariant(person.id, 97) / 97 });
-          } : undefined);
+            return cast && makeActor(cast.model, { ...cast, workClip: person.stance === "build" && cast.model.clips.has("Interact") ? "Interact" : "PickUp", realmColor: person.color,
+              builder: person.stance === "build", offset: visualVariant(person.id, 97) / 97 });
+          });
         this.syncUnits(this.scenePeople);
         this.emit({ kind: "modelsReady" });
       });

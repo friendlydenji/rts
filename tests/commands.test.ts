@@ -341,3 +341,34 @@ test("a right-click order on a boxed resident group moves adults and leaves chil
   assert.equal(game.parties[0].destination, destination);
   assert.throws(() => game.action("B", {op:"moveGroup", ids:[group.id], at:destination}), /own residents/);
 });
+
+test("construction advances over multiple ticks even with a full crew", () => {
+  const game = campaign();
+  const town = game.getRealm("A");
+  const home = game.home(town);
+  const at = spot(game, home, 6, -2);
+  game.action("A", { op: "place", kind: "Workshop", at, town: home });
+  const work = town.works[0];
+  assert.equal(work.progress, 0);
+  for (const person of town.people) {
+    person.job = person.trade = "Builder";
+    person.at = work.workerAt ?? work.at;
+  }
+  Object.assign(town.stock, { wood: 100, stone: 100, food: 100, water: 100 });
+  game.tick();
+  assert.ok(work.progress > 0 && work.progress <= 1 / 12);
+  for (let i = 0; i < 10; i++) game.tick();
+  assert.ok(work.progress < 1);
+  for (let i = 0; i < 20 && work.progress < 1; i++) game.tick();
+  assert.equal(work.progress, 1);
+});
+
+test("an arc order records drag width and facing for the selected company's own units", () => {
+  const game = campaign();
+  const home = game.home(game.getRealm("A"));
+  const a = march(game, "A", { kind: "Civilians", job: "all", n: 6, at: spot(game, home, 10, 0) });
+  const command = { op: "formation", ids: [a.id], from: home, at: spot(game, home, 0, 8), shape: "arc" };
+  assert.throws(() => game.action("B", command), /own formation/);
+  game.action("A", command);
+  assert.deepEqual(a.formation, { shape: "arc", width: 8, yaw: -Math.PI / 2 });
+});

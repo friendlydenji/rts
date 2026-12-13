@@ -18,12 +18,14 @@ export class Session {
   private chosen: SelectionView = { units: [], route: [] };
   private preview?: PreviewView;
   private placing = false;
+  private forming = false;
   private active = false;
   selectedUnits: string[] = [];
   onPrimary?: (ground: number, unit: string | undefined, shift: boolean, town?: number) => void;
   onSecondary?: (ground: number | undefined, enemy?: string) => void;
   onBox?: (units: string[], towns: number[], shift: boolean) => void;
   onHover?: (ground: number | undefined) => void;
+  onFormation?: (from: number, to: number) => void;
   onCameraDraw?: () => void;
 
   constructor(private readonly port: RenderPort, now = 0) {
@@ -43,7 +45,7 @@ export class Session {
       this.port.setMap(world);
     }
     this.active = Boolean(snapshot?.active);
-    this.port.setInteraction({ playing: this.active, placing: this.placing });
+    this.port.setInteraction({ playing: this.active, placing: this.placing, ...(this.forming && { forming: true }) });
     const realm = snapshot?.realm;
     if (realm) {
       this.selectedUnits = this.selectedUnits.filter((id) =>
@@ -89,7 +91,7 @@ export class Session {
       }),
       ...realm.civilians.map(({ id, at }) => ({ id: "civil:" + id, at })),
       ...realm.contacts.map(({ key, at }) => ({ id: key, at, poseId: "seen:" + key })),
-      ...realm.residentGroups.map(({ id, at }) => ({ id, at, boxOnly: true })),
+      ...realm.residentGroups.map(({ id, at }) => ({ id, at })),
     ];
   }
 
@@ -108,6 +110,9 @@ export class Session {
         this.onSecondary?.(pick.ground, pick.enemy);
         break;
       }
+      case "formation":
+        this.onFormation?.(event.from, event.to);
+        break;
       case "box": {
         const raw = event.pick ?? this.port.pickBox(event.from, event.to);
         this.onBox?.(boxUnits(raw, realm), [...raw.towns], event.shift);
@@ -136,7 +141,13 @@ export class Session {
   setPlacing(placing: boolean) {
     if (this.placing === placing) return;
     this.placing = placing;
-    this.port.setInteraction({ playing: this.active, placing });
+    this.port.setInteraction({ playing: this.active, placing, ...(this.forming && { forming: true }) });
+  }
+
+  setForming(forming: boolean) {
+    if (forming === this.forming) return;
+    this.forming = forming;
+    this.port.setInteraction({ playing: this.active, placing: this.placing, ...(forming && { forming }) });
   }
 
   select(ids: string[], town?: number, destination?: number) {

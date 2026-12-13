@@ -69,16 +69,21 @@ export function deriveScene(world: World, snapshot: Snapshot | undefined, view: 
     for (const work of [...realm.towns.flatMap((town) => town.works), ...realm.foreignWorks])
       pieces.push({
         kind: "district", building: work.kind, at: work.at,
-        complete: work.progress === 1, cells: work.cells ?? [],
+        complete: work.progress === 1, ...(work.progress > 0 && work.progress < 1 && { progress: Math.floor(work.progress * 20) / 20 }), cells: work.cells ?? [],
       });
     for (const crop of realm.towns.flatMap((town) => town.crops))
       pieces.push({ kind: "field", at: crop.at, stage: cropStage(crop.growth), rye: crop.kind === "rye" });
 
-    for (const [at, count] of realm.occupiedTiles)
-      for (let i = 0; i < count; i++)
+    const builders = realm.buildingWorkers ?? [];
+    for (const [at, count] of realm.occupiedTiles) {
+      const building = builders.filter(worker => worker.town === realm.town && worker.at === at).length;
+      for (let i = building; i < count; i++)
         people.push({ id: `slot:${at}:${i}`, at, offsetX: i * 0.24 - 0.24, color, scale: 0.78, ...(styled && { stance: "work" }) });
+    }
+    for (const worker of builders)
+      people.push({ id: "builder:" + worker.id, at: worker.at, offsetX: .48 + (people.length % 3) * .28, color, scale: .9, stance: "build" });
     for (const civilian of realm.civilians)
-      if (civilian.town !== realm.town)
+      if (civilian.town !== realm.town && !builders.some(worker => worker.id === civilian.id))
         people.push({ id: "civil:" + civilian.id, at: civilian.at, offsetX: 0, color, scale: 0.78, ...(styled && { stance: "stand" }) });
   }
 

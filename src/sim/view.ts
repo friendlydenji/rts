@@ -95,6 +95,7 @@ export function view(
         stock: a.stock,
         capacity: game.capacity(a),
         mission: a.mission,
+        formation: a.formation,
         path: a.path.slice(0, 160),
         destination: a.destination,
         insideTown: game
@@ -254,6 +255,13 @@ export function view(
       residentsAway,
       workforce,
       occupiedTiles: [...tiles.entries()],
+      buildingWorkers: game.towns(id).flatMap(town => {
+        const work = town.works.find(work => work.progress < 1);
+        if (!work) return [];
+        const at = work.workerAt ?? work.at;
+        return town.people.filter(person => person.job === "Builder" && person.at === at && game.adult(person))
+          .slice(0, 3).map(person => ({ id: person.id, at, town: game.home(town) }));
+      }),
       page,
       pages,
       people: p.people

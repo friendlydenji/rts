@@ -74,7 +74,7 @@ export class VillagerLayer {
     for (const person of people) {
       const stance = person.stance;
       const model = this.models[visualVariant(person.id, this.models.length)];
-      if (!stance || !model?.has(stance)) {
+      if (!stance || !(model?.has(stance) || (stance === "build" && model?.has("work"))) || !model) {
         fallback.push(person);
         continue;
       }
@@ -87,7 +87,7 @@ export class VillagerLayer {
       }
       const old = track.person;
       if (old.at !== person.at) {
-        if (jump || stance === "work") track.glide.place(xy(person.at));
+        if (jump || stance !== "stand") track.glide.place(xy(person.at));
         else track.glide.push([xy(person.at)]);
       } else if (jump) track.glide.finish();
       if (old.at !== person.at || old.offsetX !== person.offsetX || jump) track.position = undefined;
@@ -132,7 +132,7 @@ export class VillagerLayer {
         actor.root.position.copy(this.positionOf(track));
         actor.root.scale.setScalar(track.person.scale * .5);
         actor.root.rotation.y = glide.yaw;
-        active = actor.update(dt, glide.moving, .8, track.person.stance === "work") || active;
+        active = actor.update(dt, glide.moving, .8, track.person.stance === "work" || track.person.stance === "build") || active;
       }
       if (!glide.moving && !track.stride) continue;
       const { x, z } = glide;
@@ -156,7 +156,7 @@ export class VillagerLayer {
       const pose: CivilianPose = track.glide.moving
         ? (Math.floor(track.stride / 0.4) % 2 ? "stepB" : "stepA")
         : stance;
-      for (const part of track.model.get(pose) ?? track.model.get(stance) ?? []) {
+      for (const part of track.model.get(pose) ?? track.model.get(stance === "build" ? "work" : stance) ?? []) {
         const group = visible.get(part) ?? [];
         group.push(track);
         visible.set(part, group);

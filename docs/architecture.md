@@ -92,3 +92,5 @@ See [how to run the checks](../README.md#run-the-checks).
 The campaign desk previews the selected map and shows the room and claim state. In a live campaign, the Battlefield and Realm views share the same board and snapshot. Switching views preserves the camera, selection, and current administration tab. The minimap caches sampled terrain and redraws the camera outline and markers from the current realm view.
 
 Defeated seats receive public campaign snapshots with no private realm payload. A Solo Dev Test fast-forward is serialized by the room and runs in time-bounded batches. The room rejects other orders while its advance is running and resumes the normal clock afterward.
+
+Construction snapshots expose progress and builders at the active site. The field displays a foundation, frame, walls and roof as progress rises. The build panel shows the current order and its percentage. Formation orders store a shape, frontage and facing on the selected party. A left drag supplies the frontage and facing, and the client arranges the visible figures in a line, arc or column.

@@ -104,7 +104,8 @@
         "complete": false,
         "cells": [
           84564
-        ]
+        ],
+        "progress": 0.45
       },
       {
         "kind": "district",
@@ -114,7 +115,8 @@
         "cells": [
           84565,
           84566
-        ]
+        ],
+        "progress": 0.65
       },
       {
         "kind": "field",

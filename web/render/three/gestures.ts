@@ -9,6 +9,8 @@ export type GestureHost = {
   /** The rubber band drawn while selecting. */
   box: HTMLElement;
   placing: () => boolean;
+  forming: () => boolean;
+  form: (from: number, to: number) => void;
   /** True while the camera follows a formation in command mode. */
   commanding: () => boolean;
   /** True once a map is loaded. */
@@ -159,7 +161,7 @@ export class Gestures {
         const double =
           e.button === 0 &&
           !e.altKey &&
-          !host.placing() &&
+          !host.placing() && !host.forming() &&
           previous &&
           now - previous.time <= 300 &&
           Math.hypot(e.clientX - previous.x, e.clientY - previous.y) <= 6;
@@ -209,6 +211,17 @@ export class Gestures {
         const r = canvas.getBoundingClientRect(),
           style = host.box.style;
         style.display = "block";
+        if (host.forming()) {
+          const dx = e.clientX - g.x, dy = e.clientY - g.y;
+          style.left = g.x - r.left + "px";
+          style.top = g.y - r.top + "px";
+          style.width = Math.hypot(dx, dy) + "px";
+          style.height = "2px";
+          style.transformOrigin = "left center";
+          style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
+          return;
+        }
+        style.transform = "";
         style.left = Math.min(g.x, e.clientX) - r.left + "px";
         style.top = Math.min(g.y, e.clientY) - r.top + "px";
         style.width = Math.abs(g.x - e.clientX) + "px";
@@ -231,7 +244,10 @@ export class Gestures {
       }
       if (rotating || g.button === 1) return;
       if (g.moved) {
-        if (g.button === 0 && !host.placing() && !host.commanding())
+        if (g.button === 0 && host.forming()) {
+          const from = host.at(g.x, g.y), to = host.at(e.clientX, e.clientY);
+          if (from !== undefined && to !== undefined && from !== to) host.form(from, to);
+        } else if (g.button === 0 && !host.placing() && !host.commanding())
           host.boxSelect(g.x, g.y, e.clientX, e.clientY, g.shift);
         return;
       }

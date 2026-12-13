@@ -1,7 +1,7 @@
 import { marchPath } from "../systems/knowledge";
 import { proportional } from "../../population";
-import { GOODS, dist, emptyStock } from "../../world";
-import { type Party, choose, need, range, uid } from "../state";
+import { GOODS, dist, emptyStock, xy } from "../../world";
+import { type Party, type FormationOrder, choose, need, range, uid } from "../state";
 import { port } from "../systems/territory";
 import { type OrderContext } from "./context";
 import { dispatch, form, moveGroup } from "./expedition";
@@ -12,6 +12,27 @@ export const militaryOrders = {
   },
   moveGroup({ game, p, c, at }: OrderContext) {
     return moveGroup(game, p, c, at());
+  },
+  formation({ game, p, c, at }: OrderContext) {
+    const ids = c.ids;
+    need(Array.isArray(ids) && ids.length > 0 && ids.length <= 150 &&
+      ids.every(id => typeof id === "string"), "Select your own people.");
+    const end = xy(at()), start = xy(range(c.from, 0, game.world.tiles.length - 1));
+    const dx = end.x - start.x, dz = end.z - start.z;
+    need(start.x < game.world.width && (dx || dz), "Drag across two different positions.");
+    const formation: FormationOrder = {
+      shape: choose(c.shape, ["line", "arc", "column"] as const),
+      width: Math.max(2, Math.min(28, Math.hypot(dx, dz))),
+      yaw: Math.atan2(-dz, dx),
+    };
+    const groups = ids.filter(id => id.startsWith("civil:") || id.startsWith("residents:"));
+    const parties = ids.filter(id => !groups.includes(id)).map(id => game.army(p, id));
+    const result = groups.length ? moveGroup(game, p, { ...c, ids: groups }, at()) : undefined;
+    const created = new Set(Object.values(result?.replacements ?? {}));
+    for (const party of game.parties)
+      if ((parties.includes(party) || created.has(party.id)) && party.kind !== "Vessel")
+        party.formation = formation;
+    return result ?? {};
   },
   form({ game, p, c }: OrderContext) {
     form(game, p, c);

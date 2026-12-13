@@ -104,6 +104,30 @@ export function districtParts(kind: Building, complete: boolean) {
   return parts;
 }
 
+export function constructionParts(kind: Building, progress: number): Part[] {
+  const foundation = part("box", "#8d8170", 0, .057, 0, 1.04, .114, .84);
+  const parts: Part[] = [foundation];
+  const height = .15 + .65 * progress;
+  for (const x of [-.46, .46]) for (const z of [-.36, .36])
+    parts.push(part("box", "#816046", x, .10 + height / 2, z, .075, height, .075));
+  if (progress >= .25) {
+    for (const z of [-.36, .36])
+      parts.push(part("box", "#ac835b", 0, .11 + height, z, 1.08, .072, .085));
+    for (const x of [-.46, .46])
+      parts.push(part("box", "#ac835b", x, .11 + height, 0, .08, .072, .86));
+  }
+  if (progress >= .55) {
+    for (const x of [-.45, .45])
+      parts.push(part("box", "#c6a980", x, .135 + (progress - .4) * .3, 0, .06, (progress - .4) * .6, .69));
+    parts.push(part("box", "#c6a980", 0, .145 + (progress - .4) * .3, -.35, .86, (progress - .4) * .6, .06));
+  }
+  if (progress >= .8) {
+    const roof = districtParts(kind, true).find(piece => piece.shape === "cone");
+    if (roof) parts.push({ ...roof, y: .14 + height + roof.sy * .3, sz: roof.sz * (.45 + .55 * progress) });
+  }
+  return parts;
+}
+
 export function wallTile(complete: boolean) {
   const height = complete ? 1.15 : 0.22;
   return part("box", "#aaa092", 0, height / 2, 0, 1.28, height, 1.28);

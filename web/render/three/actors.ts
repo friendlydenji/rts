@@ -42,6 +42,11 @@ const WALK_SPEED = 0.7;
 const RUN_SPEED = 1.3;
 const RUN_FROM = 1.6;
 
+const toolHandle = new T.CylinderGeometry(.018, .024, .31, 6);
+const toolHead = new T.BoxGeometry(.18, .078, .076);
+const toolWood = new T.MeshStandardMaterial({ color: "#805335" });
+const toolIron = new T.MeshStandardMaterial({ color: "#514e4a" });
+
 export type ActorOptions = {
   /** Meshes to show among the weapons and shields in the file. */
   carry?: readonly string[];
@@ -49,6 +54,7 @@ export type ActorOptions = {
   clips: ActorClips;
   seated?: boolean;
   workClip?: string;
+  builder?: boolean;
   /** Multiplies the colours, used for formations that are not ours. */
   tint?: number;
   accentMaterial?: string;
@@ -94,6 +100,15 @@ export class Actor {
       };
       node.material = Array.isArray(node.material) ? node.material.map(applyColor) : applyColor(node.material);
     });
+    if (options.builder) {
+      const grip = this.root.getObjectByName("handslotr") ?? this.root.getObjectByName("handslot.r");
+      if (grip) {
+        const handle = new T.Mesh(toolHandle, toolWood), head = new T.Mesh(toolHead, toolIron);
+        handle.position.y = .11;
+        head.position.y = .26;
+        grip.add(handle, head);
+      }
+    }
     this.mixer = new T.AnimationMixer(this.root);
     const action = (name: string) => this.mixer.clipAction(template.clips.get(name)!);
     this.idle = action(options.clips.idle);

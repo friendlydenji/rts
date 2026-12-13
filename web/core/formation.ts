@@ -106,6 +106,22 @@ export function layout(troops: Troops, civilians = false): Figure[] {
   return centred(figures);
 }
 
+export function arrange(figures: Figure[], shape: "line" | "arc" | "column", width: number) {
+  if (figures.length < 2) return figures;
+  const across = shape === "column" ? 1 : Math.max(2, Math.floor(width / 0.7) + 1);
+  const spacing = Math.min(3, Math.max(1.75, width / Math.min(across - 1 || 1, figures.length - 1) / 0.4));
+  for (let row = 0; row * across < figures.length; row++) {
+    const count = Math.min(across, figures.length - row * across);
+    for (let col = 0; col < count; col++) {
+      const figure = figures[row * across + col];
+      const offset = col - (count - 1) / 2;
+      figure.x = offset * spacing;
+      figure.z = -row * 2.8 - (shape === "arc" && count > 2 ? Math.abs(offset / ((count - 1) / 2)) ** 2 * Math.max(1, count * .45) : 0);
+    }
+  }
+  return centred(figures);
+}
+
 function convoy(troops: Troops): Figure[] {
   const carts = clamp(Math.round(troops.carts ?? 1), 1, MAX_CARTS),
     guards = clamp(Math.ceil((troops.people ?? 4) / 8), 1, 4),
