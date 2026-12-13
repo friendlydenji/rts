@@ -7,7 +7,6 @@ import { Landscape } from "./landscape";
 import { buildCrowd, FIGURE_SCALE, type Crowd } from "./crowd";
 import { makeActor, type ActorModel } from "./actors";
 import { Artwork, visualVariant } from "./artwork";
-import { isStartupMap } from "../../../src/world/startup-map";
 import { loadBakedScene } from "./baked-scene";
 import { bakePoses, restorePoses } from "./baked-poses";
 import { VillagerLayer } from "./villagers";
@@ -353,7 +352,7 @@ export class ThreeRenderer implements RenderPort {
 
   prepareMap(world: World, fingerprint: string) {
     const look = mapDef(world.template).look;
-    if (!look.reliefScale || world === this.map) return Promise.resolve();
+    if (world === this.map) return Promise.resolve();
     let ready = this.preparing.get(world);
     if (!ready) {
       ready = this.loadScene(world, fingerprint, look.artProfile ?? "legacy");
@@ -366,11 +365,11 @@ export class ThreeRenderer implements RenderPort {
   private async loadScene(world: World, fingerprint: string, profile: string) {
     const spec = { template: world.template, seed: world.seed, mapSize: world.width };
     const [assets, civilians] = await Promise.all([
-      isStartupMap(spec) ? loadBakedScene(fingerprint).catch(() => undefined) : undefined,
+      loadBakedScene(spec, fingerprint).catch(() => undefined),
       this.artwork.preload(profile),
     ]);
-    if (import.meta.env?.PROD && isStartupMap(spec) && !assets)
-      throw new Error("The installed Akitsu scene asset is missing or incompatible.");
+    if (import.meta.env?.PROD && !assets)
+      throw new Error("The installed map scene asset is missing or incompatible.");
     const land = await Landscape.prepare(world, this.meadow, assets?.terrain);
     for (const { file, model, gear } of civilians) {
       if (!model || this.preparedPoses.has(model)) continue;

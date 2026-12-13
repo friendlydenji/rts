@@ -1,3 +1,4 @@
+import { builtSeed } from "../src/world/startup-map";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
@@ -51,7 +52,7 @@ export async function checkRoomIsolation() {
     const address = http.address();
     assert.ok(address && typeof address === "object");
     const client = new Client("ws://127.0.0.1:" + address.port);
-    const options = { solo: true, population: 8, seed: 91 };
+    const options = { solo: true, population: 8, seed: builtSeed };
     const broken = await client.create("march", { ...options, solo: false });
     seats.push(broken);
     const observed = observe(broken);

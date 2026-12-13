@@ -3,16 +3,13 @@ import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { parentPort, workerData } from "node:worker_threads";
 import { generateMap, type MapSpec } from "../world/transfer";
-import { isStartupMap, readStartupMap, startupAsset } from "../world/startup-map";
+import { mapAsset, readStartupMap } from "../world/startup-map";
 
 function prepare(spec: MapSpec) {
-  if (isStartupMap(spec)) {
-    try {
-      const raw = gunzipSync(readFileSync(resolve(__dirname, "../dist", startupAsset)));
-      return readStartupMap(Uint8Array.from(raw).buffer);
-    } catch { /* Source-only and incomplete builds can still generate terrain. */ }
-  }
-  return generateMap(spec);
+  if (process.env.MARCHWATER_GENERATE_MAPS === "1") return generateMap(spec);
+  const distribution = resolve(__dirname, __filename.endsWith(".ts") ? "../../dist" : "../dist");
+  const raw = gunzipSync(readFileSync(resolve(distribution, mapAsset(spec, "terrain"))));
+  return readStartupMap(Uint8Array.from(raw).buffer, spec);
 }
 const map = prepare(workerData);
 parentPort!.postMessage(map, [map.data]);

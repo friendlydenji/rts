@@ -1,3 +1,4 @@
+import { builtSeed } from "../src/world/startup-map";
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import { Client, type Room } from "colyseus.js";
@@ -42,7 +43,7 @@ for (const [index, scenario] of [...cases, authored].entries()) {
         mode,
         ...selection,
         population,
-        seed: 310,
+        seed: builtSeed,
       }),
       0,
     );

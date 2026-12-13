@@ -79,7 +79,7 @@ try {
     .click();
   await page.locator("#template").selectOption(template);
   await page.locator("#campaign-settings summary").click();
-  await page.locator("#seed").fill(String(SEED));
+  if (await page.locator("#seed").count()) await page.locator("#seed").fill(String(SEED));
   if (workers || peoplePerParty * PARTIES > 12)
     await page.locator("#pop").fill("120");
   await page.getByRole("button", { name: "Start solo setup" }).click();

@@ -1,13 +1,13 @@
 import "../style.css";
 import { Minimap } from "./minimap";
-import { startupMap } from "../../src/world/startup-map";
+import { builtSeed, startupMap } from "../../src/world/startup-map";
 import { loadMap } from "./map-loader";
 import { Client, type Room } from "colyseus.js";
 import type { RenderPort } from "../render/port";
 import { qualityFromParam } from "../core/quality";
 import { Session } from "../core/session";
 import { MapCommands } from "./commands";
-import { YEAR, seasonAt, MAP_SIZES, TEMPLATES, climate } from "../../src/world";
+import { YEAR, seasonAt, MAP_SIZES, climate } from "../../src/world";
 import { mapDef, mapTitle } from "../../src/mapdefs";
 import { mapDimensions } from "../../src/world/transfer";
 import type { Snapshot, Action } from "../../src/sim";
@@ -125,7 +125,7 @@ function attach(r: Room) {
   r.send("sync");
 }
 function setupMapSpec() {
-  const spec = { seed: num("seed"), template: val("template"), mapSize: legacySize };
+  const spec = { seed: import.meta.env.PROD ? builtSeed : num("seed"), template: val("template"), mapSize: legacySize };
   return { ...spec, mapSize: mapDimensions(spec).width };
 }
 
@@ -486,20 +486,19 @@ function enableFrameMeter() {
 }
 
 export async function startClient(createRenderer: (element: HTMLElement) => RenderPort) {
-  const map = await loadMap({
-    seed: 76392,
-    template: TEMPLATES[0],
-    mapSize: MAP_SIZES[0],
-  });
+  const map = await loadMap(startupMap);
   world = map.world;
   const params = new URLSearchParams(location.search);
   try {
     renderer = createRenderer(el("#map"));
     session = new Session(renderer, performance.now());
     session.setQuality(qualityFromParam(params.get("quality")));
-    session.update(world);
   } catch {
     toast("3D rendering is unavailable. Enable WebGL in your browser.");
+  }
+  if (renderer && session) {
+    await renderer.prepareMap(world, map.fingerprint);
+    session.update(world);
   }
   if (session && params.has("stats"))
     Object.assign(window, {
@@ -532,7 +531,7 @@ export async function startClient(createRenderer: (element: HTMLElement) => Rend
     session.onHover = (at) => commands?.hover(at);
   }
   render();
-  if (renderer) void loadScene(startupMap).catch(() => { /* Foreground selection retries. */ });
+
 }
 export function showStartupError() {
   el("#status").textContent =

@@ -1,7 +1,8 @@
 import type { SavedPoses } from "./baked-poses";
 import type { TerrainGraphics } from "./landscape";
 
-export const sceneAsset = "terrain/akitsu-scene.bin.gz";
+import { mapAsset } from "../../../src/world/startup-map";
+import type { MapSpec } from "../../../src/world/transfer";
 
 export type SceneHeader = {
   fingerprint: string;
@@ -14,8 +15,8 @@ export type SceneHeader = {
   poses: { file: string; bytes: number }[];
 };
 
-export async function loadBakedScene(fingerprint: string) {
-  const response = await fetch("/" + sceneAsset);
+export async function loadBakedScene(spec: MapSpec, fingerprint: string) {
+  const response = await fetch("/" + mapAsset(spec, "scene"));
   if (!response.ok || !response.body) return;
   const data = await new Response(response.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
   let offset = new DataView(data).getUint32(0, true);

@@ -1,44 +1,65 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { gzipSync } from "node:zlib";
-import { generateMap } from "../src/world/transfer";
-import { startupAsset, startupMap } from "../src/world/startup-map";
+import { generateMap, unpackMap, type MapSpec } from "../src/world/transfer";
+import { builtMaps, mapAsset } from "../src/world/startup-map";
 
-const { data, metadata, fingerprint } = generateMap(startupMap);
-const header = Buffer.from(JSON.stringify({ metadata, fingerprint }));
-const prefix = Buffer.alloc(4);
-prefix.writeUInt32LE(header.length);
-const file = "dist/" + startupAsset;
-await mkdir(dirname(file), { recursive: true });
-await writeFile(file, gzipSync(Buffer.concat([prefix, header, Buffer.from(data)])));
+import { mapDef } from "../src/mapdefs";
+import { Landscape } from "../web/render/three/landscape";
+import { Vegetation } from "../web/render/three/vegetation";
+import { Texture } from "three";
 
-const { unpackMap } = await import("../src/world/transfer");
-const { Landscape } = await import("../web/render/three/landscape");
-const { Vegetation } = await import("../web/render/three/vegetation");
-const { sceneAsset } = await import("../web/render/three/baked-scene");
-const { Texture } = await import("three");
-const { world } = await unpackMap({ data, metadata, fingerprint });
-const land = new Landscape(world);
-const { pigment, banks, decorations, vertices, maxElevation } = land.bake();
-const trees = new Vegetation(land, new Texture());
-const groves = trees.bake();
-const poses = await bakeCivilianAssets();
-const manifest = Buffer.from(JSON.stringify({
-  fingerprint, maxElevation, pigment: pigment.length, banks: banks.length,
-  decorations: decorations.length, vertices: vertices.map(part => part.length),
-  groves: groves.map(part => part.length), poses: poses.map(({ file, json }) => ({ file, bytes: json.length })),
-}));
-const headerEnd = Math.ceil((4 + manifest.length) / 4) * 4;
-const sceneHeader = Buffer.alloc(headerEnd, 32);
-sceneHeader.writeUInt32LE(headerEnd);
-manifest.copy(sceneHeader, 4);
-const chunks = [pigment, banks, decorations, ...vertices, ...groves, ...poses.map(pose => pose.json)]
-  .map(part => Buffer.from(part.buffer, part.byteOffset, part.byteLength));
-await writeFile("dist/" + sceneAsset, gzipSync(Buffer.concat([sceneHeader, ...chunks])));
-trees.dispose();
-land.dispose();
+// The bake reads skinned vertices and material names. Textures are loaded from
+// the original GLBs by the browser, so the build needs only a placeholder bitmap.
+Object.assign(globalThis, {
+  self: globalThis,
+  createImageBitmap: async () => ({ width: 1, height: 1 }),
+  ProgressEvent: class extends Event {
+    constructor(type: string, values: object) { super(type); Object.assign(this, values); }
+  },
+});
 
-async function bakeCivilianAssets() {
+const profiles = new Map<string, Awaited<ReturnType<typeof bakeCivilianAssets>>>();
+for (const spec of builtMaps) await bakeMap(spec);
+
+async function bakeMap(spec: MapSpec) {
+  const { data, metadata, fingerprint } = generateMap(spec);
+  const header = Buffer.from(JSON.stringify({ metadata, fingerprint }));
+  const prefix = Buffer.alloc(4);
+  prefix.writeUInt32LE(header.length);
+  const file = "dist/" + mapAsset(spec, "terrain");
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(file, gzipSync(Buffer.concat([prefix, header, Buffer.from(data)])));
+
+  const { world } = await unpackMap({ data, metadata, fingerprint });
+  const land = new Landscape(world);
+  const { pigment, banks, decorations, vertices, maxElevation } = land.bake();
+  const trees = new Vegetation(land, new Texture());
+  const groves = trees.bake();
+  const profile = mapDef(spec.template).look.artProfile ?? "legacy";
+  let poses = profiles.get(profile);
+  if (!poses) {
+    poses = await bakeCivilianAssets(profile);
+    profiles.set(profile, poses);
+  }
+  const manifest = Buffer.from(JSON.stringify({
+    fingerprint, maxElevation, pigment: pigment.length, banks: banks.length,
+    decorations: decorations.length, vertices: vertices.map(part => part.length),
+    groves: groves.map(part => part.length), poses: poses.map(({ file, json }) => ({ file, bytes: json.length })),
+  }));
+  const headerEnd = Math.ceil((4 + manifest.length) / 4) * 4;
+  const sceneHeader = Buffer.alloc(headerEnd, 32);
+  sceneHeader.writeUInt32LE(headerEnd);
+  manifest.copy(sceneHeader, 4);
+  const chunks = [pigment, banks, decorations, ...vertices, ...groves, ...poses.map(pose => pose.json)]
+    .map(part => Buffer.from(part.buffer, part.byteOffset, part.byteLength));
+  await writeFile("dist/" + mapAsset(spec, "scene"), gzipSync(Buffer.concat([sceneHeader, ...chunks]), { level: 3 }));
+  trees.dispose();
+  land.dispose();
+  console.log("Packaged", spec.template, `${metadata.width} × ${metadata.height}`);
+}
+
+async function bakeCivilianAssets(profile: string) {
   const { readFile } = await import("node:fs/promises");
   const { GLTFLoader } = await import("three/examples/jsm/loaders/GLTFLoader.js");
   const { Artwork } = await import("../web/render/three/artwork");
@@ -48,7 +69,8 @@ async function bakeCivilianAssets() {
     const gltf = await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer, "");
     return { scene: gltf.scene, clips: new Map(gltf.animations.map(clip => [clip.name, clip])) };
   });
-  await artwork.select(startupMap.template);
+  if (profile === "legacy") return [];
+  await artwork.select(profile);
   return artwork.villagers.map(({ file, model, gear }) => {
     if (!model) throw new Error("Could not bake poses for " + file);
     const poses = [...bakePoses(model, gear)].map(([pose, parts]) =>

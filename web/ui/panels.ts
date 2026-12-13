@@ -69,7 +69,7 @@ export function landing(ui: PanelState, canResume = false) {
         ) +
         row(
           numberBox("pop", "Starting settlers", 24),
-          input(
+          import.meta.env?.PROD ? "" : input(
             "seed",
             "Map seed",
             world.seed,

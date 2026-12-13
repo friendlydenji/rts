@@ -12,6 +12,8 @@ import {
 } from "../src/world/transfer";
 import { STRIDE, Tiles, cell, makeWorld, type World } from "../src/world";
 
+process.env.MARCHWATER_GENERATE_MAPS = "1";
+
 test("worker and local generator agree on playable tiles, row padding and map metadata", async () => {
   const spec = { seed: 91, template: "Frost Valley", mapSize: 384 };
   const first = loadMap(spec);

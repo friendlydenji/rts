@@ -1,3 +1,4 @@
+import { builtSeed } from "../world/startup-map";
 import { Client, Room } from "@colyseus/core";
 import { Game, type Action, type Options } from "../sim";
 import { roomOptions, RuleError } from "../sim/state";
@@ -31,7 +32,10 @@ export class MarchRoom extends Room {
   private advanceRemaining = 0;
 
   async onCreate(input: Partial<Options>) {
-    const options = roomOptions(input);
+    const development = process.env.MARCHWATER_GENERATE_MAPS === "1";
+    const options = roomOptions(development ? input : { ...input, seed: input.seed ?? builtSeed });
+    if (!development && options.seed !== builtSeed)
+      throw new RuleError("This seed is not included in the installed maps.");
     let terrain;
     try {
       terrain = await loadMap(options);

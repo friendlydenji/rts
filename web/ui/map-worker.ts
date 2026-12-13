@@ -1,4 +1,5 @@
-import { isStartupMap, readStartupMap, startupAsset } from "../../src/world/startup-map";
+/// <reference types="vite/client" />
+import { mapAsset, readStartupMap } from "../../src/world/startup-map";
 import {
   generateMap,
   mapDimensions,
@@ -11,15 +12,14 @@ import {
 type Request = { spec: MapSpec; room?: { id: string; hash: string } };
 async function getTerrain({ spec, room }: Request): Promise<PackedMap> {
   if (!room) {
-    if (isStartupMap(spec)) {
-      try {
-        const response = await fetch("/" + startupAsset);
-        if (response.ok && response.body) {
-          const decoded = response.body.pipeThrough(new DecompressionStream("gzip"));
-          return readStartupMap(await new Response(decoded).arrayBuffer());
-        }
-      } catch { /* Development builds can generate the same map locally. */ }
-    }
+    try {
+      const response = await fetch("/" + mapAsset(spec, "terrain"));
+      if (response.ok && response.body) {
+        const decoded = response.body.pipeThrough(new DecompressionStream("gzip"));
+        return readStartupMap(await new Response(decoded).arrayBuffer(), spec);
+      }
+    } catch { /* Development can generate a map with an unbuilt seed. */ }
+    if (import.meta.env.PROD) throw new Error("Installed map terrain is missing or incompatible.");
     return generateMap(spec);
   }
   const url =
