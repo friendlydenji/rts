@@ -19,6 +19,35 @@ function gridIndex(stride: number) {
   return new T.Uint16BufferAttribute(result, 1);
 }
 
+/** Every `stride`th vertex of each patch, joined into one geometry. */
+function mergePatches(patches: readonly T.Mesh<T.BufferGeometry>[], stride: number) {
+  const side = STEPS / stride + 1;
+  const merged = new T.BufferGeometry();
+  for (const name of ["position", "uv", "normal"]) {
+    const size = patches[0].geometry.getAttribute(name).itemSize;
+    const out = new Float32Array(patches.length * side * side * size);
+    let k = 0;
+    for (const { geometry } of patches) {
+      const source = geometry.getAttribute(name).array;
+      for (let j = 0; j <= STEPS; j += stride)
+        for (let i = 0; i <= STEPS; i += stride)
+          for (let c = 0; c < size; c++) out[k++] = source[(j * (STEPS + 1) + i) * size + c];
+    }
+    merged.setAttribute(name, new T.BufferAttribute(out, size));
+  }
+  const index: number[] = [];
+  patches.forEach((_, patch) => {
+    for (let j = 0; j < side - 1; j++)
+      for (let i = 0; i < side - 1; i++) {
+        const a = patch * side * side + j * side + i, b = a + 1, c = a + side;
+        index.push(a, c, b, b, c, c + 1);
+      }
+  });
+  merged.setIndex(index);
+  merged.computeBoundingSphere();
+  return merged;
+}
+
 function dataMap(
   data: Uint8Array<ArrayBuffer>,
   width: number,
@@ -62,6 +91,24 @@ function riverBanks(world: World) {
 // Patches have map-local coordinates in a common, untransformed group.
 class TerrainRegion extends T.Group {
   readonly bounds = new T.Box3();
+  readonly patches: T.Mesh<T.BufferGeometry>[] = [];
+  /** One merged mesh per coarse level, so a far view costs one draw call per region. */
+  private readonly merged: (T.Mesh | undefined)[] = [];
+  show(level: number, material: T.Material) {
+    if (level && !this.merged[level]) {
+      const mesh = new T.Mesh(mergePatches(this.patches, 1 << level), material);
+      mesh.receiveShadow = true;
+      mesh.matrixAutoUpdate = false;
+      mesh.raycast = () => {}; // Picking keeps using the patches.
+      this.merged[level] = mesh;
+      this.add(mesh);
+    }
+    for (const patch of this.patches) patch.visible = !level;
+    this.merged.forEach((mesh, i) => { if (mesh) mesh.visible = i === level; });
+  }
+  disposeMerged() {
+    for (const mesh of this.merged) mesh?.geometry.dispose();
+  }
   raycast(ray: T.Raycaster) {
     return ray.ray.intersectsBox(this.bounds);
   }
@@ -306,6 +353,7 @@ export class Landscape {
           }
           g.computeBoundingBox();
           region.bounds.union(g.boundingBox!);
+          region.patches.push(patch);
           region.add(patch);
         }
       }
@@ -321,6 +369,7 @@ export class Landscape {
     if (level === this.level) return;
     for (const patch of this.patches)
       patch.geometry.setIndex(this.indices[level]);
+    for (const region of this.regions.values()) region.show(level, this.material);
     this.level = level;
   }
   get sightTexture() {
@@ -437,6 +486,7 @@ export class Landscape {
   dispose() {
     for (const patch of this.patches)
       patch.geometry.dispose();
+    for (const region of this.regions.values()) region.disposeMerged();
     this.pigment.dispose();
     this.banks?.dispose();
     this.visibility.dispose();

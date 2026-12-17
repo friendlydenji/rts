@@ -13,7 +13,16 @@ Keep this section under 60 lines. Add a rule only after the same mistake happens
   - Looks (shape kinds, colors, LOD levels, animation clip names) are data in core; the adapter turns them into meshes. glTF is the model exchange format.
   - A visual feature has two parts: data in `SceneState` (core, unit-tested without a GPU) and drawing code in the adapter. Each ships a low and a high quality tier.
 - Do not: mutate terrain tiles (rooms share cached maps); show players any error text that is not a `RuleError`; put balance numbers in docs (point `docs/rules.md` at the constants). Never import `three` outside `web/render/three/`; never keep game state in scene objects; never write a class that both decides and draws (no new `Board`).
-- Done means (and how to verify it): `npm run build` and `npm test` pass, including `tests/layers.test.ts`. Changes to `src/net/` also pass `npm run check:rooms` against a running server.
+- Done means (and how to verify it): `npm run build` and `npm test` pass, including `tests/layers.test.ts`. Changes to `src/net/` also pass `npm run check:rooms` against a running server. Changes to `web/` also pass `npm run check:perf` against a running server.
+
+## Performance rules
+- Design for the largest map (Akitsu, 1536 × 2304), and try the change there.
+- No loop over every map cell during play. Do whole-map work while loading, then redo only what changed (`Explored.takeFresh`) and keep running totals.
+- Repeated things are instanced or merged: draw calls grow with kinds and regions, not with object count. Copy the unit layer or terrain regions.
+- Every new visual says what happens far away: simpler, merged or hidden.
+- In the frame loop, do work only for what moved or is visible; reuse objects instead of allocating.
+- Keep a frame under 16 ms. Work over 50 ms moves to loading, is split across frames, or goes to a Web Worker.
+- Measure before and after (F8 meter, `?stats`, browser Performance panel). Do not raise a budget in `tests/perf.ts` to get green; see [ADR 23](docs/adr/0023-performance-budgets.md).
 
 ## Docs policy
 - Git history is the only version store. Never put versions in filenames (no *_v2, *_final).

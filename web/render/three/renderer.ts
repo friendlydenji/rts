@@ -379,6 +379,8 @@ export class ThreeRenderer implements RenderPort {
       const saved = assets?.poses.get(file);
       this.preparedPoses.set(model, saved ? restorePoses(model, saved) : bakePoses(model, gear));
     }
+    // Painting the chart is a long job on large maps, so do it while loading.
+    this.parchment.prepare(world);
     this.prepared.set(world, { landscape: land, vegetation: new Vegetation(land, this.canopy, assets?.vegetation) });
   }
 

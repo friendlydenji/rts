@@ -27,6 +27,7 @@ jobs:
           curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:2574/health
           npm run check:rooms
           npm run check:browser
+          npm run check:perf
       - name: Package the release
         if: github.event_name == 'release'
         run: |

@@ -1,11 +1,18 @@
 import { xy } from "./model";
 
+export type Area = { x0: number; z0: number; x1: number; z1: number };
+const TILE = 64;
+
 /** Cells the realm has seen at some point. They stay known after the units leave. */
 export class Explored {
   /** One byte per cell, 255 once seen. */
   readonly seen: Uint8Array;
   /** Grows whenever new cells are added, so drawings can tell when to redo. */
   version = 0;
+  private total = 0;
+  /** Square tiles holding any seen cell, and those that gained one since the last redraw. */
+  private readonly touched = new Set<number>();
+  private readonly fresh = new Set<number>();
 
   constructor(
     readonly width: number,
@@ -23,6 +30,32 @@ export class Explored {
   has(at: number) {
     const { x, z } = xy(at);
     return x >= 0 && z >= 0 && x < this.width && z < this.height && this.seen[z * this.width + x] > 0;
+  }
+
+  private note(x: number, z: number) {
+    const id = Math.floor(z / TILE) * Math.ceil(this.width / TILE) + Math.floor(x / TILE);
+    this.touched.add(id);
+    this.fresh.add(id);
+  }
+
+  private areas(ids: Iterable<number>): Area[] {
+    const columns = Math.ceil(this.width / TILE);
+    return [...ids].map((id) => {
+      const x0 = (id % columns) * TILE, z0 = Math.floor(id / columns) * TILE;
+      return { x0, z0, x1: Math.min(this.width, x0 + TILE) - 1, z1: Math.min(this.height, z0 + TILE) - 1 };
+    });
+  }
+
+  /** Every part of the chart that holds something known. */
+  knownAreas() {
+    return this.areas(this.touched);
+  }
+
+  /** The parts that gained cells since the last call, so drawings can redo only those. */
+  takeFresh() {
+    const areas = this.areas(this.fresh);
+    this.fresh.clear();
+    return areas;
   }
 
   /** Add what the realm sees right now: diamonds of the given radius around each source. */
@@ -43,17 +76,18 @@ export class Explored {
           if (!this.seen[i]) {
             this.seen[i] = 255;
             added++;
+            this.note(i - j * width, j);
           }
       }
     }
+    this.total += added;
     if (added) this.version++;
     return added > 0;
   }
 
+  /** Kept as a running total: the chart reads it often, and large maps have millions of cells. */
   get count() {
-    let n = 0;
-    for (const v of this.seen) if (v) n++;
-    return n;
+    return this.total;
   }
 
   /** Eight cells to a byte, as text, small enough for local storage. */
@@ -73,7 +107,11 @@ export class Explored {
       if (raw.length !== Math.ceil((width * height) / 8)) return undefined;
       const explored = new Explored(width, height);
       for (let i = 0; i < width * height; i++)
-        if (raw.charCodeAt(i >> 3) & (1 << (i & 7))) explored.seen[i] = 255;
+        if (raw.charCodeAt(i >> 3) & (1 << (i & 7))) {
+          explored.seen[i] = 255;
+          explored.total++;
+          explored.note(i % width, Math.floor(i / width));
+        }
       explored.version = 1;
       return explored;
     } catch {

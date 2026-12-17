@@ -19,7 +19,8 @@ const GROUND: Record<string, [number, number, number]> = {
   beach: [227, 208, 159],
 };
 /** Pixels per cell on the painted land. */
-const SCALE = 2;
+/** Chart pixels per cell. Very large maps already out-resolve the screen at one. */
+const chartScale = (width: number, height: number) => width * height > 1024 * 1024 ? 1 : 2;
 const MIN_REDO_MS = 800;
 
 function noise(x: number, z: number, salt = 0) {
@@ -27,6 +28,7 @@ function noise(x: number, z: number, salt = 0) {
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
 }
+type Area = ReturnType<Explored["takeFresh"]>[number];
 const smooth = (a: number, b: number, v: number) => {
   const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
   return t * t * (3 - 2 * t);
@@ -68,6 +70,7 @@ export class Parchment {
   private paperSize = "";
   private frame = { x: 0, y: 0, width: 0, height: 0 };
   private drawn = { version: -1, stamp: "", at: 0 };
+  private revealed?: Explored;
   private opacity = 0;
 
   /** The chart sits beside the map element rather than inside it, so anything
@@ -125,12 +128,7 @@ export class Parchment {
       this.canvas.width = width;
       this.canvas.height = height;
     }
-    if (this.world !== world) {
-      this.world = world;
-      this.paintLand(world);
-      this.drawn.version = -1;
-      this.drawn.stamp = "";
-    }
+    this.prepare(world);
     const now = performance.now();
     if (
       explored.version !== this.drawn.version &&
@@ -146,8 +144,19 @@ export class Parchment {
     this.compose(world, explored, snapshot, dpr);
   }
 
+  /** Paint the whole map once. Call while loading, so it never stalls play. */
+  prepare(world: World) {
+    if (this.world === world) return;
+    this.world = world;
+    this.paintLand(world);
+    this.revealed = undefined;
+    this.drawn.version = -1;
+    this.drawn.stamp = "";
+  }
+
   private paintLand(world: World) {
     const { width, height } = world,
+      SCALE = chartScale(width, height),
       pixelWidth = width * SCALE,
       pixelHeight = height * SCALE,
       { land } = this,
@@ -200,7 +209,9 @@ export class Parchment {
       d[i + 1] += (g - d[i + 1]) * a;
       d[i + 2] += (b - d[i + 2]) * a;
     };
-    const TREE = [[0, -2], [-1, -1], [0, -1], [1, -1], [-1, 0], [0, 0], [1, 0], [-2, 1], [-1, 1], [0, 1], [1, 1], [2, 1]];
+    const TREE = SCALE === 1
+      ? [[0, -1], [-1, 0], [0, 0], [1, 0]]
+      : [[0, -2], [-1, -1], [0, -1], [1, -1], [-1, 0], [0, 0], [1, 0], [-2, 1], [-1, 1], [0, 1], [1, 1], [2, 1]];
     for (let z = 0; z < height; z++)
       for (let x = 0; x < width; x++) {
         const here = kind[z * width + x];
@@ -225,33 +236,66 @@ export class Parchment {
     const land = this.landPixels;
     if (!land) return;
     const { width, height } = explored,
-      pixelWidth = width * SCALE,
-      pixelHeight = height * SCALE,
-      field = soften(explored.seen, width, height),
+      SCALE = chartScale(width, height),
       { shown } = this;
-    shown.width = pixelWidth;
-    shown.height = pixelHeight;
-    const ctx = shown.getContext("2d")!,
-      out = ctx.createImageData(pixelWidth, pixelHeight);
-    out.data.set(land.data);
-    for (let j = 0; j < pixelHeight; j++) {
+    let areas = explored.takeFresh();
+    if (this.revealed !== explored) {
+      this.revealed = explored;
+      shown.width = width * SCALE; // Also clears the canvas.
+      shown.height = height * SCALE;
+      areas = explored.knownAreas();
+    }
+    for (const area of areas) this.revealArea(explored, land, area);
+  }
+
+  private revealArea(explored: Explored, land: ImageData, area: Area) {
+    const { width, height } = explored,
+      SCALE = chartScale(width, height);
+    // Softening reaches four cells and sampling one more; the blur needs as much again as input.
+    const around = (pad: number) => ({
+      x0: Math.max(0, area.x0 - pad), z0: Math.max(0, area.z0 - pad),
+      x1: Math.min(width, area.x1 + 1 + pad), z1: Math.min(height, area.z1 + 1 + pad),
+    });
+    const paint = around(5), input = around(10),
+      span = input.x1 - input.x0,
+      rows = input.z1 - input.z0,
+      part = new Uint8Array(span * rows);
+    for (let z = 0; z < rows; z++) {
+      const from = (input.z0 + z) * width + input.x0;
+      part.set(explored.seen.subarray(from, from + span), z * span);
+    }
+    const field = soften(part, span, rows),
+      left = paint.x0 * SCALE,
+      top = paint.z0 * SCALE,
+      w = (paint.x1 - paint.x0) * SCALE,
+      h = (paint.z1 - paint.z0) * SCALE,
+      ctx = this.shown.getContext("2d")!,
+      out = ctx.createImageData(w, h);
+    for (let y = 0; y < h; y++) {
+      const j = top + y,
+        start = (j * width * SCALE + left) * 4;
+      out.data.set(land.data.subarray(start, start + w * 4), y * w * 4);
       const fz = Math.min(height - 1, Math.max(0, (j + 0.5) / SCALE - 0.5)),
         z0 = Math.floor(fz),
         z1 = Math.min(height - 1, z0 + 1),
-        tz = fz - z0;
-      for (let i = 0; i < pixelWidth; i++) {
-        const fx = Math.min(width - 1, Math.max(0, (i + 0.5) / SCALE - 0.5)),
+        tz = fz - z0,
+        upper = (z0 - input.z0) * span - input.x0,
+        lower = (z1 - input.z0) * span - input.x0;
+      for (let x = 0; x < w; x++) {
+        const i = left + x,
+          fx = Math.min(width - 1, Math.max(0, (i + 0.5) / SCALE - 0.5)),
           x0 = Math.floor(fx),
           x1 = Math.min(width - 1, x0 + 1),
           tx = fx - x0,
-          top = field[z0 * width + x0] * (1 - tx) + field[z0 * width + x1] * tx,
-          bottom = field[z1 * width + x0] * (1 - tx) + field[z1 * width + x1] * tx,
-          value = top * (1 - tz) + bottom * tz,
-          rough = (noise(i >> 2, j >> 2, 9) - 0.5) * 0.3;
-        out.data[(j * pixelWidth + i) * 4 + 3] = 255 * smooth(0.3, 0.62, value + rough);
+          near = field[upper + x0] * (1 - tx) + field[upper + x1] * tx,
+          far = field[lower + x0] * (1 - tx) + field[lower + x1] * tx,
+          value = near * (1 - tz) + far * tz,
+          // The grain keeps the same size on the map at either scale.
+          rough = (noise((i * 2) / SCALE >> 2, (j * 2) / SCALE >> 2, 9) - 0.5) * 0.3;
+        out.data[(y * w + x) * 4 + 3] = 255 * smooth(0.3, 0.62, value + rough);
       }
     }
-    ctx.putImageData(out, 0, 0);
+    ctx.putImageData(out, left, top);
   }
 
   private makePaper(width: number, height: number) {

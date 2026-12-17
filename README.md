@@ -64,6 +64,7 @@ npm run check:rooms
 npm run check:browser
 npm run check:zoom
 npm run check:render
+npm run check:perf
 ```
 
 Set `GAME_URL` for another server or `CHROME_BIN` for another Chrome executable. Set `CHECK_TIMEOUT` (milliseconds, default 22000) if the browser check times out on a slow machine. The default Chrome path on Linux is `/opt/google/chrome/chrome`. The room check connects up to eight independent WebSocket clients. The browser check plays a legacy two-player campaign, a solo session, and a fixed-size recipe room. Set `BROWSER_SCENARIO=recipe` to run the recipe room check by itself.

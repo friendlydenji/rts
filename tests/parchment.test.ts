@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { soften } from "../web/parchment";
+import { Parchment, soften } from "../web/parchment";
+import { Explored } from "../web/explored";
+import { cell } from "../src/world";
 
 test("softening keeps a fully known map known and a fully unknown map unknown", () => {
   const size = 20;
@@ -33,4 +35,42 @@ test("softening keeps known and unknown rows distinct on a rectangular chart", (
   assert.equal(field.at(-1), 1);
   assert.ok(field[10 * width] > 0.5);
   assert.equal(field[10 * width], field[11 * width - 1]);
+});
+
+test("redrawing only newly explored areas matches redrawing the whole chart", () => {
+  const width = 64, height = 48, scale = 2;
+  const canvas = () => {
+    let data = new Uint8ClampedArray(0), w = 0, h = 0;
+    const resize = () => { data = new Uint8ClampedArray(w * h * 4); };
+    return {
+      style: {}, className: "", setAttribute: () => {},
+      set width(v: number) { w = v; resize(); }, get width() { return w; },
+      set height(v: number) { h = v; resize(); }, get height() { return h; },
+      pixels: () => data,
+      getContext: () => ({
+        createImageData: (cw: number, ch: number) => ({ width: cw, height: ch, data: new Uint8ClampedArray(cw * ch * 4) }),
+        putImageData: (image: { width: number; height: number; data: Uint8ClampedArray }, x: number, y: number) => {
+          for (let row = 0; row < image.height; row++)
+            data.set(image.data.subarray(row * image.width * 4, (row + 1) * image.width * 4), ((y + row) * w + x) * 4);
+        },
+      }),
+    };
+  };
+  (globalThis as any).document = { createElement: canvas };
+  const chart = () => {
+    const parchment = new Parchment({ after: () => {}, parentElement: { append: () => {} }, append: () => {} } as unknown as HTMLElement) as any;
+    parchment.landPixels = { data: new Uint8ClampedArray(width * height * scale * scale * 4).fill(200) };
+    return parchment;
+  };
+  const sights: [number, number][] = [[cell(10, 10), 6], [cell(14, 11), 5], [cell(63, 47), 7], [cell(0, 30), 3]];
+  const stepped = chart(), seen = new Explored(width, height);
+  for (const sight of sights) {
+    seen.mark([sight]);
+    stepped.revealExplored(seen);
+  }
+  const whole = chart(), all = new Explored(width, height);
+  all.mark(sights);
+  whole.revealExplored(all);
+  assert.deepEqual(stepped.shown.pixels(), whole.shown.pixels());
+  delete (globalThis as any).document;
 });

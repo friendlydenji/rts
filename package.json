@@ -13,7 +13,8 @@
     "check:rooms": "node --import tsx tests/rooms.ts",
     "check:browser": "node --import tsx tests/browser.ts",
     "check:zoom": "node --import tsx tests/zoom.mjs",
-    "check:render": "node --import tsx tests/render.ts"
+    "check:render": "node --import tsx tests/render.ts",
+    "check:perf": "node --import tsx tests/perf.ts"
   },
   "dependencies": {
     "@colyseus/core": "0.16.26",

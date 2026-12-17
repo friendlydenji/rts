@@ -117,3 +117,27 @@ test("panning across a large map reveals the destination and preserves terrain p
     land.dispose();
   }
 });
+
+test("a far view of a large map draws each region as one mesh", () => {
+  const width = 1024, height = 257;
+  const land = new Landscape({
+    width, height, seed: 42, template: "River Basin", climateType: "Temperate",
+    tiles: new Tiles(STRIDE * height), sites: [], objectives: [], capital: 0,
+  });
+  const drawn = () => {
+    let count = 0;
+    land.mesh.traverseVisible((node) => { if (node instanceof T.Mesh) count++; });
+    return count;
+  };
+  try {
+    const patches = drawn();
+    for (const distance of [150, 400]) {
+      land.detail(distance);
+      assert.equal(drawn(), land.mesh.children.length);
+    }
+    land.detail(16);
+    assert.equal(drawn(), patches);
+  } finally {
+    land.dispose();
+  }
+});
