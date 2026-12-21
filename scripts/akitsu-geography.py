@@ -392,7 +392,7 @@ FOREST = 0.47
 TREELINE = 17
 
 def forest(recipe):
-    return {**recipe, "biomes": [{**biome, "forest": FOREST, "rock": 0, "treeline": TREELINE}
+    return {**recipe, "biomes": [{**biome, "forest": FOREST, "rock": 0, "treeline": TREELINE, "forestSeed": 76392}
                                  for biome in recipe["biomes"]]}
 
 def main(countries, tile_dir):

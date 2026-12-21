@@ -4,7 +4,7 @@ import { findMapDef, gunsEnabled, maxPlayers } from "../src/mapdefs";
 import { akitsu } from "../src/mapdefs/akitsu";
 import { parseRecipe } from "../src/mapdefs/schema";
 import { cliff, land } from "../src/settlement";
-import { cell, climate, dist, makeWorld, route, seasonAt, STRIDE, stepOpen, xy } from "../src/world";
+import { cell, climate, dist, makeWorld, route, seasonAt, STRIDE, stepOpen, xy, type World } from "../src/world";
 import { rasterizeRecipe } from "../src/world/raster";
 import { packWorld } from "../src/world/transfer";
 
@@ -26,6 +26,7 @@ test("Akitsu has eight seats and the same portable terrain on repeated generatio
   assert.ok(world.sites.every(({ at }) => passable(at)));
   assert.ok(world.objectives.every(passable));
   assert.deepEqual(parseRecipe(JSON.parse(JSON.stringify(akitsu.recipe))), akitsu.recipe);
+  assert.throws(() => parseRecipe({ ...akitsu.recipe, biomes: [{ ...akitsu.recipe.biomes[0], forestSeed: -1 }] }), /recipe\.biomes\[0\]\.forestSeed/);
   assert.throws(() => parseRecipe({ ...akitsu.recipe, relief: { width: 3, height: 2, samples: "QQ==" } }),
     /recipe\.relief\.samples/);
   assert.equal(packWorld(makeWorld(seed, akitsu.id)).fingerprint, packWorld(world).fingerprint);
@@ -78,19 +79,19 @@ test("Tsugaru Strait connects sea routes and separates the islands on land", () 
 });
 
 /** Orthogonally connected regions of the cells that `open` accepts, largest first. */
-function regions(open: (at: number) => boolean) {
-  const label = new Int32Array(world.tiles.length);
+function regions(open: (at: number) => boolean, terrain = world) {
+  const label = new Int32Array(terrain.tiles.length);
   const found: number[][] = [];
-  for (let z = 0; z < world.height; z++)
-    for (let x = 0; x < world.width; x++) {
+  for (let z = 0; z < terrain.height; z++)
+    for (let x = 0; x < terrain.width; x++) {
       const start = cell(x, z);
       if (label[start] || !open(start)) continue;
       const members = [start];
       label[start] = found.length + 1;
       for (let head = 0; head < members.length; head++) {
         const at = members[head], column = at % STRIDE;
-        for (const next of [column > 0 ? at - 1 : -1, column + 1 < world.width ? at + 1 : -1, at - STRIDE, at + STRIDE])
-          if (next >= 0 && next < world.tiles.length && !label[next] && open(next)) {
+        for (const next of [column > 0 ? at - 1 : -1, column + 1 < terrain.width ? at + 1 : -1, at - STRIDE, at + STRIDE])
+          if (next >= 0 && next < terrain.tiles.length && !label[next] && open(next)) {
             label[next] = label[start];
             members.push(next);
           }
@@ -145,13 +146,15 @@ test("cliffs and water do not cut any Akitsu island into pockets", () => {
   }
 });
 
-test("Akitsu rivers run from high ground to the sea and can be forded on foot", () => {
+function assertRivers(world: World) {
+  const dry = (at: number) => world.tiles.ground(at) !== "river";
+  const passable = (at: number) => land(world, at);
   const { rivers, lakes } = akitsu.recipe;
   assert.ok(rivers.length >= 10 && rivers.length <= 15, `${rivers.length} rivers`);
   assert.ok(lakes.length >= 6 && lakes.length <= 10, `${lakes.length} lakes`);
   const project = ([x, z]: readonly [number, number]) => ({ x: x * (world.width - 1), z: z * (world.height - 1) });
   const under = ({ x, z }: { x: number; z: number }) => cell(Math.round(x), Math.round(z));
-  const sea = new Set(regions((at) => !dry(at) || world.tiles.ground(at) === "bridge")[0]);
+  const sea = new Set(regions((at) => !dry(at) || world.tiles.ground(at) === "bridge", world)[0]);
 
   for (const [i, river] of rivers.entries()) {
     const points = river.points.map(project);
@@ -175,13 +178,16 @@ test("Akitsu rivers run from high ground to the sea and can be forded on foot", 
       assert.ok(crossing && crossing.length <= 24, `river ${i} cannot be forded at ${fraction}`);
     }
   }
-});
+}
 
-test("Akitsu is mostly forest in long belts, with rocky peaks and open ground at settlements", () => {
+test("Akitsu rivers run from high ground to the sea and can be forded on foot", () => assertRivers(world));
+
+function assertForest(world: World) {
+  const dry = (at: number) => world.tiles.ground(at) !== "river";
   let dryCells = 0;
   for (let z = 0; z < world.height; z++)
     for (let x = 0; x < world.width; x++) if (dry(cell(x, z))) dryCells++;
-  const belts = regions((at) => world.tiles.ground(at) === "forest");
+  const belts = regions((at) => world.tiles.ground(at) === "forest", world);
   const forest = belts.reduce((sum, members) => sum + members.length, 0);
   let rock = 0;
   for (let at = 0; at < world.tiles.length; at++) if (world.tiles.ground(at) === "rock") rock++;
@@ -196,7 +202,31 @@ test("Akitsu is mostly forest in long belts, with rocky peaks and open ground at
         if (at !== site.wood && x * x + z * z <= 256)
           assert.notEqual(world.tiles.ground(at), "forest", `${site.name} has forest at ${x}, ${z}`);
       }
+}
+
+test("Akitsu is mostly forest in long belts, with rocky peaks and open ground at settlements", () => assertForest(world));
+
+function assertSiteResources(candidate: World) {
+  for (const site of candidate.sites) {
+    assert.deepEqual([site.water, site.wood, site.stone, site.forage].map(at => candidate.tiles.ground(at)),
+      ["river", "forest", "rock", "field"], site.name);
+    assert.deepEqual([site.water, site.wood, site.stone, site.forage].map(at => dist(site.at, at)),
+      [2, 1, 1, 1], site.name);
+    assert.ok(land(candidate, site.at), site.name);
+  }
+}
+
+test("Akitsu room seeds retain forest belts, river crossings and founding resources", () => {
+  assertSiteResources(world);
+  for (const seed of [1, 42, 123456]) {
+    const candidate = makeWorld(seed, akitsu.id);
+    assertForest(candidate);
+    assertRivers(candidate);
+    assertSiteResources(candidate);
+    assert.ok(candidate.tiles.kind.some((kind, at) => kind !== world.tiles.kind[at]), `seed ${seed} changes ground cover`);
+  }
 });
+
 
 test("Akitsu separates the season clock from annual aging and seeds sustained regional events", () => {
   assert.deepEqual([0, 300, 600, 900, 1200].map((t) => seasonAt(world, t).name),

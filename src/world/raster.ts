@@ -236,16 +236,24 @@ export function rasterizeRecipe(
    * Forest in warped belts that thicken uphill, rock above the treeline, open ground by settlements.
    * Slope is ignored: interpolated relief changes it in straight steps.
    */
-  const wildGround = (x: number, z: number, elevation: number, forest: number, treeline: number): Terrain => {
+  const wildGround = (x: number, z: number, elevation: number, forest: number, treeline: number, forestSeed = seed): Terrain => {
     const rugged = terrainNoise(x / 14, z / 14, seed ^ 29);
     const line = treeline * topographyScale;
     if (elevation + (rugged - 0.5) * 36 > line) return "rock";
     const clearing = 20 + 20 * terrainNoise(x / 24, z / 24, seed ^ 31);
     if (settlements.some((site) => square(site.x - x) + square(site.z - z) < square(clearing))) return "meadow";
-    const u = x + 90 * (terrainNoise(x / 90, z / 90, seed ^ 41) - 0.5);
-    const v = z + 90 * (terrainNoise(x / 90, z / 90, seed ^ 43) - 0.5);
-    const cover = (terrainNoise(u / 88, v / 88, seed ^ 47) + 0.5 * terrainNoise(u / 36, v / 36, seed ^ 53) +
-      0.25 * rugged) / 1.75;
+    const u = x + 90 * (terrainNoise(x / 90, z / 90, forestSeed ^ 41) - 0.5);
+    const v = z + 90 * (terrainNoise(x / 90, z / 90, forestSeed ^ 43) - 0.5);
+    // The authored macro layout stays stable across room seeds. The room seed varies
+    // the smaller forest edges and rugged patches without fragmenting the broad belts.
+    const broad = terrainNoise(u / 88, v / 88, forestSeed ^ 47);
+    let medium = terrainNoise(u / 36, v / 36, forestSeed ^ 53);
+    let fine = rugged;
+    if (forestSeed !== seed) {
+      medium = 0.75 * medium + 0.25 * terrainNoise(u / 36, v / 36, seed ^ 53);
+      fine = 0.75 * terrainNoise(x / 14, z / 14, forestSeed ^ 29) + 0.25 * rugged;
+    }
+    const cover = (broad + 0.5 * medium + 0.25 * fine) / 1.75;
     const height = Math.min(1, elevation / (line * 0.6));
     return cover + 0.25 * height > 1 - forest ? "forest" : "meadow";
   };
@@ -268,7 +276,7 @@ export function rasterizeRecipe(
       const rock = biome?.rock ?? 0.05;
       const forest = biome?.forest ?? 0.35;
       const ground = biome?.treeline !== undefined
-        ? wildGround(x, z, tiles.elevation[at], forest, biome.treeline)
+        ? wildGround(x, z, tiles.elevation[at], forest, biome.treeline, biome.forestSeed)
         : slope > 16 || tiles.elevation[at] > 37 * topographyScale || mix < rock
           ? "rock"
           : mix > 1 - forest ? "forest" : "meadow";

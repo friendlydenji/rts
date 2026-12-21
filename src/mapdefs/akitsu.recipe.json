@@ -47,9 +47,9 @@
   ],
   "passes": [[0.56349,0.51405]],
   "biomes": [
-    {"zone":"north","forest":0.47,"rock":0,"treeline":17},
-    {"zone":"central","forest":0.47,"rock":0,"treeline":17},
-    {"zone":"south","forest":0.47,"rock":0,"treeline":17}
+    {"zone":"north","forest":0.47,"rock":0,"treeline":17,"forestSeed":76392},
+    {"zone":"central","forest":0.47,"rock":0,"treeline":17,"forestSeed":76392},
+    {"zone":"south","forest":0.47,"rock":0,"treeline":17,"forestSeed":76392}
   ],
   "zones": [
     {"name":"north","points":[[0,0],[1,0],[1,0.31],[0,0.31]]},
