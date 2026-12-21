@@ -6,7 +6,8 @@ import { ageCensus, demography } from "./systems/demography";
 import { economy } from "./systems/economy";
 import { march } from "./systems/march";
 import { visitors } from "./systems/visitors";
-import { sightSources } from "./view";
+import { spotters } from "./concealment";
+import { detects, sightSources } from "./view";
 
 export function tick(game: GameState) {
   if (!game.active || game.ended) return;
@@ -24,11 +25,9 @@ export function tick(game: GameState) {
   for (const p of game.players.values()) {
     const sources = sightSources(game, p);
     survey(game, p, sources);
+    const watchers = spotters(game, p);
     for (const a of game.parties)
-      if (
-        a.owner !== p.id &&
-        sources.some(([at, radius]) => dist(at, a.at) <= radius)
-      ) {
+      if (a.owner !== p.id && detects(game, p, a, sources, watchers)) {
         const tower = game
           .towns(p.id)
           .flatMap((t) => t.works)

@@ -6,6 +6,8 @@ export interface MapRules {
   cliffs: boolean;
   /** Workshops can produce guns and residents can train as Gunners. */
   guns: boolean;
+  /** Parties may march as guerrillas and hide in forest, or at sea in dense fog. */
+  guerrilla?: boolean;
 }
 /** Season-specific event probabilities. Blizzard is the share of snow events. */
 export interface MapWeather {
@@ -13,6 +15,8 @@ export interface MapWeather {
   drought?: number;
   storm?: number;
   blizzard?: number;
+  /** Share of events that are dense fog. Fog replaces clear weather and only matters to hiding. */
+  fog?: number;
 }
 
 export type WeatherZone = { name: string; odds: Partial<MapWeather> } & (

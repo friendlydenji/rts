@@ -72,6 +72,10 @@ export type Party = {
   escortDestination?: number;
   hull: number;
   scoutReady?: number;
+  /** Guerrilla march: the party hides when its cover allows and creeps while it does. */
+  guerrilla?: boolean;
+  /** Time until which an attack keeps the party in plain sight. */
+  exposedUntil?: number;
   dive?: { target: string; due: number };
   embarked: boolean;
   attack?: { target: string; remainder: number };
@@ -386,13 +390,15 @@ export class GameState {
   types(a: Party) {
     return serviceSummary(a, this.year).types;
   }
-  inBattle(a: Party) {
+  /** `known` lets a caller leave out enemies its realm cannot see. */
+  inBattle(a: Party, known: (b: Party) => boolean = () => true) {
     return (
       this.parties.some(
         (b) =>
           b.owner !== a.owner &&
           dist(a.at, b.at) <= 3 &&
-          a.people.length + b.people.length >= 4,
+          a.people.length + b.people.length >= 4 &&
+          known(b),
       ) ||
       this.towns().some(
         (q) =>

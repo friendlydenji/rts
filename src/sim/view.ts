@@ -14,8 +14,9 @@ import {
   stepSeconds,
 } from "../world";
 import { paceOf } from "../mapdefs";
-import { GameState, efficiency, type Realm } from "./state";
+import { GameState, efficiency, type Party, type Realm } from "./state";
 import { serviceSummary } from "./service-summary";
+import { detects as noticed, hidden, spotters } from "./concealment";
 import { domain, townRadius } from "./systems/territory";
 
 export function sightSources(game: GameState, p: Realm): [number, number][] {
@@ -45,6 +46,21 @@ export function canSee(game: GameState, p: Realm, at: number) {
   return sightSources(game, p).some(
     ([origin, radius]) => dist(origin, at) <= radius,
   );
+}
+/** Whether `p` can make out party `a`: in sight, and not hiding from it. */
+export function detects(
+  game: GameState,
+  p: Realm,
+  a: Party,
+  sight = sightSources(game, p),
+  watchers?: readonly (readonly [number, number])[],
+) {
+  return noticed(game, p, a, sight, watchers);
+}
+/** An engagement as `p` can tell it: enemies it cannot see do not count. */
+export function fighting(game: GameState, p: Realm, a: Party) {
+  const sight = sightSources(game, p), watchers = spotters(game, p);
+  return game.inBattle(a, (b) => !hidden(game, b) || noticed(game, p, b, sight, watchers));
 }
 const CONTACT_MEMORY_SECONDS = 30;
 
@@ -122,6 +138,7 @@ export function view(
                 climate(game.world, state.from, game.time),
                 a.exhaustion > 30,
                 realm.known.has(state.from) && realm.known.has(next),
+                a.guerrilla ? { people: a.people.length, convoy: a.kind === "Convoy" } : undefined,
               );
               state.from = next;
               return state;
@@ -129,7 +146,9 @@ export function view(
             { from: a.at, seconds: 0 },
           ).seconds,
         ),
-        battle: game.inBattle(a),
+        battle: fighting(game, realm, a),
+        guerrilla: Boolean(a.guerrilla),
+        hidden: hidden(game, a),
         types: summary.types,
         hull: a.hull,
         rations: summary.rations,

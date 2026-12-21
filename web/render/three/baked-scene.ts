@@ -40,7 +40,8 @@ export async function loadBakedScene(spec: MapSpec, fingerprint: string) {
     decorations: new Uint32Array(data, decorationBytes.byteOffset, header.decorations),
     vertices: header.vertices.map(floats),
   };
-  const vegetation = header.groves.map(floats);
+  // Large maps ship without trees and ground meshes; the browser builds both.
+  const vegetation = header.groves.length ? header.groves.map(floats) : undefined;
   const poses = new Map<string, SavedPoses>(header.poses.map(({file, bytes: length}) =>
     [file, JSON.parse(new TextDecoder().decode(bytes(length)))]));
   return { terrain, vegetation, poses };

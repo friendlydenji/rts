@@ -15,7 +15,8 @@ export interface Recipe {
   rivers: (Shape & { width: number; fords: number[] })[];
   lakes: Shape[];
   passes: RecipePoint[];
-  biomes: { zone: string; forest: number; rock: number }[];
+  // With a treeline, rock starts there and forest covers the slopes below it.
+  biomes: { zone: string; forest: number; rock: number; treeline?: number }[];
   zones: (Shape & { name: string })[];
   sites: NamedPoint[];
   objectives: (NamedPoint & { capital: boolean })[];
@@ -134,12 +135,18 @@ export function parseRecipe(input: unknown): Recipe {
   });
   const biomeZones = new Set<string>();
   const biomes = list(value.biomes, "recipe.biomes", (entry, path) => {
-    const biome = record(entry, path, ["zone", "forest", "rock"]);
+    const biome = record(entry, path, ["zone", "forest", "rock", "treeline"]);
     const zone = text(biome.zone, `${path}.zone`);
     if (!zoneNames.has(zone)) invalid(`${path}.zone`, "unknown zone");
     if (biomeZones.has(zone)) invalid(`${path}.zone`, "duplicate biome");
     biomeZones.add(zone);
-    return { zone, forest: unit(biome.forest, `${path}.forest`), rock: unit(biome.rock, `${path}.rock`) };
+    const { treeline } = biome;
+    if (treeline !== undefined && !(typeof treeline === "number" && treeline > 0 && Number.isFinite(treeline)))
+      invalid(`${path}.treeline`, "expected a positive number");
+    return {
+      zone, forest: unit(biome.forest, `${path}.forest`), rock: unit(biome.rock, `${path}.rock`),
+      ...(treeline === undefined ? {} : { treeline }),
+    };
   });
   let hasCapital = false;
   const objectives = list(value.objectives, "recipe.objectives", (entry, path) => {

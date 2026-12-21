@@ -138,7 +138,6 @@ export class Vegetation {
       variants: number[] = [],
       slopes: number[] = [];
     const tropical = world.climateType === "Tropical";
-    const survey = mapDef(world.template).look.reliefScale;
     // Random candidate order also gives a stable, evenly distributed lower detail subset.
     for (let n = 0; n < WIDTH * WIDTH * 1.3; n++) {
       const x = grove.x + rng() * WIDTH - 0.5,
@@ -147,12 +146,11 @@ export class Vegetation {
         j = Math.round(z);
       if (i < 0 || j < 0 || i >= world.width || j >= world.height) continue;
       const ground = world.tiles.ground(cell(i, j));
-      const woodedSlope = survey && ground === "rock" && world.tiles.elevation[cell(i,j)] < 26 * sizeScale(world)
-        && terrainNoise(x * .055,z * .055,world.seed ^ 532) > .43;
-      if (!woodedSlope && ground !== "forest" && ground !== "meadow" && ground !== "field")
+      // Trees stand only where the rules see forest, apart from low shrubs on open ground.
+      if (ground !== "forest" && ground !== "meadow" && ground !== "field")
         continue;
       const thicket = terrainNoise(x * 0.22, z * 0.22, world.seed ^ 67);
-      const understorey = ground !== "forest" && !woodedSlope;
+      const understorey = ground !== "forest";
       if (
         understorey &&
         ((ground === "meadow" && thicket < 0.66) || rng() > 0.15)

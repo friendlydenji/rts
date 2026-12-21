@@ -33,9 +33,13 @@ async function bakeMap(spec: MapSpec) {
 
   const { world } = await unpackMap({ data, metadata, fingerprint });
   const land = new Landscape(world);
-  const { pigment, banks, decorations, vertices, maxElevation } = land.bake();
+  const terrain = land.bake();
+  const { pigment, banks, decorations, maxElevation } = terrain;
   const trees = new Vegetation(land, new Texture());
-  const groves = trees.bake();
+  // On a very large map these two outweigh the download they save the browser from building.
+  const large = metadata.width * metadata.height > 1_000_000;
+  const vertices = large ? [] : terrain.vertices;
+  const groves = large ? [] : trees.bake();
   const profile = mapDef(spec.template).look.artProfile ?? "legacy";
   let poses = profiles.get(profile);
   if (!poses) {

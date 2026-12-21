@@ -4,7 +4,7 @@ import { findMapDef, gunsEnabled, maxPlayers } from "../src/mapdefs";
 import { akitsu } from "../src/mapdefs/akitsu";
 import { parseRecipe } from "../src/mapdefs/schema";
 import { cliff, land } from "../src/settlement";
-import { cell, climate, dist, makeWorld, route, seasonAt, stepOpen, xy } from "../src/world";
+import { cell, climate, dist, makeWorld, route, seasonAt, STRIDE, stepOpen, xy } from "../src/world";
 import { rasterizeRecipe } from "../src/world/raster";
 import { packWorld } from "../src/world/transfer";
 
@@ -68,12 +68,134 @@ test("Tsugaru Strait connects sea routes and separates the islands on land", () 
   const hakodate = world.objectives[1];
   assert.equal(akitsu.recipe.objectives[1].name, "Hakodate");
   assert.equal(route(world, aomori.at, hakodate), null);
-  const from = cell(644,608), to = cell(710,650);
+  const from = cell(250, 760), to = cell(1100, 540);
   const sea = route(world, from, to, { sea: true });
   assert.equal(world.tiles.ground(from), "river");
   assert.ok(sea?.length);
+  assert.ok(sea.length < 1.3 * (xy(to).x - xy(from).x), "ships pass through the strait, not around the island");
   assert.ok(sea.every((at) => world.tiles.ground(at) === "river"));
   assert.equal(sea.at(-1), to);
+});
+
+/** Orthogonally connected regions of the cells that `open` accepts, largest first. */
+function regions(open: (at: number) => boolean) {
+  const label = new Int32Array(world.tiles.length);
+  const found: number[][] = [];
+  for (let z = 0; z < world.height; z++)
+    for (let x = 0; x < world.width; x++) {
+      const start = cell(x, z);
+      if (label[start] || !open(start)) continue;
+      const members = [start];
+      label[start] = found.length + 1;
+      for (let head = 0; head < members.length; head++) {
+        const at = members[head], column = at % STRIDE;
+        for (const next of [column > 0 ? at - 1 : -1, column + 1 < world.width ? at + 1 : -1, at - STRIDE, at + STRIDE])
+          if (next >= 0 && next < world.tiles.length && !label[next] && open(next)) {
+            label[next] = label[start];
+            members.push(next);
+          }
+      }
+      found.push(members);
+    }
+  return found.sort((a, b) => b.length - a.length);
+}
+
+const dry = (at: number) => world.tiles.ground(at) !== "river";
+
+test("Akitsu is wide land made of four islands with seas between them", () => {
+  let area = 0;
+  for (let z = 0; z < world.height; z++)
+    for (let x = 0; x < world.width; x++) if (dry(cell(x, z))) area++;
+  const share = area / (world.width * world.height);
+  assert.ok(share >= 0.45 && share <= 0.5, `land covers ${(share * 100).toFixed(1)}% of the frame`);
+
+  const islands = regions(dry).slice(0, 4);
+  const owner = new Int8Array(world.tiles.length);
+  islands.forEach((members, i) => members.forEach((at) => (owner[at] = i + 1)));
+  const groups = islands.map((_, i) =>
+    world.sites.filter(({ at }) => owner[at] === i + 1).map(({ name }) => name).sort().join(" "));
+  assert.deepEqual(groups.sort(), [
+    "Aomori Hiroshima Kumagaya Nagano Nagoya Sendai Takasaki",
+    "Asahikawa Sapporo", "Fukuoka Kumamoto", "Matsuyama",
+  ]);
+
+  const strait = 12;
+  const around: number[] = [];
+  for (let z = -strait; z <= strait; z++)
+    for (let x = -strait; x <= strait; x++)
+      if (x * x + z * z < strait * strait) around.push(cell(x, z));
+  for (const [i, members] of islands.entries())
+    for (const at of members) {
+      if (dry(at - 1) && dry(at + 1) && dry(at - STRIDE) && dry(at + STRIDE)) continue;
+      const other = around.find((offset) => owner[at + offset] && owner[at + offset] !== i + 1);
+      assert.equal(other, undefined, `a strait is under ${strait} cells near ${JSON.stringify(xy(at))}`);
+    }
+});
+
+test("cliffs and water do not cut any Akitsu island into pockets", () => {
+  const walkable = regions(passable);
+  for (const island of regions(dry).slice(0, 4)) {
+    const open = island.filter(passable);
+    const members = new Set(open);
+    const largest = walkable.find((region) => members.has(region[0]));
+    assert.ok(largest && largest.length >= 0.99 * open.length,
+      `${largest?.length} of ${open.length} walkable cells are connected`);
+    for (const site of world.sites.filter(({ at }) => members.has(at)))
+      assert.ok(largest.includes(site.at), `${site.name} is cut off`);
+  }
+});
+
+test("Akitsu rivers run from high ground to the sea and can be forded on foot", () => {
+  const { rivers, lakes } = akitsu.recipe;
+  assert.ok(rivers.length >= 10 && rivers.length <= 15, `${rivers.length} rivers`);
+  assert.ok(lakes.length >= 6 && lakes.length <= 10, `${lakes.length} lakes`);
+  const project = ([x, z]: readonly [number, number]) => ({ x: x * (world.width - 1), z: z * (world.height - 1) });
+  const under = ({ x, z }: { x: number; z: number }) => cell(Math.round(x), Math.round(z));
+  const sea = new Set(regions((at) => !dry(at) || world.tiles.ground(at) === "bridge")[0]);
+
+  for (const [i, river] of rivers.entries()) {
+    const points = river.points.map(project);
+    const source = under(points[0]), mouth = under(points[points.length - 1]);
+    assert.ok(sea.has(source) && sea.has(mouth), `river ${i} does not reach the sea`);
+    assert.ok(world.tiles.elevation[source] > world.tiles.elevation[mouth], `river ${i} runs uphill`);
+
+    assert.ok(river.fords.length >= 2, `river ${i} has ${river.fords.length} fords`);
+    const lengths = points.slice(1).map((p, k) => Math.hypot(p.x - points[k].x, p.z - points[k].z));
+    const total = lengths.reduce((sum, length) => sum + length, 0);
+    for (const fraction of river.fords) {
+      let along = fraction * total, k = 0;
+      while (k < lengths.length - 1 && along > lengths[k]) along -= lengths[k++];
+      const a = points[k], b = points[k + 1], t = along / lengths[k];
+      // Two places six cells either side of the ford, square to the channel.
+      const [near, far] = [6, -6].map((side) => under({
+        x: a.x + (b.x - a.x) * t - ((b.z - a.z) / lengths[k]) * side,
+        z: a.z + (b.z - a.z) * t + ((b.x - a.x) / lengths[k]) * side,
+      }));
+      const crossing = passable(near) && passable(far) ? route(world, near, far) : undefined;
+      assert.ok(crossing && crossing.length <= 24, `river ${i} cannot be forded at ${fraction}`);
+    }
+  }
+});
+
+test("Akitsu is mostly forest in long belts, with rocky peaks and open ground at settlements", () => {
+  let dryCells = 0;
+  for (let z = 0; z < world.height; z++)
+    for (let x = 0; x < world.width; x++) if (dry(cell(x, z))) dryCells++;
+  const belts = regions((at) => world.tiles.ground(at) === "forest");
+  const forest = belts.reduce((sum, members) => sum + members.length, 0);
+  let rock = 0;
+  for (let at = 0; at < world.tiles.length; at++) if (world.tiles.ground(at) === "rock") rock++;
+
+  assert.ok(forest / dryCells >= 0.55 && forest / dryCells <= 0.65, `forest is ${forest / dryCells} of the land`);
+  assert.ok(rock / dryCells >= 0.05 && rock / dryCells <= 0.15, `rock is ${rock / dryCells} of the land`);
+  assert.ok(belts[0].length >= 0.25 * forest, `the largest belt holds only ${belts[0].length / forest} of the forest`);
+  for (const site of world.sites)
+    for (let z = -16; z <= 16; z++)
+      for (let x = -16; x <= 16; x++) {
+        const at = site.at + cell(x, z);
+        if (at !== site.wood && x * x + z * z <= 256)
+          assert.notEqual(world.tiles.ground(at), "forest", `${site.name} has forest at ${x}, ${z}`);
+      }
 });
 
 test("Akitsu separates the season clock from annual aging and seeds sustained regional events", () => {

@@ -8,6 +8,7 @@ export const WEATHER = [
   "Snow",
   "Drought",
   "Blizzard",
+  "Fog",
 ] as const;
 export type Weather = (typeof WEATHER)[number];
 export const TEMPERATE_SEASONS = [
@@ -55,6 +56,8 @@ function roll(seed: number, slot: number, region: number) {
 }
 
 function eventWeather(name: Season, r: number, odds: MapWeather): Weather {
+  // Fog takes the top of the roll, where clear weather sits, so maps without fog odds are unchanged.
+  if (r >= 1 - (odds.fog ?? 0)) return "Fog";
   if (name === "Wet season") {
     const stormShift = (odds.storm ?? 0.22) - 0.22;
     return r < 0.22 + stormShift ? "Storm" : r < 0.72 + stormShift ? "Rain"
@@ -112,12 +115,17 @@ export function stepSeconds(
   weather: Weather,
   exhausted = false,
   terrainKnown = true,
+  /** A guerrilla party creeps through forest, or through fog at sea, slower the more people it has. */
+  stealth?: { people: number; convoy: boolean },
 ) {
   const ground = terrainKnown ? w.tiles.ground(to) : "meadow";
   const start = xy(from), end = xy(to);
   const latitude = end.z - start.z;
   const distance = latitude && end.x !== start.x ? Math.SQRT2 : 1;
-  const terrain = sea
+  const hiding = stealth && (sea ? weather === "Fog" : ground === "forest");
+  const terrain = hiding
+    ? Math.max(0.25, 0.78 / (1 + stealth.people / 100)) * (stealth.convoy ? 0.65 : 1)
+    : sea
     ? 1
     : ground === "rock"
       ? 0.64

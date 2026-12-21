@@ -28,7 +28,13 @@ function segments(points: Point[], closed = false) {
   return edges;
 }
 
-function coastField(edges: Segment[], margin: number) {
+const BUCKET = 32;
+
+/**
+ * Distance to a line, exact up to `reach` and clamped there, so each cell only
+ * tests the edges near it. A closed outline is signed: positive inside.
+ */
+function edgeField(edges: Segment[], reach: number, closed: boolean) {
   let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
   for (const { x, z, dx, dz } of edges) {
     minX = Math.min(minX, x, x + dx);
@@ -36,10 +42,40 @@ function coastField(edges: Segment[], margin: number) {
     minZ = Math.min(minZ, z, z + dz);
     maxZ = Math.max(maxZ, z, z + dz);
   }
-  return (x: number, z: number) =>
-    x < minX - margin || x > maxX + margin || z < minZ - margin || z > maxZ + margin
-      ? -margin
-      : field(edges, x, z, true);
+  minX -= reach;
+  minZ -= reach;
+  maxX += reach;
+  maxZ += reach;
+  const columns = Math.floor((maxX - minX) / BUCKET) + 1;
+  const rows = Math.floor((maxZ - minZ) / BUCKET) + 1;
+  const near: Segment[][] = Array.from({ length: columns * rows }, () => []);
+  // Edges that a horizontal ray in this row of buckets can cross.
+  const bands: Segment[][] = Array.from({ length: rows }, () => []);
+  const column = (x: number) => clamp(Math.floor((x - minX) / BUCKET), 0, columns - 1);
+  const row = (z: number) => clamp(Math.floor((z - minZ) / BUCKET), 0, rows - 1);
+  for (const edge of edges) {
+    const { x, z, dx, dz } = edge;
+    const top = Math.min(z, z + dz), bottom = Math.max(z, z + dz);
+    for (let j = row(top); j <= row(bottom); j++) bands[j].push(edge);
+    for (let j = row(top - reach); j <= row(bottom + reach); j++)
+      for (let i = column(Math.min(x, x + dx) - reach); i <= column(Math.max(x, x + dx) + reach); i++)
+        near[j * columns + i].push(edge);
+  }
+  return (x: number, z: number) => {
+    if (x < minX || x > maxX || z < minZ || z > maxZ) return closed ? -reach : reach;
+    const j = row(z);
+    let nearest = square(reach), inside = false;
+    for (const edge of near[j * columns + column(x)]) {
+      const px = x - edge.x, pz = z - edge.z;
+      const t = clamp((px * edge.dx + pz * edge.dz) / edge.lengthSquared, 0, 1);
+      nearest = Math.min(nearest, square(px - edge.dx * t) + square(pz - edge.dz * t));
+    }
+    if (!closed) return Math.sqrt(nearest);
+    for (const edge of bands[j])
+      if ((edge.z > z) !== (edge.z + edge.dz > z) && x - edge.x < (edge.dx * (z - edge.z)) / edge.dz)
+        inside = !inside;
+    return Math.sqrt(nearest) * (inside ? 1 : -1);
+  };
 }
 
 function reliefSampler(grid: NonNullable<RecipeDef["recipe"]["relief"]>, size: Dimensions) {
@@ -117,15 +153,14 @@ export function rasterizeRecipe(
     return { x: Math.round(x), z: Math.round(z) };
   };
   const shallows = Math.max(4, shortSide * 0.035);
-  const coast = recipe.land.map(({ points }) => coastField(segments(points.map(project), true), shallows));
   const sampleRelief = recipe.relief && reliefSampler(recipe.relief, size);
-  const lakes = recipe.lakes.map(({ points }) => segments(points.map(project), true));
   const ridges = recipe.ridges.map(({ points, height, width }) => ({
     edges: segments(points.map(project)), height, radius: Math.max(1, width * shortSide),
   }));
   const rivers = recipe.rivers.map(({ points, width, fords }) => {
     const edges = segments(points.map(project));
-    return { edges, radius: Math.max(0.75, width * shortSide / 2), fords: fords.map((at) => pointOnLine(edges, at)) };
+    const radius = Math.max(0.75, width * shortSide / 2);
+    return { edges, radius, distance: edgeField(edges, radius * 3, false), fords: fords.map((at) => pointOnLine(edges, at)) };
   });
   const passes = recipe.passes.map(project);
   const biomes = recipe.zones.flatMap(({ name, points }) => {
@@ -137,6 +172,11 @@ export function rasterizeRecipe(
   const channels = new Uint8Array(tiles.length);
   const beach = new Uint8Array(tiles.length);
   const shoreBand = Math.max(1.4, shortSide * (sampleRelief ? 0.0015 : 0.008));
+  // Water depth stops changing at `shallows` and the shore ramp at three shore bands.
+  const reach = Math.max(shallows, shoreBand * 3) + 1;
+  const outline = ({ points }: { points: RecipePoint[] }) => edgeField(segments(points.map(project), true), reach, true);
+  const coast = recipe.land.map(outline);
+  const lakes = recipe.lakes.map(outline);
   const passRadius = Math.max(2, shortSide * (sampleRelief ? 0.008 : 0.025));
   const noiseScale = 48 / shortSide;
   for (let z = 0; z < height; z++)
@@ -144,7 +184,7 @@ export function rasterizeRecipe(
       const at = cell(x, z);
       let shore = -Infinity;
       for (const distance of coast) shore = Math.max(shore, distance(x, z));
-      for (const edges of lakes) shore = Math.min(shore, -field(edges, x, z, true));
+      for (const lake of lakes) shore = Math.min(shore, -lake(x, z));
       if (shore <= 0) {
         tiles.depth[at] = 0.04 + 0.96 * smooth(-shore / shallows);
         continue;
@@ -169,8 +209,9 @@ export function rasterizeRecipe(
       let elevation = aboveSea * smooth(shore / (shoreBand * 3));
 
       let riverGround: Terrain | undefined;
-      for (const { edges, radius, fords } of rivers) {
-        const distance = field(edges, x, z);
+      for (const river of rivers) {
+        const { radius, fords } = river;
+        const distance = river.distance(x, z);
         // Surveyed rivers follow their valley floor above sea level.
         if (!sampleRelief) elevation *= 0.12 + 0.88 * smooth((distance - radius) / (radius * 2));
         if (distance > radius) continue;
@@ -190,6 +231,25 @@ export function rasterizeRecipe(
       beach[at] = Number(shore <= shoreBand);
     }
 
+  const settlements = recipe.sites.map(({ at }) => projectCell(at));
+  /**
+   * Forest in warped belts that thicken uphill, rock above the treeline, open ground by settlements.
+   * Slope is ignored: interpolated relief changes it in straight steps.
+   */
+  const wildGround = (x: number, z: number, elevation: number, forest: number, treeline: number): Terrain => {
+    const rugged = terrainNoise(x / 14, z / 14, seed ^ 29);
+    const line = treeline * topographyScale;
+    if (elevation + (rugged - 0.5) * 36 > line) return "rock";
+    const clearing = 20 + 20 * terrainNoise(x / 24, z / 24, seed ^ 31);
+    if (settlements.some((site) => square(site.x - x) + square(site.z - z) < square(clearing))) return "meadow";
+    const u = x + 90 * (terrainNoise(x / 90, z / 90, seed ^ 41) - 0.5);
+    const v = z + 90 * (terrainNoise(x / 90, z / 90, seed ^ 43) - 0.5);
+    const cover = (terrainNoise(u / 88, v / 88, seed ^ 47) + 0.5 * terrainNoise(u / 36, v / 36, seed ^ 53) +
+      0.25 * rugged) / 1.75;
+    const height = Math.min(1, elevation / (line * 0.6));
+    return cover + 0.25 * height > 1 - forest ? "forest" : "meadow";
+  };
+
   for (let z = 0; z < height; z++)
     for (let x = 0; x < width; x++) {
       const at = cell(x, z);
@@ -207,9 +267,11 @@ export function rasterizeRecipe(
       const mix = terrainNoise(x * noiseScale, z * noiseScale, seed ^ 13);
       const rock = biome?.rock ?? 0.05;
       const forest = biome?.forest ?? 0.35;
-      const ground = slope > 16 || tiles.elevation[at] > 37 * topographyScale || mix < rock
-        ? "rock"
-        : mix > 1 - forest ? "forest" : "meadow";
+      const ground = biome?.treeline !== undefined
+        ? wildGround(x, z, tiles.elevation[at], forest, biome.treeline)
+        : slope > 16 || tiles.elevation[at] > 37 * topographyScale || mix < rock
+          ? "rock"
+          : mix > 1 - forest ? "forest" : "meadow";
       tiles.setGround(at, ground);
     }
 

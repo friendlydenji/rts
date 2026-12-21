@@ -30,7 +30,7 @@ import {
   uid,
 } from "../state";
 import { domain, occupiedCells, port } from "../systems/territory";
-import { canSee } from "../view";
+import { canSee, detects } from "../view";
 
 export function dispatch(game: GameState, p: Realm, c: Action, at: number) {
   const kind =
@@ -236,7 +236,7 @@ export function moveGroup(game: GameState, p: Realm, c: Action, at: number) {
     selectedCivilians.set(town, sites);
   }
   const enemy = game.parties.find(
-    (a) => a.id === c.enemy && a.owner !== p.id && canSee(game, p, a.at),
+    (a) => a.id === c.enemy && a.owner !== p.id && detects(game, p, a),
   );
   const enemyTown = game
     .towns()

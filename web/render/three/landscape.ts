@@ -183,8 +183,8 @@ export class Landscape {
     this.visibility = dataMap(this.visibleCells, width, height, T.RedFormat);
     const relief = mapDef(world.template).look.reliefScale;
 
-    const grass = relief ? [151, 166, 103] : tropical ? [104, 128, 75] : [128, 139, 91];
-    const forest = relief ? [73, 110, 83] : tropical ? [48, 84, 53] : [64, 88, 56];
+    const grass = relief ? [158, 160, 86] : tropical ? [104, 128, 75] : [128, 139, 91];
+    const forest = relief ? [82, 108, 71] : tropical ? [48, 84, 53] : [64, 88, 56];
     const water = relief ? [87, 169, 167] : tropical ? [73, 153, 146] : [85, 132, 130];
     const deep = relief ? [39, 83, 108] : tropical ? [27, 75, 99] : [43, 77, 91];
     const banks = baked ? baked.banks : riverBanks(world);
@@ -209,7 +209,7 @@ export class Landscape {
           : ground === "forest"
             ? forest
             : ground === "rock"
-              ? (relief ? [91, 118, 91] : [136, 132, 118])
+              ? (relief ? [136, 108, 84] : [136, 132, 118])
               : ground === "beach"
                 ? [198, 184, 145]
                 : grass;
@@ -217,15 +217,13 @@ export class Landscape {
           fine = noise(x * 0.83, z * 0.83, seed ^ 991);
         const variance =
           0.84 + 0.18 * broad + (ground === "forest" ? 0.3 : 0.11) * fine;
+        const relativeHeight = world.tiles.elevation[index] / (elevationScale / 384);
         const snow =
           alpine && !wet
-            ? T.MathUtils.clamp(
-                (world.tiles.elevation[index] / (elevationScale / 384) - 37) / 15,
-                0,
-                0.93,
-              )
-            : 0;
-        const relativeHeight = world.tiles.elevation[index] / (elevationScale / 384);
+            ? T.MathUtils.clamp((relativeHeight - 37) / 15, 0, 0.93)
+            : relief && !wet
+              ? 0.93 * T.MathUtils.smoothstep(relativeHeight, 23, 35)
+              : 0;
         const upland = relief && !wet ? T.MathUtils.smoothstep(relativeHeight, 5, 26) : 0;
         const summit = relief && !wet ? T.MathUtils.smoothstep(relativeHeight, 22, 48) : 0;
         const k = (z * width + x) * 4;
@@ -233,8 +231,11 @@ export class Landscape {
           const v = wet
             ? T.MathUtils.lerp(base[c], deep[c], world.tiles.depth[index])
             : base[c] * variance;
-          const ridge = T.MathUtils.lerp(v, [88, 116, 102][c] * variance, upland);
-          const crest = T.MathUtils.lerp(ridge, [184, 179, 164][c] * variance, summit);
+          // Surveyed relief turns brown on the heights, and less so under trees.
+          const slope = relief ? [120, 104, 80][c] : [88, 116, 102][c];
+          const stone = relief ? [176, 164, 148][c] : [184, 179, 164][c];
+          const ridge = T.MathUtils.lerp(v, slope * variance, relief && ground === "forest" ? upland * 0.45 : upland);
+          const crest = T.MathUtils.lerp(ridge, stone * variance, summit);
           pigment[k + c] = T.MathUtils.lerp(crest, 219 + c * 3, snow);
         }
         pigment[k + 3] = wet ? 0 : ground === "beach" ? 100 : 255;
@@ -303,7 +304,7 @@ export class Landscape {
         const patchWidth = Math.min(PATCH, width - x),
           patchHeight = Math.min(PATCH, height - z);
         const g = new T.BufferGeometry();
-        if (baked) {
+        if (baked?.vertices.length) {
           g.setAttribute("position", new T.BufferAttribute(baked.vertices[patchIndex++], 3));
           g.setAttribute("uv", new T.BufferAttribute(baked.vertices[patchIndex++], 2));
           g.setAttribute("normal", new T.BufferAttribute(baked.vertices[patchIndex++], 3));

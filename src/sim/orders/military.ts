@@ -2,7 +2,9 @@ import { marchPath } from "../systems/knowledge";
 import { proportional } from "../../population";
 import { GOODS, dist, emptyStock, xy } from "../../world";
 import { type Party, type FormationOrder, choose, need, range, uid } from "../state";
+import { guerrillaOn, hidden } from "../concealment";
 import { port } from "../systems/territory";
+import { detects, fighting } from "../view";
 import { type OrderContext } from "./context";
 import { dispatch, form, moveGroup } from "./expedition";
 
@@ -209,8 +211,15 @@ export const militaryOrders = {
     );
     a.people = a.people.concat(b.people);
     for (const k of GOODS) a.stock[k] += b.stock[k];
+    a.guerrilla = Boolean(a.guerrilla && b.guerrilla);
     game.parties = game.parties.filter((v) => v !== b);
     if (p.command === b.id) p.command = a.id;
+    return;
+  },
+  stance({ game, p, c }: OrderContext) {
+    need(guerrillaOn(game), "Guerrilla march is not used on this map.");
+    need(typeof c.guerrilla === "boolean", "Choose guerrilla or normal march.");
+    game.army(p, c.id).guerrilla = c.guerrilla;
     return;
   },
   scout({ game, p, id, c }: OrderContext) {
@@ -219,8 +228,9 @@ export const militaryOrders = {
       a.people.some((v) => v.job === "Scout"),
       "A trained scout is required.",
     );
+    const realm = game.getRealm(id);
     const contacts = game.parties.filter(
-      (v) => v.owner !== id && dist(a.at, v.at) <= 5,
+      (v) => v.owner !== id && dist(a.at, v.at) <= 5 && (!hidden(game, v) || detects(game, realm, v)),
     );
     need(contacts.length, "No formation within scouting range.");
     need((a.scoutReady ?? 0) <= game.time, "Scouts are still returning.");
@@ -244,8 +254,10 @@ export const militaryOrders = {
       a.people.some((v) => v.job === "Diver"),
       "A trained diver is required.",
     );
+    const realm = game.getRealm(id);
     const b = game.parties.find(
-      (v) => v.owner !== id && v.kind === "Vessel" && dist(a.at, v.at) <= 1,
+      (v) =>
+        v.owner !== id && v.kind === "Vessel" && dist(a.at, v.at) <= 1 && (!hidden(game, v) || detects(game, realm, v)),
     );
     need(b, "Move alongside an enemy vessel.");
     need(game.time >= a.next, "Formation is recovering.");
@@ -260,7 +272,7 @@ export const militaryOrders = {
       return;
     }
     const a = game.army(p, c.id);
-    need(game.inBattle(a), "Take command during a major engagement or siege.");
+    need(fighting(game, realm, a), "Take command during a major engagement or siege.");
     realm.command = a.id;
     return;
   },

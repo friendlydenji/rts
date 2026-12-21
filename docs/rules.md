@@ -87,4 +87,12 @@ One shared rare-event roll precedes the choice among rye seed, breeding ewes, a 
 
 Your towns, watchtowers, and formations provide sight. An enemy formation appears as a contact with a last-seen position and time. A nearby tower can identify troop types. Active scouts can estimate strength within range. The owner's exact headcount and cargo remain private. [Realm views](../src/sim/view.ts)
 
+### Guerrilla march
+
+On Akitsu each formation marches normally or as guerrillas, chosen by its owner. A normal march never hides. A guerrilla formation hides, standing or moving, when it has cover: on land, a square of forest around it holding one cell per five people and no smaller than 3 × 3; at sea, dense fog. Nothing outside the formation's realm changes because it is hidden: it stays out of contacts, does not slow enemy marches and does not raise the battle flag.
+
+A hidden formation is noticed by an enemy formation within two cells, by one with a scout within four, and by a completed watchtower within six. A formation that strikes first from hiding deals one and a half times the damage and the blow lands when the enemy arrives, not at the next combat round. Any attack then shows the attacker for ten seconds. A small formation sent ahead is the counter.
+
+A guerrilla formation creeps through forest, or through fog at sea, at 0.78 divided by one plus its headcount over a hundred, and never below a quarter of open speed. A guerrilla convoy is further slowed to 65%. Fog is a weather event on Akitsu only, about one event in twelve, and has no other effect. All values are provisional. [Concealment](../src/sim/concealment.ts) · [Ambush and combat](../src/sim/systems/march.ts) · [ADR 24](adr/0024-guerrilla-march.md)
+
 A construction order reserves the footprint and queues work. Builders must reach the site and use available materials. Each site takes at least twelve simulation ticks to complete, with extra time for travel, labor shortages or missing materials.
