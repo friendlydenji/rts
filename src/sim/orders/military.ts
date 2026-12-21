@@ -212,6 +212,7 @@ export const militaryOrders = {
     a.people = a.people.concat(b.people);
     for (const k of GOODS) a.stock[k] += b.stock[k];
     a.guerrilla = Boolean(a.guerrilla && b.guerrilla);
+    a.exposedUntil = Math.max(a.exposedUntil ?? 0, b.exposedUntil ?? 0);
     game.parties = game.parties.filter((v) => v !== b);
     if (p.command === b.id) p.command = a.id;
     return;
@@ -219,7 +220,11 @@ export const militaryOrders = {
   stance({ game, p, c }: OrderContext) {
     need(guerrillaOn(game), "Guerrilla march is not used on this map.");
     need(typeof c.guerrilla === "boolean", "Choose guerrilla or normal march.");
-    game.army(p, c.id).guerrilla = c.guerrilla;
+    const ids = c.ids ?? [c.id];
+    need(Array.isArray(ids) && ids.length > 0 && ids.length <= 150 &&
+      ids.every(id => typeof id === "string"), "Select your own formations.");
+    const parties = ids.map(id => game.army(p, id));
+    for (const party of parties) party.guerrilla = c.guerrilla;
     return;
   },
   scout({ game, p, id, c }: OrderContext) {

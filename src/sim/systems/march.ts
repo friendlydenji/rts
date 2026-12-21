@@ -2,8 +2,8 @@ import { ageStrength, proportionalSurvivors } from "../../population";
 import { gunsEnabled } from "../../mapdefs";
 import { climate, dist, GOODS, neighbors, stepOpen, stepSeconds } from "../../world";
 import { type Party, type Realm, GameState } from "../state";
-import { detects } from "../view";
-import { CONCEALMENT, guerrillaOn, hidden } from "../concealment";
+import { detects, sightSources } from "../view";
+import { CONCEALMENT, guerrillaOn, hidden, spotters } from "../concealment";
 import { dropUnsuppliedMember } from "../service-summary";
 import { combatPower, rationUnits } from "./demography";
 import { marchCellOpen, marchPath, survey } from "./knowledge";
@@ -25,7 +25,7 @@ function blow(game: GameState, a: Party, carry: number, surprise: boolean) {
 /** Every hidden enemy in reach strikes the instant `mover` arrives, before the six-second combat round. */
 function ambush(game: GameState, mover: Party) {
   for (const b of [...game.parties]) {
-    if (b.owner === mover.owner || b.kind === "Convoy" || b.kind === "Civilians" || !hidden(game, b)) continue;
+    if (b.owner === mover.owner || b.kind === "Convoy" || b.kind === "Civilians" || dist(b.at, mover.at) > 2 || !hidden(game, b)) continue;
     const far = ranged(game, b);
     if (!far && (b.kind === "Vessel") !== (mover.kind === "Vessel")) continue;
     if (dist(b.at, mover.at) > (far ? 2 : 1)) continue;
@@ -67,6 +67,7 @@ export function march(game: GameState) {
       delete a.dive;
       if (target && dist(a.at, target.at) <= 1) {
         if (game.rng() < 0.65) {
+          if (guerrillaOn(game)) a.exposedUntil = game.time + CONCEALMENT.exposedSeconds;
           target.hull -= 50;
           game.note(p, "Divers damaged an enemy hull.", target.at);
           if (target.hull <= 0) game.removeParty(target);
@@ -107,12 +108,20 @@ export function march(game: GameState) {
       let traveled = false;
       // Close to enemy formations, keep movement granular for sighting and combat.
       // Hidden enemies do not count unless this realm can make them out.
-      const nearby = game.parties.some(
-        (other) =>
-          other.owner !== a.owner &&
-          dist(a.at, other.at) <= 24 &&
-          (!hidden(game, other) || detects(game, p, other)),
-      );
+      let sight: ReturnType<typeof sightSources> | undefined;
+      let watchers: ReturnType<typeof spotters> | undefined;
+      // Hidden parties sharing a cell have the same detection result for this realm.
+      let detectedAt: Map<number, boolean> | undefined;
+      const nearby = game.parties.some(other => {
+        if (other.owner === a.owner || dist(a.at, other.at) > 24) return false;
+        if (!hidden(game, other)) return true;
+        const cached = detectedAt?.get(other.at);
+        if (cached !== undefined) return cached;
+        const visible = detects(game, p, other,
+          sight ??= sightSources(game, p), watchers ??= spotters(game, p));
+        (detectedAt ??= new Map()).set(other.at, visible);
+        return visible;
+      });
       let lost = false;
       const open = (at: number) => marchCellOpen(game, p, at, sea);
       const knownOpen = (at: number) => !p.known.has(at) || open(at);
@@ -202,6 +211,7 @@ export function march(game: GameState) {
       for (const k of GOODS) keep.stock[k] += join.stock[k];
       keep.exhaustion = Math.max(keep.exhaustion, join.exhaustion);
       keep.guerrilla = Boolean(keep.guerrilla && join.guerrilla);
+      keep.exposedUntil = Math.max(keep.exposedUntil ?? 0, join.exposedUntil ?? 0);
       if (game.getRealm(a.owner).command === join.id)
         game.getRealm(a.owner).command = keep.id;
       game.removeParty(join);
@@ -222,6 +232,7 @@ export function march(game: GameState) {
           (v.town === town || v.work.cells?.includes(army.destination ?? -1)),
       );
     if (!wall) continue;
+    if (guerrillaOn(game)) army.exposedUntil = game.time + CONCEALMENT.exposedSeconds;
     wall.work.hp = (wall.work.hp ?? 60) - combatPower(game, army.people);
     if (wall.work.hp > 0) continue;
     wall.town.works = wall.town.works.filter((w) => w !== wall.work);
@@ -243,7 +254,7 @@ export function march(game: GameState) {
     if (b) {
       // The first blow of an engagement from hiding lands harder, and shows the attacker.
       const surprise = hidden(game, a) && a.attack?.target !== b.id;
-      if (surprise) a.exposedUntil = game.time + CONCEALMENT.exposedSeconds;
+      if (guerrillaOn(game)) a.exposedUntil = game.time + CONCEALMENT.exposedSeconds;
       const carry = a.attack?.target === b.id ? a.attack.remainder : 0;
       const damage = blow(game, a, carry, surprise);
       const casualties = Math.floor(damage + 1e-9);

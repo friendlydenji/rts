@@ -268,14 +268,14 @@ export class MapCommands {
     else if (this.mode === "cargo" && cargo)
       controls = `<h3>Transfer cargo</h3><label>Town<select id="cargo-town">${r.towns.map((t) => `<option value="${t.at}" ${t.at === this.town ? "selected" : ""}>${this.escape(t.name)}</option>`).join("")}</select></label><label>Stock<select id="cargo-good">${goodsOn(this.map).map((g) => `<option>${g}</option>`).join("")}</select></label>${field("cargo-count", "Amount", 1)}${this.button("load", "Load")}${this.button("unload", "Unload")}${this.button("settle", "Settle here")}`;
     else if (this.ids.length) {
-      const chosen = r.parties.filter((p) => this.ids.includes(p.id));
+      const chosen = parties;
       const guerrilla = chosen.length > 0 && chosen.every((p) => p.guerrilla);
       controls =
         `<b>${this.ids.length} ${this.ids.length === 1 ? "formation" : "formations"} selected</b>` +
         (active
           ? `<span>${this.escape(active.name)} · ${active.people} adults · ${this.escape(active.mission)} · ${active.hidden ? "hidden" : active.guerrilla ? "guerrilla" : "normal march"} · ${Math.floor(active.stock.food)} food · ${Math.floor(active.stock.water)} water</span>`
           : "") +
-        (mapDef(this.map.template).rules.guerrilla
+        (chosen.length > 0 && mapDef(this.map.template).rules.guerrilla
           ? this.button("stance", guerrilla ? "Normal march" : "Guerrilla march", guerrilla ? "normal" : "guerrilla")
           : "") +
         this.button("build", "Build") +
@@ -398,7 +398,9 @@ export class MapCommands {
       return;
     }
     if (op === "stance") {
-      for (const party of this.ids) this.send({ op: "stance", id: party, guerrilla: value === "guerrilla" });
+      const selected = this.snapshot?.realm?.parties.filter(p => this.ids.includes(p.id)).map(p => p.id) ?? [];
+      for (let i = 0; i < selected.length; i += 150)
+        this.send({ op: "stance", ids: selected.slice(i, i + 150), guerrilla: value === "guerrilla" });
       return;
     }
     if (op === "shape" && (value === "line" || value === "arc" || value === "column")) {

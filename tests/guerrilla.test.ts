@@ -220,3 +220,68 @@ test("march mode is a per-party order that exists only where the map allows it",
   plain.action("Amber", { op: "start" });
   assert.throws(() => plain.action("Amber", { op: "stance", id: "any", guerrilla: true }), RuleError);
 });
+
+test("one stance order changes all selected owned parties atomically", () => {
+  const game = start();
+  const parties = Array.from({ length: 13 }, () => force(game, "Amber", 1, at(0)));
+  const enemy = force(game, "Blue", 1, at(0));
+  const ids = parties.map(party => party.id);
+  assert.throws(() => game.action("Amber", { op: "stance", ids: [...ids, enemy.id], guerrilla: true }), RuleError);
+  assert.ok(parties.every(party => !party.guerrilla));
+  game.action("Amber", { op: "stance", ids, guerrilla: true });
+  assert.ok(parties.every(party => party.guerrilla));
+  game.action("Amber", { op: "stance", ids, guerrilla: false });
+  assert.ok(parties.every(party => !party.guerrilla));
+});
+
+test("merging two guerrilla armies preserves the latest exposure deadline", () => {
+  const game = start();
+  const a = force(game, "Amber", 6, at(0));
+  const b = force(game, "Amber", 8, at(1));
+  a.guerrilla = b.guerrilla = true;
+  b.exposedUntil = game.time + CONCEALMENT.exposedSeconds;
+  game.action("Amber", { op: "merge", id: a.id, target: b.id });
+  assert.equal(a.people.length, 14);
+  assert.equal(a.exposedUntil, b.exposedUntil);
+  assert.equal(hidden(game, a), false);
+});
+
+for (const job of ["Archer", "Gunner"]) {
+  test(job + " remains exposed while repeatedly attacking", () => {
+    const game = start();
+    const attacker = force(game, "Blue", 6, at(0), job);
+    const target = force(game, "Amber", 40, at(-2));
+    attacker.guerrilla = true;
+    for (let i = 0; i < 18; i++) game.tick();
+    assert.ok(target.people.length < 40);
+    assert.equal(attacker.exposedUntil, game.time + CONCEALMENT.exposedSeconds);
+    assert.equal(hidden(game, attacker), false);
+  });
+}
+
+test("marching companies joining automatically preserve exposure", () => {
+  const game = start();
+  const a = force(game, "Amber", 6, at(0));
+  const b = force(game, "Amber", 8, at(0));
+  a.guerrilla = b.guerrilla = true;
+  a.marchGroup = b.marchGroup = "same-order";
+  b.exposedUntil = game.time + CONCEALMENT.exposedSeconds;
+  game.tick();
+  const survivors = game.parties.filter(party => party.owner === "Amber");
+  assert.equal(survivors.length, 1);
+  assert.equal(survivors[0].people.length, 14);
+  assert.equal(survivors[0].exposedUntil, b.exposedUntil);
+  assert.equal(hidden(game, survivors[0]), false);
+});
+
+test("scouting orders skip hidden enemies beyond detection range", () => {
+  const game = start();
+  const scout = force(game, "Amber", 1, at(-5), "Scout");
+  const target = force(game, "Blue", 12, at(0));
+  target.guerrilla = true;
+  const order = () => game.action("Amber", { op: "scout", id: scout.id });
+  assert.throws(order, /No formation within scouting range/);
+  scout.at = at(-4);
+  order();
+  assert.equal(scout.scoutReady, game.time + 20);
+});

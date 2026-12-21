@@ -102,7 +102,7 @@ async function checkLegacyRooms() {
   await a.mouse.click(...screen(6, -2));
   await a.getByText("Construction queued.").waitFor();
   await a.locator("#realm-view").click();
-  await a.getByText("Granary · 0%", { exact: true }).waitFor();
+  await a.locator("#panel").getByText("Granary · 0%", { exact: true }).waitFor();
   await a.locator("#battlefield").click();
   await a.locator('[data-map-action="cancel"]').click();
   await a.locator('[data-map-action="march"]').click();
