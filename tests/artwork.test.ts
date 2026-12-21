@@ -116,3 +116,22 @@ test("a nearby worker keeps playing the work clip, then returns to the shared di
   assert.ok(layer.group.children.some((node) => node instanceof T.InstancedMesh && node.visible));
   layer.use([]);
 });
+
+test("the concealed animation changes the skeletal pose and restores normal movement", () => {
+  const asset = model();
+  const low = new T.AnimationClip("Stealth_Idle", 1, [new T.NumberKeyframeTrack(".position[y]", [0, 1], [-.4, -.4])]);
+  const creep = new T.AnimationClip("Stealth_Walk", 1, [new T.NumberKeyframeTrack(".position[y]", [0, 1], [-.2, -.2])]);
+  const normal = new T.AnimationClip("Idle", 1, [new T.NumberKeyframeTrack(".position[y]", [0, 1], [0, 0])]);
+  const step = new T.AnimationClip("Walk", 1, [new T.NumberKeyframeTrack(".position[y]", [0, 1], [0, 0])]);
+  const template = { scene: asset.scene, clips: new Map([low, creep, normal, step].map(clip => [clip.name, clip])) };
+  const actor = makeActor(template, { gear: [], clips: {
+    idle: "Idle", walk: "Walk", stealthIdle: "Stealth_Idle", stealthWalk: "Stealth_Walk",
+  } })!;
+  for (let i = 0; i < 5; i++) actor.update(.1, false, 0, false, true);
+  assert.ok(actor.root.position.y < -.3);
+  for (let i = 0; i < 5; i++) actor.update(.1, true, .5, false, true);
+  assert.ok(Math.abs(actor.root.position.y + .2) < .01);
+  for (let i = 0; i < 5; i++) actor.update(.1, false, 0);
+  assert.ok(Math.abs(actor.root.position.y) < .01);
+  actor.dispose();
+});

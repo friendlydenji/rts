@@ -63,6 +63,8 @@ export class RecordingPort implements RenderPort {
     this.calls.push(["apply", scene]);
   }
 
+  setWeatherFog(active: boolean) { this.calls.push(["setWeatherFog", active]); }
+
   setPoses(poses: readonly Pose[], moved?: boolean) {
     this.calls.push(["setPoses", poses, moved]);
   }

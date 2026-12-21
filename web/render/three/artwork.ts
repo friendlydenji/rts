@@ -22,7 +22,7 @@ const akitsuCivilian = (file: string) => ({
 });
 const samurai = {
   ...akitsuCivilian("Akitsu_Samurai"),
-  clips: normalClips,
+  clips: { ...normalClips, stealthIdle: "Stealth_Idle", stealthWalk: "Stealth_Walk" },
 };
 
 type Profile = {

@@ -60,6 +60,18 @@ export class ThreeRenderer implements RenderPort {
   private readonly meadow: T.Texture;
   private readonly canopy: T.Texture;
   private winter = false;
+  private clearSky = 0x102525;
+  private clearFogColor = 0x132b2b;
+  private clearFogDensity = .00045;
+  private weatherFog = false;
+  private concealmentMarkers?: T.InstancedMesh;
+  private concealmentDirty = true;
+  private readonly concealmentCamera = new T.Vector3();
+  private readonly concealmentMatrix = new T.Matrix4().makeRotationX(-Math.PI / 2);
+  private readonly concealmentGeometry = new T.RingGeometry(.60, .66, 32);
+  private readonly concealmentMaterial = new T.MeshBasicMaterial({
+    color: 0x59cdb4, transparent: true, opacity: .78, depthTest: false, depthWrite: false, fog: false,
+  });
   private quality: Quality = "high";
   private scenePeople: readonly StandingPerson[] = [];
   private sceneTowns: NonNullable<SceneState["towns"]> = [];
@@ -404,14 +416,15 @@ export class ThreeRenderer implements RenderPort {
     this.personTime = undefined;
     const profile = look.artProfile ?? "legacy";
     const sky = look.reliefScale ? 0xbfcfcc : 0x102525;
-    this.renderer.setClearColor(sky);
-    if (this.scene.fog instanceof T.FogExp2) {
-      this.scene.fog.color.setHex(look.reliefScale ? sky : 0x132b2b);
-      this.scene.fog.density = look.reliefScale ? .00105 : .00045;
-    }
+    this.clearSky = sky;
+    this.clearFogColor = look.reliefScale ? sky : 0x132b2b;
+    this.clearFogDensity = look.reliefScale ? .00105 : .00045;
+    this.weatherFog = false;
+    this.applyAtmosphere();
     if (profile !== this.artwork.id) {
       for (const mover of this.drawnMovers.values()) mover.crowd?.dispose();
       this.drawnMovers.clear();
+      this.concealmentDirty = true;
       this.movers.clear();
       this.villagers.use([]);
       void this.artwork.select(profile).then((current) => {
@@ -1060,6 +1073,22 @@ export class ThreeRenderer implements RenderPort {
     this.drawMarker(view.ground ?? -1);
   }
 
+  setWeatherFog(active: boolean) {
+    if (this.weatherFog === active) return;
+    this.weatherFog = active;
+    this.applyAtmosphere();
+  }
+
+  private applyAtmosphere() {
+    const color = this.weatherFog ? 0xb9c5c4 : this.clearFogColor;
+    if (this.scene.fog instanceof T.FogExp2) {
+      this.scene.fog.color.setHex(color);
+      this.scene.fog.density = this.weatherFog ? .021 : this.clearFogDensity;
+    }
+    this.renderer.setClearColor(this.weatherFog ? color : this.clearSky);
+    this.dirty = true;
+  }
+
   setPoses(poses: readonly Pose[], moved = false) {
     let changed = false, repositioned = false;
     const wanted = new Set(poses.map(({ id }) => id));
@@ -1083,9 +1112,11 @@ export class ThreeRenderer implements RenderPort {
         changed = true;
       }
       const previous = mover.pose;
+      if (previous?.concealed !== pose.concealed) changed = true;
       repositioned ||= previous?.x !== pose.x || previous?.z !== pose.z || previous?.yaw !== pose.yaw;
       this.placeMover(mover, pose);
     }
+    this.concealmentDirty ||= changed || repositioned;
     this.poseMoved ||= moved;
     if (changed || moved || repositioned) this.dirty = true;
     if (changed || (repositioned && !moved)) this.renderer.shadowMap.needsUpdate = true;
@@ -1127,20 +1158,61 @@ export class ThreeRenderer implements RenderPort {
     mover.pose = pose;
   }
 
+  /** A single batch draws every nearby owner's concealment marker. */
+  private updateConcealmentMarkers() {
+    const camera = this.viewCamera.position;
+    if (!this.concealmentDirty && this.concealmentCamera.equals(camera)) return;
+    this.concealmentDirty = false;
+    this.concealmentCamera.copy(camera);
+    const visible = [...this.drawnMovers.values()].filter(mover =>
+      mover.pose?.concealed && mover.group.position.distanceToSquared(camera) < 120 * 120,
+    );
+    if (!visible.length) {
+      if (this.concealmentMarkers?.count) {
+        this.concealmentMarkers.count = 0;
+        this.dirty = true;
+      }
+      return;
+    }
+    if (!this.concealmentMarkers || this.concealmentMarkers.instanceMatrix.count < visible.length) {
+      if (this.concealmentMarkers) {
+        this.scene.remove(this.concealmentMarkers);
+        this.concealmentMarkers.dispose();
+      }
+      const capacity = 2 ** Math.ceil(Math.log2(visible.length));
+      this.concealmentMarkers = new T.InstancedMesh(this.concealmentGeometry, this.concealmentMaterial, capacity);
+      this.concealmentMarkers.instanceMatrix.setUsage(T.DynamicDrawUsage);
+      this.concealmentMarkers.frustumCulled = false;
+      this.concealmentMarkers.renderOrder = 12;
+      this.scene.add(this.concealmentMarkers);
+    }
+    const markers = this.concealmentMarkers;
+    markers.count = visible.length;
+    visible.forEach(({ group }, i) => {
+      const { x, y, z } = group.position;
+      this.concealmentMatrix.setPosition(x, y + .18, z);
+      markers.setMatrixAt(i, this.concealmentMatrix);
+    });
+    markers.instanceMatrix.needsUpdate = true;
+    this.dirty = true;
+  }
+
   private glideFrame(now: number) {
     const gap = now - this.poseFrameAt;
     const dt = Math.min(gap, 100) / 1000;
     this.poseFrameAt = now;
+    this.updateConcealmentMarkers();
     if (!this.drawnMovers.size && !this.villagers.size) return;
     const peopleMoved = this.villagers.step(dt, gap > 750, this.viewCamera.position);
     let moved = this.poseMoved || peopleMoved;
     this.poseMoved = false;
     for (const mover of this.drawnMovers.values()) {
       const pose = mover.pose;
+      const near = mover.group.position.distanceToSquared(this.viewCamera.position) < 120 * 120;
       if (
         pose && mover.crowd &&
-        mover.group.position.distanceToSquared(this.viewCamera.position) < 120 * 120 &&
-        mover.crowd.update(dt, pose.speed, pose.moving)
+        near &&
+        mover.crowd.update(dt, pose.speed, pose.moving, pose.concealed)
       ) moved = true;
     }
     if (moved) {

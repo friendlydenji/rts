@@ -14,7 +14,7 @@ const RIDER_Z = 0.4;
 export type Crowd = {
   root: T.Group;
   /** Advance by `dt` seconds at `speed` tiles per second. True while the figures still move. */
-  update(dt: number, speed: number, moving: boolean): boolean;
+  update(dt: number, speed: number, moving: boolean, concealed?: boolean): boolean;
   dispose(): void;
 };
 
@@ -57,9 +57,9 @@ export function buildCrowd(
   let rest = 0.5;
   return {
     root,
-    update(dt, speed, moving) {
+    update(dt, speed, moving, concealed) {
       let active = false;
-      for (const actor of actors) active = actor.update(dt, moving, speed) || active;
+      for (const actor of actors) active = actor.update(dt, moving, speed, false, concealed) || active;
       if (moving) rest = 0.5;
       else rest -= dt;
       if (moving || rest > 0) {

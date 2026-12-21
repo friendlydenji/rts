@@ -30,7 +30,7 @@ export function disposeActor(model: ActorModel) {
   for (const geometry of geometries) geometry.dispose();
 }
 
-export type ActorClips = Readonly<{ idle: string; walk: string; run?: string; sit?: string }>;
+export type ActorClips = Readonly<{ idle: string; walk: string; run?: string; sit?: string; stealthIdle?: string; stealthWalk?: string }>;
 export function hideEquipment(root: T.Group, gear: readonly string[], carried?: readonly string[]) {
   root.traverse((node) => {
     if (gear.includes(node.name) && !carried?.includes(node.name)) node.visible = false;
@@ -70,6 +70,8 @@ export class Actor {
   private work?: T.AnimationAction;
   private walk: T.AnimationAction;
   private run: T.AnimationAction;
+  private stealthIdle?: T.AnimationAction;
+  private stealthWalk?: T.AnimationAction;
   private current?: T.AnimationAction;
   private seated: boolean;
   private offset: number;
@@ -115,6 +117,10 @@ export class Actor {
     if (options.workClip && template.clips.has(options.workClip)) this.work = action(options.workClip);
     this.walk = action(options.clips.walk);
     this.run = options.clips.run ? action(options.clips.run) : this.walk;
+    if (options.clips.stealthIdle && template.clips.has(options.clips.stealthIdle))
+      this.stealthIdle = action(options.clips.stealthIdle);
+    if (options.clips.stealthWalk && template.clips.has(options.clips.stealthWalk))
+      this.stealthWalk = action(options.clips.stealthWalk);
     if (this.seated) {
       const sit = action(options.clips.sit!);
       sit.play();
@@ -124,9 +130,11 @@ export class Actor {
   }
 
   /** Advance the animation. Returns false once the figure is at rest and needs no redraw. */
-  update(dt: number, moving: boolean, speed: number, working = false) {
+  update(dt: number, moving: boolean, speed: number, working = false, concealed = false) {
     if (this.seated) return false;
-    const want = !moving ? (working && this.work ? this.work : this.idle) : speed > RUN_FROM ? this.run : this.walk;
+    const want = concealed
+      ? (moving ? this.stealthWalk ?? this.walk : this.stealthIdle ?? this.idle)
+      : !moving ? (working && this.work ? this.work : this.idle) : speed > RUN_FROM ? this.run : this.walk;
     if (want !== this.current) {
       want.reset().play();
       want.time = (this.offset * want.getClip().duration) % want.getClip().duration;

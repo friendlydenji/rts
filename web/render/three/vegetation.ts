@@ -49,7 +49,9 @@ export class Vegetation {
     const { width, height } = land.world;
     const halfX = (width - 1) / 2, halfZ = (height - 1) / 2;
     this.material = new T.ShaderMaterial({
+      fog: true,
       uniforms: {
+        ...T.UniformsUtils.clone(T.UniformsLib.fog),
         canopy: { value: canopy },
         winter: { value: 0 },
         sight: { value: land.sightTexture },
@@ -57,6 +59,7 @@ export class Vegetation {
         worldSize: { value: new T.Vector2(width, height) },
       },
       vertexShader: `
+        #include <fog_pars_vertex>
         attribute vec4 tree;
         attribute vec3 variety;
         uniform vec2 worldSize;
@@ -71,12 +74,15 @@ export class Vegetation {
           vec2 size = vec2(variety.y,1.) * tree.w * presence;
           base.xy += vec2(position.x*size.x, position.y*size.y);
           gl_Position = projectionMatrix * base;
+          vec4 mvPosition = base;
+          #include <fog_vertex>
           groundUV=tree.xz/worldSize+.5;
           float flip=step(.5,fract(variety.z*17.7));
           atlasUv = vec2((variety.x+mix(uv.x,1.-uv.x,flip))/3.,uv.y);
           shade = .80 + .29*variety.z;
         }`,
       fragmentShader: `
+        #include <fog_pars_fragment>
         uniform sampler2D canopy;
         uniform float winter,veil;
         uniform sampler2D sight;
@@ -91,6 +97,7 @@ export class Vegetation {
           vec3 tint=vec3(.92+(shade-.9)*.68,1.,.95+(shade-.9)*.45);
           gl_FragColor=vec4(mix(leaf.rgb*shade*tint,vec3(.66,.72,.71),frost)*light,1.);
           #include <colorspace_fragment>
+          #include <fog_fragment>
         }`,
     });
     for (let z = 0; z < height; z += WIDTH)

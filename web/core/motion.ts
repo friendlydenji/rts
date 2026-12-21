@@ -8,7 +8,7 @@ import { colors } from "./looks";
 type Realm = NonNullable<Snapshot["realm"]>;
 type Party = Pick<Realm["parties"][number],
   "id" | "at" | "path" | "kind" | "people" | "types" | "stock" | "capacity"
-> & { insideTown?: number; formation?: Realm["parties"][number]["formation"] };
+> & { insideTown?: number; formation?: Realm["parties"][number]["formation"]; hidden?: boolean };
 type Contact = Pick<Realm["contacts"][number], "key" | "at" | "live" | "types">;
 type MotionSnapshot = Pick<Snapshot, "time" | "you"> & {
   members: readonly Pick<Snapshot["members"][number], "id">[];
@@ -24,6 +24,7 @@ type Target = Troops & {
   own: boolean;
   offset: Pt;
   tint?: number;
+  concealed?: boolean;
   formation?: Party["formation"];
 };
 type Track = {
@@ -36,6 +37,7 @@ type Track = {
   movedAt: number;
   speed: number;
   facing?: number;
+  concealed?: boolean;
 };
 
 const centered: Pt = { x: 0, z: 0 };
@@ -106,7 +108,7 @@ export class Motion {
         wanted.set(party.id, {
           at: party.at, path: party.path, color, scale: 1, flag: true, own: true, live: true,
           offset: this.offsets.get(party.id) ?? centered,
-          formation: party.formation, kind: party.kind, people: party.people, types: party.types,
+          concealed: party.hidden, formation: party.formation, kind: party.kind, people: party.people, types: party.types,
           carts: party.stock.carts, load: convoyLoad(party.stock, party.capacity),
         });
       }
@@ -131,7 +133,7 @@ export class Motion {
         this.tracks.set(id, {
           glide: new Glide(xy(target.at), target.offset),
           at: target.at, path: target.path, live: target.live,
-          lookKey, look, movedAt: -Infinity, speed: 1, facing: target.formation?.yaw,
+          lookKey, look, movedAt: -Infinity, speed: 1, facing: target.formation?.yaw, concealed: target.concealed,
         });
         changed = true;
         continue;
@@ -145,7 +147,8 @@ export class Motion {
         else track.glide.push([point]);
         changed = true;
       }
-      if (track.facing !== target.formation?.yaw) changed = true;
+      if (track.facing !== target.formation?.yaw || track.concealed !== target.concealed) changed = true;
+      track.concealed = target.concealed;
       track.facing = target.formation?.yaw;
       track.at = target.at;
       track.path = target.path;
@@ -179,10 +182,10 @@ export class Motion {
 
   private poses(): Pose[] {
     const poses: Pose[] = [];
-    for (const [id, { glide, look, speed, movedAt, facing }] of this.tracks)
+    for (const [id, { glide, look, speed, movedAt, facing, concealed }] of this.tracks)
       poses.push({
         id, x: glide.x + glide.ox, z: glide.z + glide.oz, yaw: this.frameAt - movedAt < 400 ? glide.yaw : facing ?? glide.yaw,
-        speed, moving: this.frameAt - movedAt < 400, look,
+        speed, moving: this.frameAt - movedAt < 400, look, ...(concealed && { concealed: true }),
       });
     return poses;
   }

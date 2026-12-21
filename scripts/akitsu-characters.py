@@ -88,6 +88,47 @@ class Figure:
                     sampler[field] = copied[key]
             self.g["animations"].append(anim)
 
+        if role == "Samurai":
+            self.add_stealth_clips()
+
+    def add_stealth_clips(self):
+        """Blend the leg flexion of the seated pose into standing and walking clips."""
+        def values(index):
+            a = self.g["accessors"][index]
+            v = self.g["bufferViews"][a["bufferView"]]
+            return np.frombuffer(self.data, dtype="<f4", count=v["byteLength"]//4,
+                                 offset=v["byteOffset"]).copy().reshape(a["count"], -1)
+
+        animations = {a["name"]: a for a in self.g["animations"]}
+        sitting = animations["Sit_Chair_Idle"]
+        seated = {c["target"]["node"]: values(sitting["samplers"][c["sampler"]]["output"])[0]
+                  for c in sitting["channels"] if c["target"]["path"] == "rotation"}
+        nodes = self.g["nodes"]
+        for original, name, amount in (("Idle", "Stealth_Idle", .78), ("Walking_A", "Stealth_Walk", .62)):
+            anim = copy.deepcopy(animations[original])
+            anim["name"] = name
+            for channel in anim["channels"]:
+                target = channel["target"]
+                joint = nodes[target["node"]]["name"]
+                if target["path"] != "rotation" or target["node"] not in seated:
+                    continue
+                sampler = anim["samplers"][channel["sampler"]]
+                keys = values(sampler["output"])
+                if joint.startswith(("upperleg.", "lowerleg.", "foot.")):
+                    crouch = Rotation.from_quat(seated[target["node"]])
+                    blended = [Slerp([0, 1], Rotation.from_quat([key, crouch.as_quat()]))([amount]).as_quat()[0]
+                               for key in keys]
+                elif joint in ("spine", "chest"):
+                    # Lean toward the ground while keeping the head above the shoulders.
+                    lean = 22 if joint == "spine" else 7
+                    blended = (Rotation.from_quat(keys) * Rotation.from_euler("x", lean, degrees=True)).as_quat()
+                elif joint in ("neck", "head"):
+                    blended = (Rotation.from_quat(keys) * Rotation.from_euler("x", -9, degrees=True)).as_quat()
+                else:
+                    continue
+                sampler["output"] = self.access(blended, "VEC4")
+            self.g["animations"].append(anim)
+
     def access(self, values, kind, dtype="<f4", bounds=False):
         arr = np.asarray(values, dtype=dtype)
         self.data.extend(bytes(-len(self.data) % 4))

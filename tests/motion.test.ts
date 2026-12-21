@@ -72,3 +72,16 @@ test("a suspended tab finishes queued motion and an old contact jumps to its nex
   assert.deepEqual([own.x, own.z, own.moving], [5, 4, false]);
   assert.deepEqual(motion.sync(undefined, false).poses, []);
 });
+
+test("concealment follows the own formation snapshot without changing its appearance model", () => {
+  const motion = new Motion(0);
+  const own = party("a", cell(4, 4));
+  const contact = { key: "enemy", at: cell(8, 8), live: true, types: [] };
+  const before = motion.sync(snapshot(1, [own], [contact]), true);
+  const after = motion.sync(snapshot(2, [{ ...own, hidden: true }], [contact]), true);
+  assert.ok(after.changed);
+  assert.equal(after.poses[0].concealed, true);
+  assert.equal(after.poses[0].look, before.poses[0].look);
+  assert.equal(after.poses[1].concealed, undefined);
+  assert.equal(motion.sync(snapshot(3, [own], [contact]), true).poses[0].concealed, undefined);
+});

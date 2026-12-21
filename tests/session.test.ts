@@ -58,3 +58,34 @@ test("session derives the scene and routes pointer input and motion through the 
   port.emit({ kind: "primary", point: pointer, shift: true });
   assert.equal(port.calls.length, count);
 });
+
+test("weather fog follows the observed region and expires from the same simulation clock", async () => {
+  const { climate, xy, makeWorld } = await import("../src/world");
+  const world = makeWorld(76392, "akitsu");
+  const game = new Game({ solo: true, seed: 76392 }, () => .9, { world, fingerprint: "" });
+  game.add("A", "Alder");
+  game.action("A", { op: "claim", site: 0 });
+  game.action("A", { op: "start" });
+  const at = world.sites[0].at, { x, z } = xy(at);
+  const time = Array.from({ length: 10000 }, (_, i) => i).find(t => climate(world, at, t) === "Fog")!;
+  const clear = Array.from({ length: 1000 }, (_, i) => time + i).find(t => climate(world, at, t) !== "Fog")!;
+  assert.ok(time > 0 && clear > time);
+  const port = new RecordingPort();
+  const session = new Session(port, 0);
+  const target = { x: x - (world.width - 1) / 2, y: 0, z: z - (world.height - 1) / 2 };
+  const camera = { target, position: { ...target, y: 20 } };
+  port.setCamera(camera);
+  session.update(world, { ...game.view("A"), time });
+  assert.deepEqual(port.calls.filter(([name]) => name === "setWeatherFog").at(-1), ["setWeatherFog", true]);
+  const elsewhere = world.sites.find(site => climate(world, site.at, time) !== "Fog");
+  assert.ok(elsewhere);
+  const other = xy(elsewhere.at);
+  const otherTarget = { x: other.x - (world.width - 1) / 2, y: 0, z: other.z - (world.height - 1) / 2 };
+  port.emit({ kind: "camera", state: { target: otherTarget, position: { ...otherTarget, y: 20 } } });
+  assert.deepEqual(port.calls.filter(([name]) => name === "setWeatherFog").at(-1), ["setWeatherFog", false]);
+  port.emit({ kind: "camera", state: camera });
+  assert.deepEqual(port.calls.filter(([name]) => name === "setWeatherFog").at(-1), ["setWeatherFog", true]);
+  session.update(world, { ...game.view("A"), time: clear });
+  assert.deepEqual(port.calls.filter(([name]) => name === "setWeatherFog").at(-1), ["setWeatherFog", false]);
+  session.dispose();
+});

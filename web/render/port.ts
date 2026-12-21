@@ -58,6 +58,7 @@ type FormationLook =
   | Readonly<{ kind: "vessel" | "party"; color: string; scale: number; flag: boolean }>;
 
 export type Pose = Readonly<GroundPoint & {
+  concealed?: boolean;
   id: UnitId;
   yaw: number;
   speed: number;
@@ -129,6 +130,7 @@ export interface RenderPort {
   prepareMap(world: World, fingerprint: string): Promise<void>;
   setMap(world: World): void;
   apply(scene: SceneState): void;
+  setWeatherFog(active: boolean): void;
   setPoses(poses: readonly Pose[], moved?: boolean): void;
   setPickTargets(targets: readonly PickTarget[]): void;
   setInteraction(interaction: Interaction): void;

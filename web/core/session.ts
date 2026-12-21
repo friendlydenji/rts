@@ -1,7 +1,7 @@
 import { mapDef } from "../../src/mapdefs";
 import type { Snapshot } from "../../src/sim";
-import type { World } from "../../src/world";
-import type { PickTarget, PortInput, PreviewView, RenderPort, SelectionView } from "../render/port";
+import { cell, climate, type World } from "../../src/world";
+import type { CameraState, PickTarget, PortInput, PreviewView, RenderPort, SelectionView } from "../render/port";
 import { Motion } from "./motion";
 import { boxUnits, primaryPick, secondaryPick } from "./pick";
 import { deriveScene } from "./scene";
@@ -20,6 +20,7 @@ export class Session {
   private placing = false;
   private forming = false;
   private active = false;
+  private weatherFog = false;
   selectedUnits: string[] = [];
   onPrimary?: (ground: number, unit: string | undefined, shift: boolean, town?: number) => void;
   onSecondary?: (ground: number | undefined, enemy?: string) => void;
@@ -74,6 +75,21 @@ export class Session {
     this.port.setPickTargets(this.targets());
     const command = realm?.parties.find(({ id }) => id === realm.command);
     this.port.follow(command ? { id: command.id, at: command.at } : undefined);
+    this.updateWeather(this.port.camera(), changedMap);
+  }
+
+  private updateWeather(camera: CameraState, force = false) {
+    const world = this.world;
+    let fog = false;
+    if (world && this.snapshot?.active && mapDef(world.template).weather.fog) {
+      const x = Math.max(0, Math.min(world.width - 1, Math.round(camera.target.x + (world.width - 1) / 2)));
+      const z = Math.max(0, Math.min(world.height - 1, Math.round(camera.target.z + (world.height - 1) / 2)));
+      fog = climate(world, cell(x, z), this.snapshot.time) === "Fog";
+    }
+    if (fog !== this.weatherFog || force) {
+      this.weatherFog = fog;
+      this.port.setWeatherFog(fog);
+    }
   }
 
   private selection(): SelectionView {
@@ -123,6 +139,7 @@ export class Session {
           this.onHover?.(event.pick ? event.pick.ground : event.point ? this.port.pick(event.point.x, event.point.y).ground : undefined);
         break;
       case "camera":
+        this.updateWeather(event.state);
         this.onCameraDraw?.();
         break;
       case "frame": {
