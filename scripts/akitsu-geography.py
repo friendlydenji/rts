@@ -4,9 +4,10 @@ Usage: python3 scripts/akitsu-geography.py countries.geojson gsi-tile-directory
        python3 scripts/akitsu-geography.py --widen recipe.json
        python3 scripts/akitsu-geography.py --water recipe.json
        python3 scripts/akitsu-geography.py --forest recipe.json
+       python3 scripts/akitsu-geography.py --objectives recipe.json
 The tile filenames are zoom-6 {x}-{y}.png. Missing ocean tiles count as sea level.
 The other forms rewrite a recipe in place and do not need the tiles: --widen on a
-surveyed recipe, then --water on a widened one, then --forest.
+surveyed recipe, then --water on a widened one, then --forest and --objectives.
 Needs numpy, scipy, Pillow and scikit-image.
 """
 import base64
@@ -20,7 +21,6 @@ import numpy as np
 from PIL import Image, ImageDraw
 from scipy.ndimage import (binary_fill_holes, distance_transform_edt, gaussian_filter,
                            gaussian_filter1d, label, map_coordinates, maximum_filter)
-from skimage.measure import approximate_polygon, find_contours
 
 # Equirectangular at 39° N, then align the island chain with the long map axis.
 ANGLE = math.radians(44)
@@ -89,6 +89,7 @@ def length(points):
     return sum(math.dist(a, b) for a, b in zip(points, points[1:]))
 
 def widen(recipe):
+    from skimage.measure import approximate_polygon, find_contours
     if WIDENED in recipe.get("notes", ""):
         raise ValueError("This recipe is already widened")
     width, height = recipe["aspect"]
@@ -215,6 +216,7 @@ RIVER_WIDTH = 0.0028  # share of the short side, about four tiles
 WATERED = "Watered for play."
 
 def water(recipe):
+    from skimage.measure import approximate_polygon
     if WATERED in recipe.get("notes", ""):
         raise ValueError("This recipe already has its added water")
     width, height = recipe["aspect"]
@@ -395,6 +397,14 @@ def forest(recipe):
     return {**recipe, "biomes": [{**biome, "forest": FOREST, "rock": 0, "treeline": TREELINE, "forestSeed": 76392}
                                  for biome in recipe["biomes"]]}
 
+def objectives(recipe):
+    # A gameplay objective in open ground on Shikoku, using the final widened map.
+    # Add it after terrain construction so it does not alter river or coastal generation.
+    watchpoint = {"name": "Shikoku Watchpoint", "at": [0.59935, 0.80764]}
+    named = [item for item in recipe["objectives"] if item["name"] != watchpoint["name"]]
+    return {**recipe, "objectives": named + [watchpoint]}
+
+
 def main(countries, tile_dir):
     records = json.loads(countries.read_text())["features"]
     japan = next(feature for feature in records if feature["properties"]["ADM0_A3"] == "JPN")
@@ -475,10 +485,10 @@ def main(countries, tile_dir):
                              ("Okayama",133.93,34.69),("Ōita",131.61,33.24)]),
     }
     recipe["objectives"][0]["capital"] = True
-    print(dump(forest(water(widen(recipe)))), end="")
+    print(dump(objectives(forest(water(widen(recipe))))), end="")
 
 if __name__ == "__main__":
-    steps = {"--widen": widen, "--water": water, "--forest": forest}
+    steps = {"--widen": widen, "--water": water, "--forest": forest, "--objectives": objectives}
     if sys.argv[1] in steps:
         path = Path(sys.argv[2])
         path.write_text(dump(steps[sys.argv[1]](json.loads(path.read_text()))))

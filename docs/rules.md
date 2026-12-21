@@ -14,7 +14,7 @@ Authored maps set their dimensions, seat count, gun rules, and cliff behavior in
 | Territorial Control | Score one point for each controlled objective at the end of each local climate season. | Total objective points. |
 | Conquest | Capture settlements. A realm is eliminated when it loses its last town. | Number of settlements still owned. |
 
-Players can surrender. The last surviving realm wins a multiplayer campaign in any mode. A tie for first place at the time limit produces a draw. To besiege a town, a force on an engage order must hold it uncontested and overpower the defending garrison. An open town requires 20 seconds of control and a fortified town requires 45 seconds. [Capture and victory](../src/sim/systems/capture.ts)
+Akitsu has a non-capital watchpoint on Shikoku, giving the Matsuyama starting site a land-accessible objective. Kyoto remains the capital. Players can surrender. The last surviving realm wins a multiplayer campaign in any mode. A tie for first place at the time limit produces a draw. To besiege a town, a force on an engage order must hold it uncontested and overpower the defending garrison. An open town requires 20 seconds of control and a fortified town requires 45 seconds. [Capture and victory](../src/sim/systems/capture.ts)
 
 ## Population, residence, and work
 

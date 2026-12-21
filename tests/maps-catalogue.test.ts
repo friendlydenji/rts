@@ -3,8 +3,9 @@ import { test } from "node:test";
 import { findMapDef, gunsEnabled, maxPlayers } from "../src/mapdefs";
 import { akitsu } from "../src/mapdefs/akitsu";
 import { parseRecipe } from "../src/mapdefs/schema";
+import { Game } from "../src/sim";
 import { cliff, land } from "../src/settlement";
-import { cell, climate, dist, makeWorld, route, seasonAt, STRIDE, stepOpen, xy, type World } from "../src/world";
+import { cell, climate, dist, makeWorld, route, seasonAt, STRIDE, stepOpen, stepSeconds, xy, type World } from "../src/world";
 import { rasterizeRecipe } from "../src/world/raster";
 import { packWorld } from "../src/world/transfer";
 
@@ -20,8 +21,8 @@ test("Akitsu has eight seats and the same portable terrain on repeated generatio
   assert.equal(gunsEnabled(world), true);
   assert.equal(world.sites.length, 12);
   assert.equal(new Set(world.sites.map(({ at }) => at)).size, 12);
-  assert.equal(world.objectives.length, 7);
-  assert.equal(new Set(world.objectives).size, 7);
+  assert.equal(world.objectives.length, 8);
+  assert.equal(new Set(world.objectives).size, 8);
   assert.equal(world.capital, world.objectives[0]);
   assert.ok(world.sites.every(({ at }) => passable(at)));
   assert.ok(world.objectives.every(passable));
@@ -42,6 +43,51 @@ test("each Akitsu objective is reachable from a founding site on its island", ()
       route(world, at, objective, { blocked: (cell) => !passable(cell) }) !== null),
     akitsu.recipe.objectives[index].name);
   }
+});
+
+function assertShikokuObjective(candidate: World) {
+  const start = candidate.sites.find(site => site.name === "Matsuyama")!;
+  const goal = candidate.objectives[akitsu.recipe.objectives.findIndex(objective => objective.name === "Shikoku Watchpoint")];
+  assert.ok(goal !== candidate.capital && land(candidate, goal));
+  const path = route(candidate, start.at, goal, { blocked: at => !land(candidate, at) });
+  assert.ok(path?.length, "Matsuyama must reach its objective on land");
+  let seconds = 0, from = start.at;
+  for (const next of path) {
+    assert.ok(stepOpen(from, next, at => land(candidate, at)));
+    seconds += stepSeconds(candidate, from, next, false, "Clear");
+    from = next;
+  }
+  assert.ok(seconds >= 25 && seconds <= 65, `Shikoku march took ${seconds}s`);
+  assert.ok(candidate.sites.every(site => dist(site.at, goal) > 16), "objective stays outside the starting clearings");
+  return goal;
+}
+
+test("every Akitsu founding site can reach a strategic objective on land", () => {
+  assertShikokuObjective(world);
+  for (const site of world.sites) {
+    assert.ok(world.objectives.some(goal => route(world, site.at, goal, { blocked: at => !land(world, at) }) !== null), site.name);
+  }
+});
+
+test("Matsuyama can march to the watchpoint, capture it and score through the normal campaign rules", () => {
+  const goal = assertShikokuObjective(world);
+  const game = new Game({ seed, population: 24, mode: "Territorial Control" }, () => .8, { world, fingerprint: "" });
+  const realm = game.add("M", "Matsuyama");
+  const opponent = game.add("A", "Alder");
+  game.action("M", { op: "claim", site: world.sites.findIndex(site => site.name === "Matsuyama") });
+  game.action("A", { op: "claim", site: 0 });
+  game.action("M", { op: "start" });
+  for (const soldier of realm.people.slice(0, 8)) soldier.job = soldier.trade = "Infantry";
+  realm.stock.food = realm.stock.water = opponent.stock.food = opponent.stock.water = 1000;
+  game.action("M", { op: "dispatch", kind: "Army", job: "Infantry", n: 8, food: 20, water: 28, at: goal });
+  while (game.time < 150 && game.owners.get(goal) !== "M") game.tick();
+  assert.equal(game.owners.get(goal), "M");
+  assert.equal(game.owners.has(world.capital), false);
+  assert.equal(realm.score, 0);
+  while (game.time < 300) game.tick();
+  assert.equal(realm.score, 1);
+  assert.equal(new Map(game.view("M").realm!.control).get(goal), "M");
+  assert.equal(game.ended, false);
 });
 
 test("Kantō marches use legal diagonals and Usui crosses the highland corridor", () => {
@@ -223,6 +269,7 @@ test("Akitsu room seeds retain forest belts, river crossings and founding resour
     assertForest(candidate);
     assertRivers(candidate);
     assertSiteResources(candidate);
+    assertShikokuObjective(candidate);
     assert.ok(candidate.tiles.kind.some((kind, at) => kind !== world.tiles.kind[at]), `seed ${seed} changes ground cover`);
   }
 });
