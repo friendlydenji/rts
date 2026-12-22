@@ -61,10 +61,10 @@ const recipes = new Map<string, RecipeDef>([
 ]);
 
 export const mapTitle = (def: MapDef) => def.kind === "recipe" ? def.recipe.name : def.id;
-export const MAP_CHOICES: readonly [string, string][] = [
-  ...MAP_IDS.map((id): [string, string] => [id, mapTitle(MAP_DEFS[id])]),
-  ...Array.from(recipes, ([id, def]): [string, string] => [id, mapTitle(def)]),
-];
+/** Release catalogue. The remaining definitions are regression fixtures only. */
+export const MAP_CHOICES: readonly [string, string][] = [[akitsu.id, mapTitle(akitsu)]];
+export const isPlayableMap = (id: string) => MAP_CHOICES.some(([template]) => template === id);
+export const defaultMap = MAP_CHOICES[0][0];
 
 export const mapModes = (def: MapDef) =>
   def.kind === "recipe" && def.recipe.objectives.length === 0 ? [MODES[1]] as const : MODES;

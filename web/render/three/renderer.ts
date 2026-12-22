@@ -615,6 +615,7 @@ export class ThreeRenderer implements RenderPort {
       limit = this.mapLimit(angle),
       distance = this.controls.getDistance(),
       ratio = distance / limit;
+    this.updateFogDensity(distance);
     this.setChart(
       this.explored && this.chart
         ? T.MathUtils.smoothstep(ratio, 0.9, 0.99)
@@ -1083,9 +1084,19 @@ export class ThreeRenderer implements RenderPort {
     const color = this.weatherFog ? 0xb9c5c4 : this.clearFogColor;
     if (this.scene.fog instanceof T.FogExp2) {
       this.scene.fog.color.setHex(color);
-      this.scene.fog.density = this.weatherFog ? .021 : this.clearFogDensity;
+      this.updateFogDensity(this.controls.getDistance());
     }
     this.renderer.setClearColor(this.weatherFog ? color : this.clearSky);
+    this.dirty = true;
+  }
+
+  private updateFogDensity(distance: number) {
+    if (!(this.scene.fog instanceof T.FogExp2)) return;
+    // Keep the pre-campaign overview readable when the camera is kilometres
+    // above the map. Local weather keeps its normal density near the ground.
+    const density = this.weatherFog ? .021 : Math.min(this.clearFogDensity, .23 / Math.max(1, distance));
+    if (density === this.scene.fog.density) return;
+    this.scene.fog.density = density;
     this.dirty = true;
   }
 

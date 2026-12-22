@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { isPlayableMap } from "../../src/mapdefs";
 import { mapAsset, readStartupMap } from "../../src/world/startup-map";
 import {
   generateMap,
@@ -11,6 +12,7 @@ import {
 
 type Request = { spec: MapSpec; room?: { id: string; hash: string } };
 async function getTerrain({ spec, room }: Request): Promise<PackedMap> {
+  if (!isPlayableMap(spec.template)) throw new Error("Map unavailable.");
   if (!room) {
     try {
       const response = await fetch("/" + mapAsset(spec, "terrain"));

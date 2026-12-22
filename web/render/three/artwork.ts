@@ -51,6 +51,12 @@ const profiles = new Map<string, Profile>([
 ]);
 const fallback: Profile = { troops: {}, villagers: [] };
 
+/** Model files required by one map's artwork profile. */
+export function artworkFiles(id: string) {
+  const profile = profiles.get(id) ?? fallback;
+  return new Set([...profile.villagers, ...Object.values(profile.troops).map(cast => cast.asset)].map(asset => asset.file));
+}
+
 export function visualVariant(id: string, count: number) {
   let hash = 2166136261;
   for (let i = 0; i < id.length; i++) hash = Math.imul(hash ^ id.charCodeAt(i), 16777619);
@@ -68,7 +74,7 @@ export class Artwork {
   async preload(id: string) {
     const profile = profiles.get(id);
     if (!profile || this.name === id) return [];
-    const files = new Set([...profile.villagers, ...Object.values(profile.troops).map(cast => cast.asset)].map(asset => asset.file));
+    const files = artworkFiles(id);
     for (const file of files) {
       if (this.warmed.has(file)) continue;
       const model = this.load(file);
@@ -106,10 +112,7 @@ export class Artwork {
     this.profile = profiles.get(id) ?? fallback;
     for (const model of this.models.values()) disposeActor(model);
     this.models.clear();
-    const files = new Set([
-      ...Object.values(this.profile.troops).map(({ asset }) => asset.file),
-      ...this.profile.villagers.map(({ file }) => file),
-    ]);
+    const files = artworkFiles(id);
     const loaded = await Promise.all([...files].map(async (file) => {
       try {
         const model = this.warmed.get(file) ?? this.load(file);

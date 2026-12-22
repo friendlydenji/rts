@@ -10,22 +10,18 @@ function form(template: string, mapSize: number, setup: PanelState["setup"] = "c
     selected: -1, land: -1, unit: "", connected: true });
 }
 
-test("legacy and recipe maps share the map list while legacy maps keep their size choices", () => {
-  const html = form("Frost Valley", 576);
-  assert.match(html, /value="Frost Valley" selected/);
-  assert.match(html, /value="recipe-fixture" >Recipe Test Basin/);
-  assert.match(html, /value="many-sites-fixture" >Founding Grounds/);
-  assert.match(html, /id="mapSize"/);
-  assert.match(html, /value="576" selected/);
-  assert.match(html, /576 × 576 · 4 seats/);
+test("only Akitsu appears in the release map list", () => {
+  const html = form("akitsu", 1536);
+  assert.match(html, /value="akitsu" selected>Akitsu Isles/);
+  for (const id of ["River Basin", "Tidal Coast", "Frost Valley", "Trade Wind Isles", "recipe-fixture", "many-sites-fixture"])
+    assert.ok(!html.includes(`value="${id}"`), id);
+  assert.doesNotMatch(html, /id="mapSize"/);
+  assert.match(html, /1536 × 2304 · 8 seats/);
   assert.match(html, /Guns allowed · Cliffs block travel/);
+  assert.match(form("akitsu", 1536, "solo"), /1536 × 2304 · 1 seat/);
 });
 
-test("the recipe card shows fixed dimensions, available seats and rules without a size field", () => {
-  const html = form(manySitesFixture.id, 384);
-  assert.match(html, /value="many-sites-fixture" selected/);
-  assert.doesNotMatch(html, /id="mapSize"/);
-  assert.match(html, /128 × 160 · 6 seats/);
-  assert.match(html, /Guns disabled · Cliffs passable/);
+test("fixed-size test recipes retain their engine rules", () => {
+  assert.match(form(manySitesFixture.id, 384), /128 × 160 · 6 seats/);
   assert.match(form(recipeFixture.id, 384, "solo"), /64 × 96 · 1 seat/);
 });

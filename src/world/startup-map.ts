@@ -1,4 +1,4 @@
-import { MAP_CHOICES, findMapDef, mapDef } from "../mapdefs";
+import { MAP_CHOICES, isPlayableMap, mapDef } from "../mapdefs";
 import { MAP_SIZES } from "./model";
 import { mapDimensions, packedLength, terrainHash, type MapSpec, type PackedMap } from "./transfer";
 
@@ -21,7 +21,7 @@ export function readStartupMap(bytes: ArrayBuffer, spec: MapSpec): PackedMap {
   const { metadata, fingerprint } = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, 4, size)));
   const data = bytes.slice(4 + size);
   const { width, height } = mapDimensions(spec);
-  if (!findMapDef(spec.template) || metadata.template !== spec.template || metadata.seed !== spec.seed ||
+  if (!isPlayableMap(spec.template) || metadata.template !== spec.template || metadata.seed !== spec.seed ||
       metadata.width !== width || metadata.height !== height ||
       data.byteLength !== packedLength(width, height) || terrainHash(metadata, data) !== fingerprint)
     throw new Error("Invalid packaged terrain");

@@ -1,6 +1,6 @@
 import { chromium, firefox } from "playwright-core";
 import assert from "node:assert/strict";
-import { MAP_SIZES, STRIDE, TEMPLATES, makeWorld, route, xy } from "../src/world";
+import { MAP_SIZES, STRIDE, makeWorld, route, xy } from "../src/world";
 
 // Plays a solo campaign, sends parties on long marches and reports how much work
 // the browser does per second while they move. Needs a running server.
@@ -10,7 +10,7 @@ if (process.env.GLIDE) url.searchParams.set("glide", process.env.GLIDE);
 const SECONDS = Number(process.env.SECONDS ?? 12);
 const PARTIES = Number(process.env.PARTIES ?? 3);
 const SEED = 76392;
-const template = process.env.MAP_TEMPLATE ?? TEMPLATES[0];
+const template = process.env.MAP_TEMPLATE ?? "akitsu";
 const peoplePerParty = Number(process.env.PEOPLE_PER_PARTY ?? 3);
 const workers = Number(process.env.WORKERS ?? 0);
 const world = makeWorld(SEED, template, MAP_SIZES[0]);

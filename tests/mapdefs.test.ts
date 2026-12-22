@@ -4,6 +4,7 @@ import { test } from "node:test";
 import {
   MAP_DEFS,
   MAP_IDS,
+  MAP_CHOICES, isPlayableMap, defaultMap,
   mapDef,
   maxPlayers,
   seatLimit,
@@ -90,4 +91,16 @@ test("no code compares a template to a name to decide a rule", () => {
       /template\s*[!=]==\s*["'`]/,
       `${file} compares a template to a name`,
     );
+});
+
+
+test("only the authored pilot is admitted to the release catalogue and prebuilt", async () => {
+  const { builtMaps, startupMap, builtSeed } = await import("../src/world/startup-map");
+  assert.deepEqual(MAP_CHOICES, [["akitsu", "Akitsu Isles"]]);
+  assert.equal(defaultMap, "akitsu");
+  assert.ok(isPlayableMap("akitsu"));
+  for (const id of [...TEMPLATES, "recipe-fixture", "many-sites-fixture", "unknown"])
+    assert.equal(isPlayableMap(id), false);
+  assert.deepEqual(builtMaps, [{ template: "akitsu", seed: builtSeed, mapSize: 1536 }]);
+  assert.equal(startupMap, builtMaps[0]);
 });

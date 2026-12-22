@@ -4,7 +4,7 @@
 
 Players claim different founding sites. The host chooses a common starting population of 8–120, with 24 as the default. Founders are 20-year-old, untrained adults. Each brings one unit of seed. The town starts with empty stores for all other goods, and must gather food, water, timber, and stone.
 
-Legacy maps are 384 cells wide for up to two players, 576 for up to four, or 768 for up to eight. One real minute advances one game year. Multiplayer campaigns last 80, 160, 180, or 200 minutes unless a realm wins earlier. Solo Dev Test has one seat, a manual clock advance, and an open-ended campaign without an AI opponent. [Campaign settings](../src/sim/state.ts) · [Clock and map options](../src/world/model.ts)
+Akitsu Isles is the sole available map. It supports up to eight players and has fixed dimensions. One real minute advances one game year. Multiplayer campaigns last 80, 160, 180, or 200 minutes unless a realm wins earlier. Solo Dev Test has one seat, a manual clock advance, and an open-ended campaign without an AI opponent. [Campaign settings](../src/sim/state.ts) · [Clock and map options](../src/world/model.ts)
 
 Authored maps set their dimensions, seat count, gun rules, and cliff behavior in the definition. The lobby map card displays these settings. A map can offer more founding sites than seats. An authored map with no objectives uses Conquest. [Map seats and options](../src/sim/state.ts)
 
@@ -67,13 +67,9 @@ The fixed `COST.Walls` entry applies to construction without a segment endpoint.
 
 | Map | Climate | Geography |
 | --- | --- | --- |
-| River Basin | Temperate | River crossings, lakes, wooded hills |
-| Frost Valley | Temperate alpine | A valley floor between mountain ridges and steep rock |
-| Tidal Coast | Tropical | Beaches, shallows, river mouth, and coastal plain |
-| Trade Wind Isles | Tropical | Islands separated by navigable channels |
 | Akitsu Isles | Temperate with regional weather | Japanese archipelago with the Kantō plain, Tone River, Usui pass, and Tsugaru Strait |
 
-Legacy temperate maps have four 15-second seasons and winter snow. Legacy tropical maps have 30-second wet and dry seasons with no snow. Weather varies by region. Rain helps crops, drought reduces water yield, and snow slows growth and overland travel. Wind direction and storms affect sea crossings. The travel estimate uses current route conditions. [Map templates](../src/maps.ts) · [Weather and travel rates](../src/world/weather.ts)
+Weather varies by region. Rain helps crops, drought reduces water yield, and snow slows growth and overland travel. Wind direction and storms affect sea crossings. The travel estimate uses current route conditions. [Weather and travel rates](../src/world/weather.ts)
 
 ### Planned Japan pilot
 

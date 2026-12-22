@@ -16,7 +16,7 @@ Open [the game on this computer](http://127.0.0.1:2574). To host on your LAN, st
 
 ## Start a campaign
 
-1. Enter a name and choose the map, seed, starting population, and victory condition. The map card shows dimensions, seats, and terrain rules. Choose a size for a procedural map. Recipe maps have a fixed size. Select **Create room**, then share the room code with players using **Join room**.
+1. Enter a name, choose starting population and victory condition. The available map is Akitsu Isles, with fixed dimensions and up to eight seats. Development mode also permits a custom seed. Select **Create room**, then share the room code with players using **Join room**.
 2. Each player selects a distinct site and clicks **Claim selected land**. The host clicks **Begin campaign**.
 3. In **Realm → People**, assign water carriers and foragers (or fishers) first, followed by woodcutters, masons, builders, and farmers. In **Realm → Production**, select open ground near the settlement, sow seed, and set how much of the harvest to eat. Farmers must reach the field to grow the crop.
 4. In **Battlefield**, click the settlement and choose **Build**. Place a smithy to make arms and barracks to train recruits. Choose **March**, select people and supplies, then right-click a reachable destination.
@@ -43,7 +43,7 @@ After an unexpected disconnection, open the same server in the original tab and 
 Run the bake command from the repository root. It runs without starting the game.
 
 ```sh
-npm run bake -- recipe-fixture --size 129x129 --seed 76392 --out .tmp/bake/example
+npm run bake -- akitsu --size 1536x2304 --seed 76392 --out .tmp/bake/example
 ```
 
 The seed defaults to 0 and the output directory defaults to `.tmp/bake/<mapId>/`. Use an unused or empty directory. Each axis accepts any integer size from 33 within the engine's index limits. Width cannot exceed the fixed stride of 1536 cells.
@@ -67,7 +67,7 @@ npm run check:render
 npm run check:perf
 ```
 
-Set `GAME_URL` for another server or `CHROME_BIN` for another Chrome executable. Set `CHECK_TIMEOUT` (milliseconds, default 22000) if the browser check times out on a slow machine. The default Chrome path on Linux is `/opt/google/chrome/chrome`. The room check connects up to eight independent WebSocket clients. The browser check plays a legacy two-player campaign, a solo session, and a fixed-size recipe room. Set `BROWSER_SCENARIO=recipe` to run the recipe room check by itself.
+Set `GAME_URL` for another server or `CHROME_BIN` for another Chrome executable. Set `CHECK_TIMEOUT` (milliseconds, default 22000) if the browser check times out on a slow machine. The default Chrome path on Linux is `/opt/google/chrome/chrome`. The room check connects up to eight independent WebSocket clients. The browser check plays an Akitsu two-player campaign, a solo session, and verifies claim and start on the fixed-size release map. Set `BROWSER_SCENARIO=recipe` to run the recipe room check by itself.
 
 For Firefox and WebKit, install the corresponding Playwright browsers, then run the same browser check.
 
@@ -77,7 +77,7 @@ BROWSER=firefox npm run check:browser
 BROWSER=webkit npm run check:browser
 ```
 
-The zoom check defaults to SwiftShader. Set `MAP_SIZE=576` or `MAP_SIZE=768` to test the larger maps. On a machine with graphics hardware available to Chrome, run `GPU=1 npm run check:zoom`. Record the date, renderer, browser, and map size alongside any timings.
+The browser, zoom, render and performance checks default to Firefox. The zoom check uses the full Akitsu map. Run `GPU=1 npm run check:zoom` to require a hardware renderer. Set `BROWSER=chromium` explicitly to use Chrome. Record the date, renderer, browser, and map size alongside any timings.
 
 ## Assets
 

@@ -1,13 +1,13 @@
 /** Draw budget on the largest map. Counts do not depend on the GPU, so any machine can gate on them. */
-import { chromium } from "playwright-core";
+import { chromium, firefox } from "playwright-core";
 import assert from "node:assert/strict";
 
 const BUDGET = { calls: 300, triangles: 500_000 };
 const url = process.env.GAME_URL ?? "http://127.0.0.1:2574";
-const browser = await chromium.launch({
+const browser = process.env.BROWSER === "chromium" ? await chromium.launch({
   executablePath: process.env.CHROME_BIN ?? "/opt/google/chrome/chrome",
   args: ["--no-sandbox", "--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--disable-dev-shm-usage"],
-});
+}) : await firefox.launch({ firefoxUserPrefs: { "webgl.force-enabled": true } });
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   page.setDefaultTimeout(Number(process.env.CHECK_TIMEOUT ?? 90000));

@@ -2,7 +2,7 @@ import { builtSeed } from "../world/startup-map";
 import { Client, Room } from "@colyseus/core";
 import { Game, type Action, type Options } from "../sim";
 import { roomOptions, RuleError } from "../sim/state";
-import { seatLimit } from "../mapdefs";
+import { defaultMap, isPlayableMap, seatLimit } from "../mapdefs";
 import { loadMap, roomTerrain } from "./maps";
 
 const publicOrders = new Set(["claim", "start", "surrender", "advance"]);
@@ -33,7 +33,10 @@ export class MarchRoom extends Room {
 
   async onCreate(input: Partial<Options>) {
     const development = process.env.MARCHWATER_GENERATE_MAPS === "1";
-    const options = roomOptions(development ? input : { ...input, seed: input.seed ?? builtSeed });
+    const template = input.template ?? defaultMap;
+    if (typeof template !== "string" || !isPlayableMap(template))
+      throw new RuleError("This map is not available.");
+    const options = roomOptions({ ...input, template, ...(development ? {} : { seed: input.seed ?? builtSeed }) });
     if (!development && options.seed !== builtSeed)
       throw new RuleError("This seed is not included in the installed maps.");
     let terrain;

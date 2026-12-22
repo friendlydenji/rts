@@ -127,11 +127,11 @@ T11b implements the shared renderer and proves that two test maps can switch pro
 
 ## Map catalogue (implementation order)
 
-The Japan pilot uses real geography and place names. Subsequent maps use fictional names and original geography. Sizes are multiples of 32. Seat count never exceeds 8.
+The release contains only the Japan pilot. Retired procedural maps and small recipes are regression fixtures. The Japan pilot uses real geography and place names. Subsequent maps use fictional names and original geography. Sizes are multiples of 32. Seat count never exceeds 8.
 
 | # | Working name | Loose inspiration | Size (w x h) | Seats / sites | Climate | Guns | What it exercises |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | **Akitsu Isles** | Warring-states Japan | 1536 x 2304 | 8 / 12 | Temperate, snowy north, mild south | yes | Pilot. Four main islands, Kantō Plain and Tone River, mountain passes and sea lanes, one capital city and six objectives |
+| 1 | **Akitsu Isles** | Warring-states Japan | 1536 x 2304 | 8 / 12 | Temperate, snowy north, mild south | yes | Pilot. Four main islands, Kantō Plain and Tone River, mountain passes and sea lanes, one capital city and seven additional objectives |
 | 2 | **Heptarchy Isles** | Early-medieval England | 896 x 1152 | 7 / 9 | Temperate, wet west | no | Smallest recipe. One main island plus a western isle, marshes, a channel, seven rival regions |
 | 3 | **Sea of Isles** | Aegean city-state wars | 1024 x 768 | 6 / 10 | Temperate, dry summers | no | Naval play. Two rival peninsulas, a scatter of islands, a long strait, divers and boats |
 | 4 | **Middle Kingdoms** | Spring-and-Autumn / Warring-States China | 1280 x 1024 | 8 / 12 | Temperate, cold north-west | no | Two big rivers with fords and bridges, a loess highland, one fortified pass, southern lakes, a central royal city |

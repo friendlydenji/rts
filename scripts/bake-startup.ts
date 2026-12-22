@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readdir, unlink, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { gzipSync } from "node:zlib";
 import { generateMap, unpackMap, type MapSpec } from "../src/world/transfer";
@@ -8,6 +8,7 @@ import { mapDef } from "../src/mapdefs";
 import { Landscape } from "../web/render/three/landscape";
 import { Vegetation } from "../web/render/three/vegetation";
 import { Texture } from "three";
+import { artworkFiles } from "../web/render/three/artwork";
 
 // The bake reads skinned vertices and material names. Textures are loaded from
 // the original GLBs by the browser, so the build needs only a placeholder bitmap.
@@ -21,6 +22,10 @@ Object.assign(globalThis, {
 
 const profiles = new Map<string, Awaited<ReturnType<typeof bakeCivilianAssets>>>();
 for (const spec of builtMaps) await bakeMap(spec);
+const installedModels = new Set(builtMaps.flatMap(spec => [...artworkFiles(mapDef(spec.template).look.artProfile ?? "legacy")]));
+for (const file of await readdir("dist/models"))
+  if (file.endsWith(".glb") && !installedModels.has("/models/" + file))
+    await unlink("dist/models/" + file);
 
 async function bakeMap(spec: MapSpec) {
   const { data, metadata, fingerprint } = generateMap(spec);

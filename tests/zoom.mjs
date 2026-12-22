@@ -1,14 +1,10 @@
-import { chromium } from "playwright-core";
+import { chromium, firefox } from "playwright-core";
 import assert from "node:assert/strict";
 import { arch, cpus, platform, release } from "node:os";
-import { makeWorld, xy } from "../src/world.ts";
-import { packWorld } from "../src/world/transfer.ts";
 
-const rectangle = process.env.MAP_RECTANGLE === "1";
-const width = rectangle ? 1536 : Number(process.env.MAP_SIZE || 384);
-const height = rectangle ? 1280 : width;
+const width = 1536, height = 2304;
 const hardware = process.env.GPU === "1";
-const browser = await chromium.launch({
+const browser = process.env.BROWSER === "chromium" ? await chromium.launch({
   headless: !hardware,
   executablePath: process.env.CHROME_BIN || "/opt/google/chrome/chrome",
   args: [
@@ -18,31 +14,11 @@ const browser = await chromium.launch({
       : ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"]),
     "--disable-dev-shm-usage",
   ],
-});
+}) : await firefox.launch({ firefoxUserPrefs: { "webgl.force-enabled": true } });
 try {
   const page = await browser.newPage({
     viewport: { width: 1280, height: 800 },
   });
-  if (rectangle) {
-    // Supply a rectangle at the preview worker boundary without adding a lobby map.
-    const world = makeWorld(76392, "River Basin", width);
-    world.height = height;
-    world.sites = world.sites.filter(({ at }) => xy(at).z < height);
-    world.objectives = world.objectives.filter((at) => xy(at).z < height);
-    const { data, ...map } = packWorld(world);
-    await page.route("**/rectangular-test-terrain", (route) =>
-      route.fulfill({ body: Buffer.from(data), contentType: "application/octet-stream" }),
-    );
-    await page.route("**/assets/map-worker-*.js", (route) =>
-      route.fulfill({ contentType: "text/javascript", body: `
-        self.onmessage = async () => {
-          const response = await fetch('/rectangular-test-terrain');
-          const data = await response.arrayBuffer();
-          self.postMessage({ ...${JSON.stringify(map)}, data }, [data]);
-        };
-      ` }),
-    );
-  }
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => {
@@ -65,18 +41,10 @@ try {
     }
   });
   await page.goto(process.env.GAME_URL || "http://127.0.0.1:2574");
-  if (!rectangle && process.env.MAP_SIZE)
-    await page.locator("#mapSize").selectOption(process.env.MAP_SIZE);
   await page
     .locator("#atlas h2")
     .filter({ hasText: width + " × " + height })
     .waitFor({ timeout: 60000 });
-  const overviewDraws = rectangle ? await page.evaluate(async () => {
-    const before = window.terrainDraws;
-    document.querySelector("#overview").click();
-    await new Promise((resolve) => requestAnimationFrame(resolve));
-    return window.terrainDraws - before;
-  }) : undefined;
   if (process.env.ZOOM_PREVIEW)
     await page.locator("#map").screenshot({ path: process.env.ZOOM_PREVIEW });
   await page.locator("#home").click();
@@ -163,16 +131,14 @@ try {
         architecture: arch(),
         cpu: cpus()[0]?.model,
       },
-      browser: "Chromium " + browser.version(),
+      browser: (process.env.BROWSER === "chromium" ? "Chromium " : "Firefox ") + browser.version(),
       renderer,
-      mapSize: rectangle ? { width, height } : width,
-      overviewDraws,
+      mapSize: { width, height },
       viewport: page.viewportSize(),
       ...result,
     }),
   );
   assert.deepEqual(errors, []);
-  if (rectangle) assert.ok(overviewDraws > result.medianDraws);
   if (!process.env.BASELINE) assert.equal(result.immediateFrames, 12);
 } finally {
   await browser.close();

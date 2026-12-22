@@ -2,7 +2,8 @@ import { builtSeed } from "../src/world/startup-map";
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import { Client, type Room } from "colyseus.js";
-import { manySitesFixture } from "../src/mapdefs/many-sites-fixture";
+import { akitsu } from "../src/mapdefs/akitsu";
+import { TEMPLATES } from "../src/world";
 import { MODES } from "../src/world";
 import { terrainHash } from "../src/world/transfer";
 import type { Snapshot } from "../src/sim";
@@ -15,13 +16,17 @@ async function until(f: () => boolean) {
   }
   throw Error("Timed out waiting for synchronized game state.");
 }
+for (const template of [...TEMPLATES, "recipe-fixture", "many-sites-fixture"]) {
+  await assert.rejects(() => client().create("march", { template, seed: builtSeed }), /not available/);
+}
+console.log("Retired maps and test fixtures cannot create game rooms.");
 const cases = MODES.map((mode, index) => ({
   mode, number: index === 0 ? 8 : 2, population: 8 + index,
-  selection: { mapSize: index === 0 ? 768 : 384 }, sites: [],
+  selection: { template: akitsu.id, mapSize: akitsu.size.width }, sites: [],
 }));
 const authored = {
-  mode: "Territorial Control", number: 6, population: 8,
-  selection: { template: manySitesFixture.id }, sites: [0, 8, 9, 10, 12, 13],
+  mode: "Territorial Control", number: 8, population: 8,
+  selection: { template: akitsu.id, mapSize: akitsu.size.width }, sites: [0, 4, 5, 7, 8, 9, 10, 11],
 } as const;
 
 for (const [index, scenario] of [...cases, authored].entries()) {
@@ -69,10 +74,10 @@ for (const [index, scenario] of [...cases, authored].entries()) {
       const header = terrain.headers.get("X-Map-Metadata");
       assert.ok(header);
       const metadata = JSON.parse(decodeURIComponent(header));
-      assert.equal(metadata.width, 128);
-      assert.equal(metadata.height, 160);
-      assert.equal(metadata.sites.length, 14);
-      assert.equal(metadata.objectives.length, 12);
+      assert.equal(metadata.width, 1536);
+      assert.equal(metadata.height, 2304);
+      assert.equal(metadata.sites.length, 12);
+      assert.equal(metadata.objectives.length, 8);
       assert.equal(terrainHash(metadata, await terrain.arrayBuffer()), hash);
       for (const [i, claim] of sites.entries()) assert.equal(views[i].realm?.town, metadata.sites[claim].at);
     }
@@ -99,7 +104,7 @@ for (const [index, scenario] of [...cases, authored].entries()) {
     await until(() => rooms.every((_, i) => views[i].ended));
     assert.ok(views.every((v) => v.winner === "Lord 0"));
     console.log(
-      (scenario === authored ? "Authored map with 14 sites and 12 objectives" : mode) +
+      (scenario === authored ? "Akitsu with 12 founding sites and 8 objectives" : mode) +
         ": " +
         number +
         " independent WebSocket clients reached the same result.",

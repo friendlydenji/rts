@@ -1,11 +1,11 @@
 import { chromium, firefox, webkit } from "playwright-core";
 import { PerspectiveCamera, Vector3 } from "three";
-import { manySitesFixture } from "../src/mapdefs/many-sites-fixture";
+import { akitsu } from "../src/mapdefs/akitsu";
 import { makeWorld, xy } from "../src/world";
 import { Landscape } from "../web/render/three/landscape";
 import assert from "node:assert/strict";
 const url = process.env.GAME_URL ?? "http://127.0.0.1:2574";
-const engine = process.env.BROWSER ?? "chromium";
+const engine = process.env.BROWSER ?? "firefox";
 if (engine !== "chromium" && engine !== "firefox" && engine !== "webkit")
   throw new Error("BROWSER must be chromium, firefox or webkit.");
 const browser = await { chromium, firefox, webkit }[engine].launch(
@@ -22,7 +22,7 @@ const browser = await { chromium, firefox, webkit }[engine].launch(
     : engine === "firefox" ? { firefoxUserPrefs: { "webgl.force-enabled": true } } : {},
 );
 
-async function checkLegacyRooms() {
+async function checkCampaign() {
   const a = await browser.newPage({ viewport: { width: Number(process.env.VIEW_WIDTH ?? 1320), height: Number(process.env.VIEW_HEIGHT ?? 850) } }),
     b = await browser.newPage({ viewport: { width: 1100, height: 760 } });
   const errors: string[] = [];
@@ -32,8 +32,8 @@ async function checkLegacyRooms() {
   }
   await a.goto(url);
   await a.locator("#map canvas").waitFor();
-  await a.locator("#map canvas").click();
-  await a.locator("#atlas p").first().waitFor();
+  await a.locator("#atlas h2").filter({ hasText: "Akitsu Isles · 1536 × 2304" }).waitFor();
+  assert.deepEqual(await a.locator("#template option").evaluateAll(options => options.map(option => (option as HTMLOptionElement).value)), [akitsu.id]);
   if (process.env.MAP_PREVIEW)
     await a.screenshot({ path: process.env.MAP_PREVIEW });
   await a.locator("#lord").fill("Alder");
@@ -53,7 +53,7 @@ async function checkLegacyRooms() {
   await a.locator('[data-action="claim"]').click();
   await b.locator('[data-site="1"]').click();
   await b.locator('[data-action="claim"]').click();
-  await a.getByText("Birch · Northmere", { exact: true }).waitFor();
+  await a.getByText("Birch · Takasaki", { exact: true }).waitFor();
   await a.locator('[data-action="start"]').click();
   await a.locator("#realm-view").click();
   await b.locator("#realm-view").click();
@@ -79,7 +79,7 @@ async function checkLegacyRooms() {
   await a
     .locator('[data-map-action="buildkind"][data-value="Granary"]')
     .click();
-  const terrain = makeWorld(76392, "River Basin"),
+  const terrain = makeWorld(76392, akitsu.id),
     landscape = new Landscape(terrain);
   const { x, z } = xy(terrain.sites[0].at),
     target = landscape.point(x, z);
@@ -136,14 +136,14 @@ async function checkLegacyRooms() {
   await a.mouse.click(...screen(10, 2), { button: "right" });
 
   const center = screen(0, 0);
+  await a.waitForTimeout(400);
   await a.mouse.click(...center);
-  await a.locator('[data-map-action="march"]').waitFor();
+  await a.waitForTimeout(350);
   const beforePan = await a.locator("#atlas p").first().innerText();
-  await a.mouse.click(...center);
   await a.mouse.move(...center);
-  await a.mouse.down();
+  await a.mouse.down({ button: "middle" });
   await a.mouse.move(center[0] + 150, center[1] + 65, { steps: 6 });
-  await a.mouse.up();
+  await a.mouse.up({ button: "middle" });
   await a.mouse.click(...center);
   await a.waitForFunction(
     (text) => document.querySelector("#atlas p")?.textContent !== text,
@@ -182,6 +182,8 @@ async function checkLegacyRooms() {
   await b.locator('[data-action="surrender"]').click();
   for (const page of [a, b])
     await page.getByRole("heading", { name: "Alder prevails" }).waitFor();
+  await a.close();
+  await b.close();
   const solo = await browser.newPage({
     viewport: { width: 1100, height: 760 },
   });
@@ -190,12 +192,11 @@ async function checkLegacyRooms() {
   await solo
     .getByRole("button", { name: "Solo Dev Test", exact: true })
     .click();
-  await solo.locator("#template").selectOption("Trade Wind Isles");
-  await solo.locator("#atlas").getByText("Tropical climate").waitFor();
+  await solo.locator("#atlas").getByText("Temperate climate").waitFor();
   await solo.getByRole("button", { name: "Start solo setup" }).click();
   await solo.locator('[data-site="0"]').click();
   await solo.locator('[data-action="claim"]').click();
-  await solo.getByText("Settler · Alder Reach", { exact: true }).waitFor();
+  await solo.getByText("Settler · Kumagaya", { exact: true }).waitFor();
   await solo.locator('[data-action="start"]').click();
   await solo.locator("#realm-view").click();
   for (const job of ["Forager", "Water carrier"]) {
@@ -211,13 +212,14 @@ async function checkLegacyRooms() {
   await solo.getByRole("button", { name: "Advance 5 years" }).click();
   await solo
     .locator("#status")
-    .filter({ hasText: "Dry season" })
+    .filter({ hasText: "Summer" })
     .filter({ hasText: "Year 6" })
     .waitFor();
   await solo.getByText("Age cohorts", { exact: true }).click();
   await solo
     .getByText("Age 25 · 24 civilian / 0 troops", { exact: true })
     .waitFor();
+  await solo.close();
   assert.deepEqual(errors, []);
   console.log(
     "Solo Dev Test started with one player, advanced five years, and showed the updated cohort.",
@@ -239,36 +241,18 @@ async function checkRecipeRoom() {
     }
 
     await host.locator("#lord").fill("Alder");
-    await host.locator("#mapSize").selectOption("576");
-    await host.locator("#atlas h2").filter({ hasText: "576 × 576" }).waitFor();
     const recipeCard = async (seats: string) => {
-      await host.locator("#atlas h2").filter({ hasText: "Founding Grounds · 128 × 160" }).waitFor();
-      assert.equal(await host.locator("#template").inputValue(), manySitesFixture.id);
+      await host.locator("#atlas h2").filter({ hasText: "Akitsu Isles · 1536 × 2304" }).waitFor();
+      assert.deepEqual(await host.locator("#template option").evaluateAll(options => options.map(option => (option as HTMLOptionElement).value)), [akitsu.id]);
       assert.equal(await host.locator("#mapSize").count(), 0);
-      const card = await host.locator("#map-card").innerText();
-      assert.ok(card.includes(`128 × 160 · ${seats}`));
-      assert.match(card, /Guns disabled · Cliffs passable/);
+      assert.ok((await host.locator("#map-card").innerText()).includes(`1536 × 2304 · ${seats}`));
     };
-    let resumePreview = () => {};
-    const delay = new Promise<void>((resolve) => { resumePreview = resolve; });
-    await host.route("**/assets/map-worker-*.js", async (route) => {
-      await delay;
-      await route.continue();
-    }, { times: 1 });
-    await host.locator("#template").selectOption(manySitesFixture.id);
     await host.getByRole("button", { name: "Solo Dev Test", exact: true }).click();
-    resumePreview();
     await recipeCard("1 seat");
     await host.getByRole("button", { name: "Create campaign", exact: true }).click();
-    await recipeCard("6 seats");
-    await host.locator("#template").selectOption("River Basin");
-    await host.locator("#atlas h2").filter({ hasText: "River Basin · 576 × 576" }).waitFor();
-    assert.equal(await host.locator("#mapSize").inputValue(), "576");
-    await host.locator("#template").selectOption(manySitesFixture.id);
-    await recipeCard("6 seats");
+    await recipeCard("8 seats");
     assert.equal(await host.locator("#lord").inputValue(), "Alder");
-    if (process.env.RECIPE_PREVIEW)
-      await host.screenshot({ path: process.env.RECIPE_PREVIEW });
+    if (process.env.RECIPE_PREVIEW) await host.screenshot({ path: process.env.RECIPE_PREVIEW });
 
     await host.getByRole("button", { name: "Create room" }).click();
     const code = await host.locator(".code").innerText();
@@ -276,13 +260,13 @@ async function checkRecipeRoom() {
     await guest.locator("#lord").fill("Birch");
     await guest.locator("#code").fill(code);
     await guest.getByRole("button", { name: "Join room" }).click();
-    for (const [page, site] of [[host, 0], [guest, 13]] as const) {
-      await page.locator("#atlas h2").filter({ hasText: "Founding Grounds · 128 × 160" }).waitFor();
-      assert.equal(await page.locator("[data-site]").count(), 14);
+    for (const [page, site] of [[host, 0], [guest, 11]] as const) {
+      await page.locator("#atlas h2").filter({ hasText: "Akitsu Isles · 1536 × 2304" }).waitFor();
+      assert.equal(await page.locator("[data-site]").count(), 12);
       await page.locator(`[data-site="${site}"]`).click();
       await page.locator('[data-action="claim"]').click();
     }
-    await host.getByText("Birch · Homestead 14", { exact: true }).waitFor();
+    await host.getByText("Birch · Kumamoto", { exact: true }).waitFor();
     await host.locator('[data-action="start"]').click();
     for (const page of [host, guest]) {
       await page.locator("#minimap").waitFor({ state: "visible" });
@@ -290,7 +274,7 @@ async function checkRecipeRoom() {
       await page.getByText("Work assignments").waitFor();
     }
     assert.deepEqual(errors, []);
-    console.log(`Fixed-size recipe lobby created, joined and started a 128 × 160 game in ${engine} ${browser.version()}.`);
+    console.log(`Fixed-size recipe lobby created, joined and started a 1536 × 2304 game in ${engine} ${browser.version()}.`);
   } finally {
     await host.close();
     await guest.close();
@@ -298,7 +282,7 @@ async function checkRecipeRoom() {
 }
 
 try {
-  if (process.env.BROWSER_SCENARIO !== "recipe") await checkLegacyRooms();
+  if (process.env.BROWSER_SCENARIO !== "recipe") await checkCampaign();
   await checkRecipeRoom();
 } finally {
   await browser.close();
