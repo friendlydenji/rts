@@ -106,7 +106,7 @@ export function capture(game: GameState) {
           eliminate(game, defeated);
         }
       }
-      homeland.townName ??= game.world.sites[homeland.site].name;
+      homeland.townName ??= game.world.sites[homeland.site]?.name ?? "Fortress";
       homeland.id = owner.id;
       homeland.out = false;
       homeland.seen = owner.seen;

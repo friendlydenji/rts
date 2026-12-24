@@ -18,9 +18,10 @@ import {
   type Stock,
   type World,
 } from "../world";
-import { findMapDef, MAP_IDS, mapModes, seatLimit, validMapSize, workshopProducts } from "../mapdefs";
+import { findMapDef, MAP_IDS, mapDef, mapModes, seatLimit, validMapSize, workshopProducts } from "../mapdefs";
 import { serviceSummary } from "./service-summary";
 import { port } from "./systems/territory";
+import { clearBuildArea } from "./founding";
 
 export type Person = {
   id: string;
@@ -34,6 +35,8 @@ export type Person = {
   parents: string[];
   at: number;
   load: number;
+  /** Forest cell this woodcutter works, on maps where forest wears out. */
+  cut?: number;
 };
 export type Crop = {
   at: number;
@@ -214,6 +217,13 @@ export class GameState {
   gates = new Map<number, string>();
   barriers = new Map<number, Realm>();
   wallWorks = new Map<number, { town: Realm; work: Works }>();
+  /** Forest left in each cell this room has touched. Absent means untouched, 1. Terrain itself never changes. */
+  forest = new Map<number, number>();
+  /** Bumped whenever the overlay changes, so a view can tell. */
+  forestVersion = 0;
+  /** Woodcutters per forest cell this second, and each town's nearest trees. */
+  cutting = new Map<number, number>();
+  groves = new Map<string, { time: number; cells: number[] }>();
   owners = new Map<number, string>();
   capitalOwner = "";
   streak = 0;
@@ -273,7 +283,10 @@ export class GameState {
   add(id: string, name: string) {
     need(
       !this.active &&
-        this.players.size < Math.min(seatLimit(this.opts), this.world.sites.length),
+        this.players.size <
+          (mapDef(this.world.template).rules.freeStart
+            ? seatLimit(this.opts)
+            : Math.min(seatLimit(this.opts), this.world.sites.length)),
       "Room is full or already started.",
     );
     const p: Realm = {
@@ -343,7 +356,9 @@ export class GameState {
     need(
       !this.active &&
         this.players.size >= (this.opts.solo ? 1 : 2) &&
-        [...this.players.values()].every((p) => Boolean(this.world.sites[p.site]) && p.connected),
+        [...this.players.values()].every(
+          (p) => (p.anchor !== undefined || Boolean(this.world.sites[p.site])) && p.connected,
+        ),
       this.opts.solo
         ? "Claim a founding site first."
         : "At least two connected lords must claim distinct lands.",
@@ -358,6 +373,7 @@ export class GameState {
         return founder;
       });
       p.stock.seeds = this.opts.population;
+      clearBuildArea(this, at);
       this.owners.set(at, p.id);
       this.villages.set(at, p);
       this.note(

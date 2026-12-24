@@ -89,3 +89,26 @@ test("weather fog follows the observed region and expires from the same simulati
   assert.deepEqual(port.calls.filter(([name]) => name === "setWeatherFog").at(-1), ["setWeatherFog", false]);
   session.dispose();
 });
+
+test("the session passes forest changes to the renderer once, and only when they change", async () => {
+  const { makeWorld } = await import("../src/world");
+  const world = makeWorld(76392, "akitsu");
+  const game = new Game({ solo: true, seed: 76392 }, () => .9, { world, fingerprint: "" });
+  game.add("A", "Alder");
+  game.action("A", { op: "claim", site: 0 });
+  game.action("A", { op: "start" });
+  const port = new RecordingPort(), session = new Session(port, 0);
+  const forest = () => port.calls.filter(([name]) => name === "setForest");
+  const base = game.view("A");
+  session.update(world, base);
+  assert.deepEqual(forest().at(-1), ["setForest", base.realm!.forest], "the cleared build area is passed on first");
+  const count = forest().length;
+  session.update(world, base);
+  assert.equal(forest().length, count, "nothing changed, nothing sent");
+  const cut = { ...base, realm: { ...base.realm!, forest: [...base.realm!.forest, [world.sites[0].at + 300, 0.5]] as [number, number][] } };
+  session.update(world, cut);
+  assert.deepEqual(forest().at(-1), ["setForest", [...base.realm!.forest, [world.sites[0].at + 300, 0.5]]]);
+  session.update(world, cut);
+  assert.equal(forest().length, count + 1);
+  session.dispose();
+});

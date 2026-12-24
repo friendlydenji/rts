@@ -2,7 +2,7 @@
 
 ## Campaign setup and victory
 
-Players claim different founding sites. The host chooses a common starting population of 8–120, with 24 as the default. Founders are 20-year-old, untrained adults. Each brings one unit of seed. The town starts with empty stores for all other goods, and must gather food, water, timber, and stone.
+Players claim different founding sites or, on Akitsu, any suitable ground. The host chooses a common starting population of 8–120, with 24 as the default. Founders are 20-year-old, untrained adults. Each brings one unit of seed. The town starts with empty stores for all other goods, and must gather food, water, timber, and stone.
 
 Akitsu Isles is the sole available map. It supports up to eight players and has fixed dimensions. One real minute advances one game year. Multiplayer campaigns last 80, 160, 180, or 200 minutes unless a realm wins earlier. Solo Dev Test has one seat, a manual clock advance, and an open-ended campaign without an AI opponent. [Campaign settings](../src/sim/state.ts) · [Clock and map options](../src/world/model.ts)
 
@@ -48,7 +48,7 @@ Friendly land armies that share one group order merge when they meet. Armies tra
 
 Each town has local residents, stores, fields, construction, and a gate. Select its **Build** cards to preview a footprint. The server checks terrain, occupied ground, and builder access before it reserves the site. Builders spend timber and stone as work progresses. A boatyard needs access to navigable water. Housing adds residential space and the board depicts more houses as population grows.
 
-A wall uses a continuous sequence of edge-connected cells between its endpoints. Wall cost depends on occupied length. Existing walls, gates, and impassable cliffs can anchor the endpoints. A town becomes enclosed when walkers have no exit around the completed barriers. A surviving bridge or pass can keep the perimeter open. A breach reopens the route.
+A wall uses a continuous sequence of edge-connected cells between its endpoints. Wall cost depends on occupied length. Existing walls, gates, and impassable cliffs can anchor the endpoints. A town becomes enclosed when walkers have no exit around the completed barriers. A surviving bridge or pass can keep the perimeter open. A breach reopens the route. Each wall cell has 200 hit points and each gate cell 300. A besieging formation damages only the cell it stands next to, and a cell that loses all its hit points falls alone, leaving a one-cell breach. The owner can order a repair: builders rebuild fallen cells and mend damaged ones, spending wood and stone in proportion to the damage.
 
 To found a village, bring a stationary civilian expedition to open ground with the required adults and founding materials. The new town receives the people and the goods left after construction. Transport reserves between settlements by expedition or convoy.
 
@@ -83,6 +83,16 @@ One shared rare-event roll precedes the choice among rye seed, breeding ewes, a 
 
 Your towns, watchtowers, and formations provide sight. An enemy formation appears as a contact with a last-seen position and time. A nearby tower can identify troop types. Active scouts can estimate strength within range. The owner's exact headcount and cargo remain private. [Realm views](../src/sim/view.ts)
 
+### Forest and woodcutting
+
+On Akitsu forest wears out. Each room keeps how much of every forest cell it has touched, from 1 for untouched forest down to 0 for cleared ground; the terrain itself never changes. Each woodcutter works the nearest forest cell to the town with room for it, no more than three to a cell while another cell is free. A cell with three woodcutters or fewer never thins and grows back toward 1 when fewer work it. With more than three it loses a third of a woodcutter's share of density per extra woodcutter, and one clearing at 0 stays cleared. A cell still hides a formation at density 0.4 or more. A cleared cell no longer hides formations, slows movement or carries trees. A realm learns of forest cut only in cells it has seen. [Forestry](../src/sim/systems/forestry.ts) · [Concealment](../src/sim/concealment.ts) · [ADR 26](adr/0026-forest-overlay.md)
+
+### Fortresses placed by the player
+
+On Akitsu a lord places the first fortress on any suitable ground instead of one of the twelve founding sites, which remain as landmarks to pick from. The ground must be open land with at least 70% open within twelve cells, at least 150 cells from every other lord's fortress, and have water and forest within 40 cells. Stone is looked for within 60 cells, and a fortress without it must bring stone in by convoy. The ground within twelve cells is cleared of forest when the match begins. Water, wood, stone and food come from the nearest matching ground around the fortress, not from fixed tiles, and an unnamed fortress takes the name of the nearest landmark followed by "Hold".
+
+A lord can found a further fortress, still 28 cells from any town, once the first is enclosed by walls and has 40 people. The expedition carries 120 wood and 60 stone, which the new fortress costs. [Founding](../src/sim/founding.ts) · [ADR 27](adr/0027-free-fortress-placement.md)
+
 ### Guerrilla march
 
 On Akitsu each formation marches normally or as guerrillas, chosen by its owner. A normal march never hides. A guerrilla formation hides, standing or moving, when it has cover: on land, a square of forest around it holding one cell per five people and no smaller than 3 × 3; at sea, dense fog. Nothing outside the formation's realm changes because it is hidden: it stays out of contacts, does not slow enemy marches and does not raise the battle flag.
@@ -91,4 +101,4 @@ A hidden formation is noticed by an enemy formation within two cells, by one wit
 
 A guerrilla formation creeps through forest, or through fog at sea, at 0.78 divided by one plus its headcount over a hundred, and never below a quarter of open speed. A guerrilla convoy is further slowed to 65%. Fog is a weather event on Akitsu only, about one event in twelve, and also adds atmospheric haze for the observed region. The haze is visual; detection still follows the concealment rules. All values are provisional. [Concealment](../src/sim/concealment.ts) · [Ambush and combat](../src/sim/systems/march.ts) · [ADR 24](adr/0024-guerrilla-march.md)
 
-A construction order reserves the footprint and queues work. Builders must reach the site and use available materials. Each site takes at least twelve simulation ticks to complete, with extra time for travel, labor shortages or missing materials.
+A construction order reserves the footprint and queues work. Builders must reach the site and use available materials. Every work needs labor, counted in builder-seconds for one adult at efficiency 1: housing 240, a workshop, smithy, barracks, stable or granary 120, a boatyard 150, a gate 100, a watchtower 60, a field depot 40 and 4 for each wall cell. Builders add their efficiency to the work, so more builders finish sooner with no upper limit, and they spread over the unfinished works and repairs in turn. Materials are spent as the work progresses, so building and repairing always cost wood and stone, and a work with no materials left stands still. [Labor and wall values](../src/settlement.ts) · [ADR 25](adr/0025-construction-labor-and-wall-cells.md)

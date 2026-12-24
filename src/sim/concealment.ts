@@ -1,6 +1,7 @@
 import { mapDef } from "../mapdefs";
 import { cell, climate, dist, xy } from "../world";
 import type { GameState, Party, Realm } from "./state";
+import { forestCover } from "./systems/forestry";
 
 /** Guerrilla rules, in cells and game seconds. Starting values, tuned by playtest. */
 export const CONCEALMENT = {
@@ -34,7 +35,7 @@ export function hidden(game: GameState, a: Party) {
     for (let i = -half; i <= half; i++) {
       const cx = x + i, cz = z + j;
       if (cx < 0 || cz < 0 || cx >= world.width || cz >= world.height) return false;
-      if (world.tiles.ground(cell(cx, cz)) !== "forest") return false;
+      if (!forestCover(game, cell(cx, cz))) return false;
     }
   return true;
 }

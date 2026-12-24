@@ -12,6 +12,7 @@ import {
 } from "../../world";
 import { choose, need, range, uid } from "../state";
 import { domain, occupiedCells, place, port } from "../systems/territory";
+import { damaged } from "../systems/works";
 import { handleGuest } from "../systems/visitors";
 import { type OrderContext } from "./context";
 import { found } from "./expedition";
@@ -32,6 +33,12 @@ export const settlementOrders = {
         : range(c.end, 0, game.world.tiles.length - 1),
     );
     return { placed: true };
+  },
+  repair({ game, p }: OrderContext) {
+    const hurt = p.works.filter((w) => w.progress === 1 && damaged(w));
+    need(hurt.length > 0, "No wall or gate needs repair.");
+    for (const work of hurt) work.mend = true;
+    return;
   },
   settle({ game, p, c }: OrderContext) {
     const army = game.army(p, c.id);

@@ -8,6 +8,10 @@ export interface MapRules {
   guns: boolean;
   /** Parties may march as guerrillas and hide in forest, or at sea in dense fog. */
   guerrilla?: boolean;
+  /** Woodcutters thin real forest cells, which regrow only while few cut them. */
+  forestry?: boolean;
+  /** A lord may place the first fortress on any suitable land, not only at a founding site. */
+  freeStart?: boolean;
 }
 /** Season-specific event probabilities. Blizzard is the share of snow events. */
 export interface MapWeather {

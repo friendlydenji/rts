@@ -1,4 +1,5 @@
 import { survey } from "../systems/knowledge";
+import { freeStart, holdName, judge, resourcesAt } from "../founding";
 import { xy } from "../../world";
 import { type Action, GameState, need, range } from "../state";
 import { campaignOrders } from "./campaign";
@@ -29,12 +30,24 @@ export function action(
   need(p && p.id === id, "Select your own town.");
   if (c.op === "claim") {
     need(!game.active, "Match already started.");
+    if (c.at !== undefined) {
+      need(freeStart(game), "Choose one of the founding sites.");
+      const place = range(c.at, 0, game.world.tiles.length - 1);
+      const found = judge(game, place, p);
+      const name = String(c.name ?? "").trim().slice(0, 30) || holdName(game.world, place);
+      p.site = -1;
+      p.anchor = place;
+      p.townName = name;
+      p.resources = resourcesAt(place, name, found);
+      return;
+    }
     const s = range(c.site, 0, game.world.sites.length - 1);
     need(
       ![...game.players.values()].some((q) => q !== p && q.site === s),
       "Land already claimed.",
     );
     p.site = s;
+    p.anchor = p.townName = p.resources = undefined;
     return;
   }
   if (c.op === "start") {

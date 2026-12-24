@@ -21,7 +21,7 @@ export const akitsu = {
   seats: 8,
   climate: "Temperate",
   pace: 0.65,
-  rules: { cliffs: true, guns: true, guerrilla: true },
+  rules: { cliffs: true, guns: true, guerrilla: true, forestry: true, freeStart: true },
   weather: { snow: 0.43, drought: 0.15, blizzard: 0.25, fog: 0.08 },
   zones,
   clock: japanPilotClock,

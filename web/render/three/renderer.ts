@@ -64,6 +64,7 @@ export class ThreeRenderer implements RenderPort {
   private clearFogColor = 0x132b2b;
   private clearFogDensity = .00045;
   private weatherFog = false;
+  private forestCells: readonly (readonly [number, number])[] = [];
   private concealmentMarkers?: T.InstancedMesh;
   private concealmentDirty = true;
   private readonly concealmentCamera = new T.Vector3();
@@ -459,6 +460,7 @@ export class ThreeRenderer implements RenderPort {
         mover.group.position.copy(this.landscape.point(mover.pose.x, mover.pose.z));
     }
     this.woodland = prepared?.vegetation ?? new Vegetation(this.landscape, this.canopy);
+    this.woodland.setForest(this.forestCells);
     this.ground.add(this.woodland.group);
     this.renderer.shadowMap.needsUpdate = true;
     this.ground.add(this.landscape.mesh);
@@ -1072,6 +1074,11 @@ export class ThreeRenderer implements RenderPort {
         [id, followsPose ? null : at, path]), [...standingPositions.values()]]),
     }, standingPositions);
     this.drawMarker(view.ground ?? -1);
+  }
+
+  setForest(cells: readonly (readonly [number, number])[]) {
+    this.forestCells = cells;
+    this.woodland?.setForest(cells);
   }
 
   setWeatherFog(active: boolean) {

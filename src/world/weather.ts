@@ -117,8 +117,11 @@ export function stepSeconds(
   terrainKnown = true,
   /** A guerrilla party creeps through forest, or through fog at sea, slower the more people it has. */
   stealth?: { people: number; convoy: boolean },
+  /** The destination was forest that has been cut back to nothing. */
+  cleared = false,
 ) {
-  const ground = terrainKnown ? w.tiles.ground(to) : "meadow";
+  const terrainGround = terrainKnown ? w.tiles.ground(to) : "meadow";
+  const ground = cleared && terrainGround === "forest" ? "meadow" : terrainGround;
   const start = xy(from), end = xy(to);
   const latitude = end.z - start.z;
   const distance = latitude && end.x !== start.x ? Math.SQRT2 : 1;

@@ -18,6 +18,8 @@ import { GameState, efficiency, type Party, type Realm } from "./state";
 import { serviceSummary } from "./service-summary";
 import { detects as noticed, hidden, spotters } from "./concealment";
 import { domain, townRadius } from "./systems/territory";
+import { cleared } from "./systems/forestry";
+import { jobs } from "./systems/works";
 
 export function sightSources(game: GameState, p: Realm): [number, number][] {
   const sources: [number, number][] = [];
@@ -47,6 +49,20 @@ export function canSee(game: GameState, p: Realm, at: number) {
     ([origin, radius]) => dist(origin, at) <= radius,
   );
 }
+/** Forest this realm has seen cut or regrowing, nearest its home first, as [cell, density] pairs. */
+function forestSeen(game: GameState, realm: Realm): [number, number][] {
+  if (!game.forest.size) return [];
+  const home = game.home(realm);
+  // A realm also sees the forest its own woodcutters are working, even beyond its sight.
+  const worked = new Set<number>();
+  for (const town of game.towns(realm.id)) for (const v of town.people) if (v.cut !== undefined) worked.add(v.cut);
+  return [...game.forest]
+    .filter(([at]) => realm.known.has(at) || worked.has(at))
+    .sort((a, b) => dist(home, a[0]) - dist(home, b[0]) || a[0] - b[0])
+    .slice(0, 6000)
+    .map(([at, density]) => [at, Math.round(density * 100) / 100]);
+}
+
 /** Whether `p` can make out party `a`: in sight, and not hiding from it. */
 export function detects(
   game: GameState,
@@ -76,6 +92,14 @@ export function view(
     id: q.id,
     name: q.name,
     site: q.site,
+    /** A fortress placed off the landmarks: where, what it is called and how far its water, wood and stone are, or -1 where there is none near. */
+    at: q.anchor,
+    hold: q.townName,
+    reach: q.resources && q.anchor !== undefined
+      ? ([q.resources.water, q.resources.wood, q.resources.stone] as const).map((v) =>
+          v === q.anchor ? -1 : dist(q.anchor!, v),
+        )
+      : undefined,
     out: q.out,
     connected: q.connected,
     gate: game.built(q, "Gate"),
@@ -139,6 +163,7 @@ export function view(
                 a.exhaustion > 30,
                 realm.known.has(state.from) && realm.known.has(next),
                 a.guerrilla ? { people: a.people.length, convoy: a.kind === "Convoy" } : undefined,
+                cleared(game, next),
               );
               state.from = next;
               return state;
@@ -223,7 +248,7 @@ export function view(
       town: game.home(p),
       towns: game.towns(id).map((t) => ({
         at: game.home(t),
-        name: t.townName ?? game.world.sites[t.site].name,
+        name: t.townName ?? game.world.sites[t.site]?.name ?? "Fortress",
         population: t.people.length,
         garrison:
           t.people.filter((v) => TROOPS.includes(v.trade) && game.adult(v))
@@ -274,13 +299,11 @@ export function view(
       residentsAway,
       workforce,
       occupiedTiles: [...tiles.entries()],
-      buildingWorkers: game.towns(id).flatMap(town => {
-        const work = town.works.find(work => work.progress < 1);
-        if (!work) return [];
-        const at = work.workerAt ?? work.at;
-        return town.people.filter(person => person.job === "Builder" && person.at === at && game.adult(person))
-          .slice(0, 3).map(person => ({ id: person.id, at, town: game.home(town) }));
-      }),
+      buildingWorkers: game.towns(id).flatMap(town =>
+        jobs(game, town).flatMap(({ at }) =>
+          town.people.filter(person => person.job === "Builder" && person.at === at && game.adult(person))
+            .slice(0, 3).map(person => ({ id: person.id, at, town: game.home(town) }))),
+      ),
       page,
       pages,
       people: p.people
@@ -325,6 +348,7 @@ export function view(
         game.home(p),
         seasonAt(game.world, game.time).next,
       ),
+      forest: forestSeen(game, realm),
       score: realm.score,
       held: realm.held,
       streak: game.streak,

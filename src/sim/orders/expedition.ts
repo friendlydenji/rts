@@ -1,5 +1,14 @@
 import { gunsEnabled, jobsOn } from "../../mapdefs";
 import { marchPath } from "../systems/knowledge";
+import {
+  clearBuildArea,
+  foundingCost,
+  FREE,
+  freeStart,
+  holdName,
+  resourcesAt,
+  surroundings,
+} from "../founding";
 import { proportional } from "../../population";
 import {
   cliff,
@@ -362,47 +371,23 @@ export function found(game: GameState, p: Realm, c: Action, at: number) {
       !occupiedCells(game).has(at),
     "Choose open land away from existing towns.",
   );
+  const cost = foundingCost(game);
   need(
-    a.stock.wood >= FOUNDING_COST.wood && a.stock.stone >= FOUNDING_COST.stone,
-    "Carry 24 wood and 4 stone.",
+    a.stock.wood >= cost.wood && a.stock.stone >= cost.stone,
+    `Carry ${cost.wood} wood and ${cost.stone} stone.`,
   );
-  const point = xy(at);
-  const find = (ground: string, fallback: number) => {
-    for (let d = 1; d <= 30; d++)
-      for (let dz = -d; dz <= d; dz++) {
-        const span = d - Math.abs(dz);
-        for (const dx of span ? [-span, span] : [0]) {
-          if (
-            point.x + dx < 0 ||
-            point.x + dx >= game.world.width ||
-            point.z + dz < 0 ||
-            point.z + dz >= game.world.height
-          )
-            continue;
-          const v = cell(point.x + dx, point.z + dz);
-          if (game.world.tiles.ground(v) === ground && !cliff(game.world, v))
-            return v;
-        }
-      }
-    return fallback;
-  };
+  if (freeStart(game)) {
+    const first = game.getRealm(p.id);
+    need(
+      (game.townWalls.get(first)?.cells.length ?? 0) > 0 && first.people.length >= FREE.people,
+      `Found another fortress once your first is walled and has ${FREE.people} people.`,
+    );
+  }
   const name =
     String(c.name ?? "")
       .trim()
-      .slice(0, 30) || "Village " + (game.towns(p.id).length + 1);
-  const water = find("river", at),
-    wood = find("forest", at),
-    stone = find("rock", at);
-  const resources = {
-    at,
-    name,
-    river: water !== at,
-    road: false,
-    water,
-    wood,
-    stone,
-    forage: find("field", at),
-  };
+      .slice(0, 30) || (freeStart(game) ? holdName(game.world, at) : "Village " + (game.towns(p.id).length + 1));
+  const resources = resourcesAt(at, name, surroundings(game.world, at, freeStart(game)));
   const town: Realm = {
     ...p,
     anchor: at,
@@ -419,14 +404,15 @@ export function found(game: GameState, p: Realm, c: Action, at: number) {
     ageDeaths: 0,
     gateOpen: true,
   };
-  town.stock.wood -= FOUNDING_COST.wood;
-  town.stock.stone -= FOUNDING_COST.stone;
+  town.stock.wood -= cost.wood;
+  town.stock.stone -= cost.stone;
   for (const v of town.people) {
     v.at = at;
     v.load = 0;
   }
   game.villages.set(at, town);
   game.owners.set(at, p.id);
+  clearBuildArea(game, at);
   game.removeParty(a);
   game.note(p, name + " founded.", at);
   return { town: at };

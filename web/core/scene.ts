@@ -33,6 +33,8 @@ export function deriveScene(world: World, snapshot: Snapshot | undefined, view: 
       const player = members.find((member) => member.site === site);
       pieces.push({ kind: "flag", at, color: player ? colorOf(player.id) : neutral });
     });
+    for (const member of members)
+      if (member.at !== undefined) pieces.push({ kind: "flag", at: member.at, color: colorOf(member.id) });
   }
   const control = new Map(realm?.control);
   for (const at of world.objectives) {

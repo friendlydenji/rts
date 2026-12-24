@@ -19,7 +19,8 @@ let room: Room | undefined,
   tab = "People",
   selected = -1,
   unit = "",
-  land = -1;
+  land = -1,
+  landAt: number | undefined;
 let revision = 0;
 let legacySize: number = MAP_SIZES[0];
 let world: import("../../src/world").World, session: Session | undefined;
@@ -35,7 +36,14 @@ function pick(at: number) {
   selected = at;
   if (s && !s.active) {
     const site = world.sites.findIndex((v) => v.at === at);
-    if (site >= 0) land = site;
+    if (site >= 0) {
+      land = site;
+      landAt = undefined;
+    } else if (mapDef(world.template).rules.freeStart) {
+      // On this map a lord may place a fortress on any ground.
+      land = -1;
+      landAt = at;
+    }
   }
   render();
 }
@@ -164,6 +172,7 @@ const panelState = (): PanelState => ({
   tab,
   selected,
   land,
+  landAt,
   unit,
   roomId: room?.roomId,
   connected,
@@ -377,6 +386,7 @@ el("#panel").addEventListener("click", async (e) => {
     const site = world.sites[index];
     if (!site) return;
     land = index;
+    landAt = undefined;
     selected = site.at;
     session?.focus(selected);
     render();
@@ -419,8 +429,9 @@ el("#panel").addEventListener("click", async (e) => {
     year: { op: "advance", years: 1 },
     fiveYears: { op: "advance", years: 5 },
     gatePolicy: { op, open: !s?.realm?.gateOpen },
+    repair: { op },
     workshop: { op, product: val("product") },
-    claim: { op, site: land },
+    claim: land < 0 && landAt !== undefined ? { op, at: landAt } : { op, site: land },
     start: { op },
     assign: { op, from: val("from"), to: val("to"), n: num("count") },
     build: { op, kind: val("building"), at: selected },

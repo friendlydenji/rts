@@ -131,6 +131,8 @@ export interface RenderPort {
   setMap(world: World): void;
   apply(scene: SceneState): void;
   setWeatherFog(active: boolean): void;
+  /** Forest left in the cells this room has changed, as [cell, density] pairs. Everything else is untouched. */
+  setForest(cells: readonly (readonly [number, number])[]): void;
   setPoses(poses: readonly Pose[], moved?: boolean): void;
   setPickTargets(targets: readonly PickTarget[]): void;
   setInteraction(interaction: Interaction): void;

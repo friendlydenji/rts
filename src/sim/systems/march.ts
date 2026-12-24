@@ -7,6 +7,8 @@ import { CONCEALMENT, guerrillaOn, hidden, spotters } from "../concealment";
 import { dropUnsuppliedMember } from "../service-summary";
 import { combatPower, rationUnits } from "./demography";
 import { marchCellOpen, marchPath, survey } from "./knowledge";
+import { cellHp } from "../../settlement";
+import { cleared } from "./forestry";
 import { territoryChanged } from "./territory";
 
 const ranged = (game: GameState, a: Party) => {
@@ -153,6 +155,7 @@ export function march(game: GameState) {
           a.exhaustion > 30,
           true,
           a.guerrilla ? { people: a.people.length, convoy: a.kind === "Convoy" } : undefined,
+          cleared(game, next),
         );
         if (credit + 1e-9 < cost) break;
         credit -= cost;
@@ -223,19 +226,22 @@ export function march(game: GameState) {
   for (const army of game.parties) {
     if (army.kind !== "Army" || army.mission !== "Engage") continue;
     const town = game.villages.get(army.destination ?? -1);
-    const wall = neighbors(army.at)
-      .map((at) => game.wallWorks.get(at))
+    // Only the wall cell the army stands next to is hit, and only that cell falls.
+    const hit = neighbors(army.at)
+      .map((at) => ({ at, wall: game.wallWorks.get(at) }))
       .find(
-        (v) =>
-          v &&
-          v.town.id !== army.owner &&
-          (v.town === town || v.work.cells?.includes(army.destination ?? -1)),
+        ({ wall }) =>
+          wall &&
+          wall.town.id !== army.owner &&
+          (wall.town === town || wall.work.cells?.includes(army.destination ?? -1)),
       );
-    if (!wall) continue;
+    if (!hit?.wall) continue;
     if (guerrillaOn(game)) army.exposedUntil = game.time + CONCEALMENT.exposedSeconds;
-    wall.work.hp = (wall.work.hp ?? 60) - combatPower(game, army.people);
-    if (wall.work.hp > 0) continue;
-    wall.town.works = wall.town.works.filter((w) => w !== wall.work);
+    const { work } = hit.wall, hp = cellHp(work.kind);
+    work.damage ??= {};
+    work.damage[hit.at] = Math.min(hp, (work.damage[hit.at] ?? 0) + combatPower(game, army.people));
+    if (work.damage[hit.at] < hp) continue;
+    work.cells = (work.cells ?? []).filter((cell) => cell !== hit.at);
     territoryChanged(game);
     army.path =
       marchPath(game, game.getRealm(army.owner), army.at, army.destination!, false) ??

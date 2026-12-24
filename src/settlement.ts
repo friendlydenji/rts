@@ -13,6 +13,26 @@ import {
 
 export const BUILD_RADIUS = 12;
 export const WALL_RADIUS = 96;
+/** Builder-seconds of labor for one adult at efficiency 1. Walls and gates are counted per cell. */
+export const LABOR: Record<Building, number> = {
+  Housing: 240,
+  Walls: 4,
+  Granary: 120,
+  Barracks: 120,
+  Smithy: 120,
+  Workshop: 120,
+  Boatyard: 150,
+  Stable: 120,
+  Gate: 100,
+  Watchtower: 60,
+  "Field depot": 40,
+};
+export const laborOf = (work: Pick<Placement, "kind" | "cells">) =>
+  work.kind === "Walls" ? LABOR.Walls * (work.cells?.length ?? 0) : LABOR[work.kind];
+/** Hit points of one wall or gate cell. A besieger damages the cell it stands next to. */
+export const cellHp = (kind: Building) => (kind === "Gate" ? 300 : 200);
+/** Wood and stone to build or repair one whole wall or gate cell. */
+export const cellCost = (kind: Building): [number, number] => (kind === "Gate" ? COST.Gate : [2, 3]);
 export const FOUNDING_COST = { wood: 24, stone: 4 };
 export const FOUNDING_PEOPLE = 4;
 export const TOWN_SPACING = 28;
@@ -23,7 +43,10 @@ export interface Placement {
   cells?: number[];
   end?: number;
   progress: number;
-  hp?: number;
+  /** Hit points lost per wall or gate cell. A cell that has lost them all is destroyed and leaves `cells`. */
+  damage?: Record<number, number>;
+  /** The owner has asked builders to repair this work. */
+  mend?: boolean;
 }
 
 export const inside = (world: World, at: number) =>

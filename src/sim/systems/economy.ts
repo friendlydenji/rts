@@ -1,6 +1,6 @@
 import { gunsEnabled } from "../../mapdefs";
 import { ageStrength } from "../../population";
-import { buildingCost, cliff } from "../../settlement";
+import { buildingCost, cellCost, cellHp, cliff, LABOR, laborOf } from "../../settlement";
 import {
   TROOPS,
   climate,
@@ -18,9 +18,12 @@ import {
   stockAdd,
   type Person,
   type Realm,
+  type Works,
 } from "../state";
 import { rationUnits } from "./demography";
 import { territoryChanged } from "./territory";
+import { cutTarget, FOREST, forestryOn } from "./forestry";
+import { damaged, destroyed, jobs, mendTarget } from "./works";
 
 const cropWeather: Partial<Record<Weather, number>> = {
   Rain: 1.25,
@@ -37,8 +40,8 @@ export function economy(game: GameState, p: Realm) {
     ? Infinity
     : Math.max(12, p.people.length * 2);
   const farm = p.crops[0],
-    work = p.works.find((w) => w.progress < 1);
-  let buildBudget = 1 / 12;
+    tasks = jobs(game, p);
+  let builders = 0;
   const gather = (v: Person, at: number, k: Good, amount: number) => {
     if (v.load > 0) {
       if (v.at !== home) {
@@ -93,33 +96,44 @@ export function economy(game: GameState, p: Realm) {
           "water",
           4 * e * (weather === "Drought" ? 0.6 : 1),
         );
-      if (v.job === "Woodcutter") gather(v, site.wood, "wood", 2 * e);
+      if (v.job === "Woodcutter") {
+        if (!forestryOn(game)) gather(v, site.wood, "wood", 2 * e);
+        else {
+          const tree = cutTarget(game, p, v);
+          if (tree === undefined) working = false;
+          else gather(v, tree, "wood", FOREST.load * e);
+        }
+      }
       if (v.job === "Mason") gather(v, site.stone, "stone", 1.5 * e);
     } else if (v.job === "Farmer") {
       if (farm && moved(v, farm.at))
         farm.growth += e * 0.005 * (cropWeather[weather] ?? 1);
       else working = false;
     } else if (v.job === "Builder") {
-      if (work && work.progress < 1 && moved(v, work.workerAt ?? work.at)) {
-        const [wood, stone] = buildingCost(work),
-          step = Math.min(
-            1 - work.progress,
-            e / 22,
-            buildBudget,
-            wood ? p.stock.wood / wood : Infinity,
-            stone ? p.stock.stone / stone : Infinity,
-          );
-        p.stock.wood = Math.max(0, p.stock.wood - step * wood);
-        p.stock.stone = Math.max(0, p.stock.stone - step * stone);
-        buildBudget -= step;
-        work.progress += step;
-        if (work.progress >= 0.999999) {
-          work.progress = 1;
-          if (work.kind === "Walls" || work.kind === "Gate")
-            territoryChanged(game);
-          game.note(p, work.kind + " is ready.", work.at);
+      // Builders spread over the jobs in turn. Each adds its efficiency to the labor done.
+      const job = tasks.length ? tasks[builders++ % tasks.length] : undefined;
+      if (job && moved(v, job.at)) {
+        const { work } = job;
+        if (job.repair) working = mend(game, p, work, e) > 0;
+        else {
+          const [wood, stone] = buildingCost(work),
+            step = Math.min(
+              1 - work.progress,
+              e / laborOf(work),
+              wood ? p.stock.wood / wood : Infinity,
+              stone ? p.stock.stone / stone : Infinity,
+            );
+          p.stock.wood = Math.max(0, p.stock.wood - step * wood);
+          p.stock.stone = Math.max(0, p.stock.stone - step * stone);
+          work.progress += step;
+          if (work.progress >= 0.999999) {
+            work.progress = 1;
+            if (work.kind === "Walls" || work.kind === "Gate")
+              territoryChanged(game);
+            game.note(p, work.kind + " is ready.", work.at);
+          }
+          working = step > 0;
         }
-        working = step > 0;
       } else working = false;
     } else {
       const facility: Partial<Record<Job, Building>> = {
@@ -204,6 +218,36 @@ export function economy(game: GameState, p: Realm) {
     }
   }
 }
+/** One builder's second of repair on the wall or gate cell that most needs it. Returns the share of a cell mended. */
+function mend(game: GameState, p: Realm, work: Works, e: number) {
+  const target = mendTarget(game, work);
+  if (!target) return 0;
+  const hp = cellHp(work.kind),
+    [wood, stone] = cellCost(work.kind),
+    labor = work.kind === "Gate" ? LABOR.Gate : LABOR.Walls,
+    lost = work.damage![target.cell];
+  const share = Math.min(
+    lost / hp,
+    e / labor,
+    wood ? p.stock.wood / wood : Infinity,
+    stone ? p.stock.stone / stone : Infinity,
+  );
+  p.stock.wood = Math.max(0, p.stock.wood - share * wood);
+  p.stock.stone = Math.max(0, p.stock.stone - share * stone);
+  work.damage![target.cell] = lost - share * hp;
+  if (work.damage![target.cell] > 1e-6) return share;
+  delete work.damage![target.cell];
+  if (destroyed(work, target.cell)) {
+    work.cells!.push(target.cell);
+    territoryChanged(game);
+  }
+  if (!damaged(work)) {
+    work.mend = false;
+    game.note(p, work.kind + " repaired.", work.at);
+  }
+  return share;
+}
+
 export function moveWorker(game: GameState, v: Person, to: number) {
   if (
     dist(v.at, to) === 1 &&

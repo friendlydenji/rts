@@ -24,6 +24,8 @@ export type PanelState = {
   tab: string;
   selected: number;
   land: number;
+  /** A spot picked on open ground, where the map lets a lord place a fortress anywhere. */
+  landAt?: number;
   unit: string;
   roomId?: string;
   connected: boolean;
@@ -88,17 +90,25 @@ export function landing(ui: PanelState, canResume = false) {
       : "")
   );
 }
+const near = (cells: number) => (cells < 0 ? "none near" : cells + " cells away");
 export function lobby(v: Snapshot, ui: PanelState) {
   const { world, land } = ui;
   const ready =
     v.members.length >= (v.opts.solo ? 1 : 2) &&
-    v.members.every((m) => m.connected && world.sites[m.site]);
+    v.members.every((m) => m.connected && (world.sites[m.site] || m.at !== undefined));
   const me = v.members.find((p) => p.id === v.you)!,
     site = world.sites[land] ? land : me.site;
   return (
     '<div class="eyebrow">' +
     (v.opts.solo ? "Solo Dev Test" : "Campaign lobby") +
     "</div><h2>Choose your land</h2>" +
+    (mapDef(world.template).rules.freeStart
+      ? "<p>Click open ground to place your fortress, or pick a landmark. It needs water and forest nearby, open ground around it, and 150 cells between lords.</p>" +
+        (ui.landAt !== undefined ? "<p><strong>Spot chosen.</strong> Claim it to see what lies around it.</p>" : "") +
+        (me.at !== undefined && me.reach
+          ? `<p><strong>${h(me.hold ?? "Your fortress")}</strong>: water ${near(me.reach[0])}, forest ${near(me.reach[1])}, stone ${near(me.reach[2])}.${me.reach[2] < 0 ? " No stone near: walls will need convoys." : ""}</p>`
+          : "")
+      : "") +
     (v.opts.solo
       ? "<p>Claim a site to start a private sandbox.</p>"
       : '<p>Share this room code with the other lords.</p><div class="code">' +
@@ -123,7 +133,7 @@ export function lobby(v: Snapshot, ui: PanelState) {
         (m) =>
           h(m.name) +
           " · " +
-          h(world.sites[m.site]?.name ?? "Choosing land") +
+          h(world.sites[m.site]?.name ?? m.hold ?? "Choosing land") +
           (m.connected ? "" : " · offline"),
       ),
     ) +
@@ -279,6 +289,9 @@ export function campaign(v: Snapshot, ui: PanelState) {
             " · " +
             Math.floor(w.progress * 100) +
             "%" +
+            (w.damage && Object.keys(w.damage).length
+              ? " · " + Object.keys(w.damage).length + (w.mend ? " cells under repair" : " cells damaged")
+              : "") +
             (w.kind === "Field depot"
               ? " · food " +
                 Math.floor(w.stock.food) +
@@ -287,6 +300,9 @@ export function campaign(v: Snapshot, ui: PanelState) {
               : ""),
         ),
       ) +
+      (r.works.some((w) => w.damage && Object.keys(w.damage).length && !w.mend)
+        ? button("repair", "Repair walls")
+        : "") +
       '<h3>Supplies</h3><div class="stats">' +
       goodsOn(world).map((k) => stat(k, Math.floor(r.stock[k]))).join("") +
       "</div>";

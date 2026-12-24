@@ -18,6 +18,8 @@ interface Grove {
 export class Vegetation {
   readonly group = new T.Group();
   private groves: Grove[] = [];
+  /** Forest left in the cells the match has changed. A cell not listed is untouched forest. */
+  private overlay = new Map<number, number>();
   private visible = new Set<Grove>();
   private material: T.ShaderMaterial;
   private shadowMaterial = new T.ShaderMaterial({
@@ -134,6 +136,25 @@ export class Vegetation {
     ]);
   }
 
+  /** Take the room's forest changes, and replant only the patches where something differs. */
+  setForest(cells: readonly (readonly [number, number])[]) {
+    const next = new Map(cells.map(([at, density]) => [at, density] as const));
+    const columns = Math.ceil(this.land.world.width / WIDTH);
+    const dirty = new Set<number>();
+    for (const at of new Set([...this.overlay.keys(), ...next.keys()]))
+      if (this.overlay.get(at) !== next.get(at))
+        dirty.add(Math.floor(Math.floor(at / STRIDE) / WIDTH) * columns + Math.floor((at % STRIDE) / WIDTH));
+    this.overlay = next;
+    for (const index of dirty) {
+      const grove = this.groves[index];
+      if (!grove?.mesh) continue;
+      this.group.remove(grove.mesh, grove.shadow!);
+      grove.mesh.geometry.dispose();
+      grove.mesh = grove.shadow = undefined;
+      this.visible.delete(grove);
+    }
+  }
+
   private sample(grove: Grove) {
     const { world } = this.land,
       rng = random(
@@ -174,6 +195,9 @@ export class Vegetation {
       )
         continue;
       if (!understorey && rng() > 0.47 + 0.51 * thicket) continue;
+      // Cut forest keeps fewer trees, and none once cleared.
+      const left = ground === "forest" ? this.overlay.get(cell(i, j)) : undefined;
+      if (left !== undefined && (left <= 0 || rng() >= left)) continue;
       const pos = this.land.point(x, z);
       const type = tropical
         ? rng() < 0.4 &&

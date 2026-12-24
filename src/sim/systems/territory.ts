@@ -27,7 +27,7 @@ export function territoryChanged(game: GameState) {
     const loop = closed.get(town.id) ?? new Set<number>();
     closed.set(town.id, loop);
     for (const work of town.works) {
-      if (work.progress !== 1 || !work.cells) continue;
+      if (work.progress !== 1 || !work.cells?.length) continue;
       if (work.kind === "Gate") {
         loop.add(work.at);
         game.gates.set(work.at, town.id);
@@ -118,7 +118,6 @@ export function place(
     workerAt,
     progress: 0,
     stock: emptyStock(),
-    hp: kind === "Walls" || kind === "Gate" ? 60 : undefined,
   });
 }
 export function port(game: GameState, p: Realm) {

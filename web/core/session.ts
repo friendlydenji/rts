@@ -21,6 +21,7 @@ export class Session {
   private forming = false;
   private active = false;
   private weatherFog = false;
+  private forestKey = "";
   selectedUnits: string[] = [];
   onPrimary?: (ground: number, unit: string | undefined, shift: boolean, town?: number) => void;
   onSecondary?: (ground: number | undefined, enemy?: string) => void;
@@ -76,6 +77,17 @@ export class Session {
     const command = realm?.parties.find(({ id }) => id === realm.command);
     this.port.follow(command ? { id: command.id, at: command.at } : undefined);
     this.updateWeather(this.port.camera(), changedMap);
+    this.updateForest(realm?.forest ?? [], changedMap);
+  }
+
+  private updateForest(cells: readonly (readonly [number, number])[], force: boolean) {
+    // A cheap signature stands in for comparing every pair each second.
+    let sum = 0;
+    for (const [at, density] of cells) sum = (sum + at * 31 + Math.round(density * 100)) | 0;
+    const key = cells.length + ":" + sum;
+    if (key === this.forestKey && !force) return;
+    this.forestKey = key;
+    this.port.setForest(cells);
   }
 
   private updateWeather(camera: CameraState, force = false) {
