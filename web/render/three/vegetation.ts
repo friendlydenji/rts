@@ -25,18 +25,27 @@ export class Vegetation {
   private shadowMaterial = new T.ShaderMaterial({
     transparent: true,
     depthWrite: false,
+    uniforms: {},
     vertexShader: `
       attribute vec4 tree;
       attribute vec2 slope;
       varying vec2 disc;
+      uniform vec2 worldSize;
+      varying vec2 groundUV;
       void main(){
         disc=uv*2.-1.;
+        groundUV=tree.xz/worldSize+.5;
         vec2 offset=(disc*vec2(.40,.25)+vec2(.19,-.08))*tree.w;
         vec3 p=tree.xyz+vec3(offset.x,.065+dot(offset,slope),offset.y);
         gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
       }`,
     fragmentShader: `varying vec2 disc;
-      void main(){float alpha=1.-smoothstep(.08,1.,dot(disc,disc));
+      // Hide shadows rooted in unexplored terrain as well as the trees.
+      varying vec2 groundUV;
+      uniform sampler2D known;
+      uniform float veil;
+      void main(){if(veil>.5 && texture2D(known,groundUV).r<.8) discard;
+        float alpha=1.-smoothstep(.08,1.,dot(disc,disc));
         gl_FragColor=vec4(.029,.043,.021,.34*alpha);}`,
     side: T.DoubleSide,
     forceSinglePass: true,
@@ -50,6 +59,11 @@ export class Vegetation {
   ) {
     const { width, height } = land.world;
     const halfX = (width - 1) / 2, halfZ = (height - 1) / 2;
+    this.shadowMaterial.uniforms = {
+      worldSize: { value: new T.Vector2(width, height) },
+      known: { value: land.knownTexture },
+      veil: land.fogStrength,
+    };
     this.material = new T.ShaderMaterial({
       fog: true,
       uniforms: {
@@ -57,6 +71,8 @@ export class Vegetation {
         canopy: { value: canopy },
         winter: { value: 0 },
         sight: { value: land.sightTexture },
+        known: { value: land.knownTexture },
+        groundColor: { value: land.groundTexture },
         veil: land.fogStrength,
         worldSize: { value: new T.Vector2(width, height) },
       },
@@ -87,7 +103,8 @@ export class Vegetation {
         #include <fog_pars_fragment>
         uniform sampler2D canopy;
         uniform float winter,veil;
-        uniform sampler2D sight;
+        // Both quality tiers sample the same world-space discovery and current sight masks.
+        uniform sampler2D sight,known,groundColor;
         varying vec2 groundUV;
         varying vec2 atlasUv;
         varying float shade;
@@ -95,9 +112,18 @@ export class Vegetation {
           vec4 leaf=texture2D(canopy,atlasUv);
           if(leaf.a<.57) discard;
           float frost = winter * smoothstep(.07,.32,leaf.g) * .55;
-          float light=mix(1.,.47+.53*texture2D(sight,groundUV).r,veil);
+          float light=mix(1.,.64+.36*texture2D(sight,groundUV).r,veil);
           vec3 tint=vec3(.92+(shade-.9)*.68,1.,.95+(shade-.9)*.45);
-          gl_FragColor=vec4(mix(leaf.rgb*shade*tint,vec3(.66,.72,.71),frost)*light,1.);
+          vec3 tree=mix(leaf.rgb*shade*tint,vec3(.66,.72,.71),frost)*light;
+          if(veil>.5) {
+            // Forests are part of the static terrain, visible as muted silhouettes under the haze.
+            vec3 ground=textureLod(groundColor,groundUV,3.).rgb;
+            vec3 muted=mix(ground,tree,.30);
+            float luminance=dot(muted,vec3(.2126,.7152,.0722));
+            vec3 silhouette=mix(mix(vec3(luminance),muted,.65),vec3(.92,.94,.95),.32);
+            tree=mix(silhouette,tree,smoothstep(.05,.95,texture2D(known,groundUV).r));
+          }
+          gl_FragColor=vec4(tree,1.);
           #include <colorspace_fragment>
           #include <fog_fragment>
         }`,

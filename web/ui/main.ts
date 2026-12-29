@@ -55,7 +55,7 @@ const mapChart = new Minimap(el<HTMLCanvasElement>("#minimap"), (at) =>
 );
 function drawChart() {
   if (s?.realm && screen === "battlefield" && session)
-    mapChart.draw(world, s, session.chartCorners());
+    mapChart.draw(world, s, session.chartCorners(), session.chartExplored(), session.chartCoverage());
 }
 function showScreen(next: typeof screen) {
   screen = next;

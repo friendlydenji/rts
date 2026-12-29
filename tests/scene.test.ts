@@ -73,3 +73,11 @@ test("people, season and selection can change without rebuilding static pieces",
   };
   assert.equal(deriveScene(game.world, busy, view).key, deriveScene(game.world, advanced, view).key);
 });
+
+test("objective flags stay hidden until their ground is explored", () => {
+  const objective = game.world.objectives.find(at => at !== game.world.capital)!;
+  const hidden = deriveScene(game.world, snapshot, { ...view, explored: { has: () => false } });
+  assert.ok(!hidden.pieces.some(piece => piece.kind === "flag" && piece.at === objective));
+  const surveyed = deriveScene(game.world, snapshot, { ...view, explored: { has: at => at === objective } });
+  assert.ok(surveyed.pieces.some(piece => piece.kind === "flag" && piece.at === objective));
+});

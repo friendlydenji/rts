@@ -1,10 +1,10 @@
 import { mapDef } from "../../src/mapdefs";
 import type { Snapshot } from "../../src/sim";
-import { seasonAt, xy, type World } from "../../src/world";
+import { dist, seasonAt, xy, type World } from "../../src/world";
 import type { ScenePiece, SceneState, StandingPerson } from "../render/port";
 import { colors } from "./looks";
 
-type SceneView = Pick<SceneState, "selection" | "preview">;
+type SceneView = Pick<SceneState, "selection" | "preview"> & { explored?: { has(at: number): boolean } };
 const neutral = "#d4bc8a";
 
 function city(at: number, population: number, fortified: boolean): ScenePiece {
@@ -39,6 +39,7 @@ export function deriveScene(world: World, snapshot: Snapshot | undefined, view: 
   const control = new Map(realm?.control);
   for (const at of world.objectives) {
     if (at === world.capital) continue;
+    if (snapshot?.active && !(view.explored?.has(at) ?? realm?.sight.some(([origin, radius]) => dist(origin, at) <= radius))) continue;
     const owner = control.get(at);
     pieces.push({ kind: "flag", at, color: owner ? colorOf(owner) : neutral });
   }

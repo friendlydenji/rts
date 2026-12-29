@@ -1,3 +1,4 @@
+import type { Explored } from "../../src/world/explored";
 import type { Building, World, seasonAt } from "../../src/world";
 import type { Quality } from "../core/quality";
 import type { Figure } from "../core/formation";
@@ -146,6 +147,8 @@ export interface RenderPort {
   pick(x: number, y: number): PickResult;
   pickBox(from: ScreenPoint, to: ScreenPoint): PickResult;
   project(world: GroundPoint): ScreenPoint | undefined;
+  chartExplored(): Explored | undefined;
+  chartCoverage(): Explored | undefined;
   chartCorners(): GroundPoint[];
   panTo(at: CellId): void;
   focus(at: CellId): void;

@@ -14,6 +14,7 @@ import { VillagerLayer } from "./villagers";
 import { mapDef } from "../../../src/mapdefs";
 import { Explored, loadExplored, saveExplored } from "../../explored";
 import { Parchment } from "../../parchment";
+import { SurveyCoverage } from "../../core/survey";
 import { box, paint, sphere } from "./shapes";
 import type {
   CameraState, ChartView, FollowTarget, Interaction, PickResult, PickTarget, PortInput, Pose, PreviewView, Quality, RenderPort,
@@ -110,7 +111,12 @@ export class ThreeRenderer implements RenderPort {
   private readonly drawnMovers = new Map<string, Mover>();
   private parchment!: Parchment;
   private explored?: Explored;
+  private survey?: SurveyCoverage;
   private exploredFor = "";
+  private decorFogFor?: Explored;
+  private decorFogVersion = -1;
+  private mapDecor: { mesh: T.InstancedMesh; entries: { at: number; m: T.Matrix4 }[] }[] = [];
+  private capitalDecor?: T.Group;
   private saveTimer?: number;
   private chartOpacity = 0;
   private rulesAt = performance.now();
@@ -460,6 +466,10 @@ export class ThreeRenderer implements RenderPort {
     for (const obj of this.ground.children)
       if (obj instanceof T.InstancedMesh) obj.dispose();
     this.ground.clear();
+    this.mapDecor = [];
+    this.capitalDecor = undefined;
+    this.decorFogFor = undefined;
+    this.decorFogVersion = -1;
     this.picked = undefined;
     this.pickedAt = -1;
     this.landscape = landscape;
@@ -475,7 +485,8 @@ export class ThreeRenderer implements RenderPort {
     this.ground.add(this.woodland.group);
     this.renderer.shadowMap.needsUpdate = true;
     this.ground.add(this.landscape.mesh);
-    const decor: { geo: T.BufferGeometry; c: string; m: T.Matrix4 }[] = [],
+    let decorAt = -1;
+    const decor: { geo: T.BufferGeometry; c: string; m: T.Matrix4; at: number }[] = [],
       d = new T.Object3D(),
       rng = random(w.seed + 3571);
     const add = (
@@ -493,9 +504,10 @@ export class ThreeRenderer implements RenderPort {
       d.rotation.set(0, rot, 0);
       d.scale.set(sx, sy, sz);
       d.updateMatrix();
-      decor.push({ geo, c, m: d.matrix.clone() });
+      decor.push({ geo, c, m: d.matrix.clone(), at: decorAt });
     };
     for (const i of landscape.decorationCells) {
+      decorAt = i;
       const { x, z } = xy(i);
       const ground = w.tiles.ground(i);
       const center = this.landscape.point(x, z),
@@ -551,11 +563,14 @@ export class ThreeRenderer implements RenderPort {
       g.forEach((v, i) => m.setMatrixAt(i, v.m));
       m.castShadow = true;
       m.receiveShadow = true;
+      m.computeBoundingSphere();
+      this.mapDecor.push({ mesh: m, entries: g });
       this.ground.add(m);
     }
     if (w.capital >= 0) {
-      const castle = this.pos(w.capital);
-      this.build.hut(this.ground, castle, "#d4b983", "Capital");
+      this.capitalDecor = new T.Group();
+      this.build.hut(this.capitalDecor, this.pos(w.capital), "#d4b983", "Capital");
+      this.ground.add(this.capitalDecor);
     }
   }
   cancelGesture() {
@@ -569,7 +584,10 @@ export class ThreeRenderer implements RenderPort {
   }
   setChartData(s?: ChartView) {
     this.chart = s;
-    if (!s || !this.map) return;
+    if (!s || !this.map) {
+      this.updateDecorFog();
+      return;
+    }
     const id = `${this.map.seed}:${this.map.template}:${this.map.width}x${this.map.height}:${s.you}`;
     if (this.exploredFor !== id) {
       this.exploredFor = id;
@@ -582,15 +600,36 @@ export class ThreeRenderer implements RenderPort {
           this.map.height,
           this.map.template,
         ) ?? new Explored(this.map.width, this.map.height);
+      this.survey = new SurveyCoverage(this.explored);
       // Paint the chart while the player is busy, not at the moment they zoom out.
       window.setTimeout(() => {
-        if (this.explored) this.parchment.render(this.map, this.explored, this.chart);
+        if (this.survey && this.chart) this.parchment.render(this.map, this.survey.mask, this.chart, this.explored);
       }, 1500);
     }
     if (this.explored!.mark(s.realm.sight)) {
       window.clearTimeout(this.saveTimer);
       this.saveTimer = window.setTimeout(() => this.saveExploredNow(), 4000);
     }
+    this.survey?.update();
+    this.updateDecorFog(this.explored);
+  }
+  /** Sparse authored props only; keep the same instanced batches as the lobby. */
+  private updateDecorFog(explored?: Explored) {
+    const version = explored?.version ?? -1;
+    if (this.decorFogFor === explored && this.decorFogVersion === version) return;
+    this.decorFogFor = explored;
+    this.decorFogVersion = version;
+    for (const { mesh, entries } of this.mapDecor) {
+      let count = 0;
+      for (const { at, m } of entries)
+        if (!explored || explored.has(at)) mesh.setMatrixAt(count++, m);
+      mesh.count = count;
+      mesh.visible = count > 0;
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+    if (this.capitalDecor) this.capitalDecor.visible = !explored || explored.has(this.map.capital);
+    this.renderer.shadowMap.needsUpdate = true;
+    this.dirty = true;
   }
   private saveExploredNow() {
     const s = this.chart;
@@ -639,8 +678,8 @@ export class ThreeRenderer implements RenderPort {
     this.keepAboveGround(dt, ratio);
   }
   private setChart(opacity: number) {
-    if (opacity > 0 && this.explored)
-      this.parchment.render(this.map, this.explored, this.chart);
+    if (opacity > 0 && this.survey)
+      this.parchment.render(this.map, this.survey.mask, this.chart, this.explored);
     if (opacity === this.chartOpacity) return;
     this.chartOpacity = opacity;
     this.parchment.setOpacity(opacity);
@@ -1012,7 +1051,7 @@ export class ThreeRenderer implements RenderPort {
     this.personTime = scene.personTime;
     this.sceneTowns = scene.towns ?? [];
     const winter = scene.season === "Winter";
-    const sightChanged = this.landscape.fog(scene.sight, winter);
+    const sightChanged = this.landscape.fog(scene.sight, winter, this.chart ? this.survey?.mask : undefined, this.chart ? this.survey?.field : undefined);
     if (this.winter !== winter || sightChanged) this.dirty = true;
     this.winter = winter;
     if (scene.key !== this.pieceKey) {
@@ -1355,6 +1394,9 @@ export class ThreeRenderer implements RenderPort {
       movers: this.drawnMovers.size,
     };
   }
+  chartExplored() { return this.chart ? this.explored : undefined; }
+  chartCoverage() { return this.chart ? this.survey?.mask : undefined; }
+
   chartCorners() {
     const plane = new T.Plane(new T.Vector3(0, 1, 0));
     this.viewCamera.updateMatrixWorld();

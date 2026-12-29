@@ -2,22 +2,15 @@ import { cell, xy, type World } from "../src/world";
 import { mapDef } from "../src/mapdefs";
 import type { ChartView } from "./render/port";
 import type { Explored } from "./explored";
+import { chartGround as GROUND, paintClouds } from "./chart-colors";
+import { soften } from "./core/survey";
+export { soften } from "./core/survey";
 
-// A hand-drawn chart of the whole map. Terrain is painted once; the explored
+// A geographic chart of the whole map. Terrain is painted once; the explored
 // mask decides what shows, so land the realm has walked stays on the chart
 // even after nobody is there any more.
 
-const INK = "#4a3820";
-const PAPER = ["#ead9ad", "#d9c08c"];
-const GROUND: Record<string, [number, number, number]> = {
-  meadow: [207, 192, 139],
-  forest: [151, 164, 111],
-  rock: [171, 157, 136],
-  river: [134, 163, 162],
-  bridge: [216, 191, 142],
-  field: [205, 184, 114],
-  beach: [227, 208, 159],
-};
+const INK = "#233739";
 /** Pixels per cell on the painted land. */
 /** Chart pixels per cell. Very large maps already out-resolve the screen at one. */
 const chartScale = (width: number, height: number) => width * height > 1024 * 1024 ? 1 : 2;
@@ -34,40 +27,13 @@ const smooth = (a: number, b: number, v: number) => {
   return t * t * (3 - 2 * t);
 };
 
-/** Blur a 0/1 field so the edge of what is known fades instead of stepping. */
-export function soften(seen: Uint8Array, width: number, height = width) {
-  const radius = 2;
-  const kernel = radius * 2 + 1;
-  const blur = (source: Float32Array, horizontal: boolean) => {
-    const out = new Float32Array(source.length);
-    const extent = horizontal ? width : height;
-    const lines = horizontal ? height : width;
-    const index = (line: number, i: number) => horizontal ? line * width + i : i * width + line;
-    const edge = (i: number) => Math.min(extent - 1, Math.max(0, i));
-    for (let line = 0; line < lines; line++) {
-      const at = (i: number) => index(line, edge(i));
-      let sum = 0;
-      for (let i = -radius; i <= radius; i++) sum += source[at(i)];
-      for (let i = 0; i < extent; i++) {
-        out[index(line, i)] = sum / kernel;
-        sum += source[at(i + radius + 1)] - source[at(i - radius)];
-      }
-    }
-    return out;
-  };
-  let field = Float32Array.from(seen, (v) => (v ? 1 : 0));
-  for (let pass = 0; pass < 2; pass++) field = blur(blur(field, true), false);
-  return field;
-}
-
 export class Parchment {
   readonly canvas = document.createElement("canvas");
   private world?: World;
   private land = document.createElement("canvas");
   private landPixels?: ImageData;
   private shown = document.createElement("canvas");
-  private paper = document.createElement("canvas");
-  private paperSize = "";
+  private clouds = document.createElement("canvas");
   private frame = { x: 0, y: 0, width: 0, height: 0 };
   private drawn = { version: -1, stamp: "", at: 0 };
   private revealed?: Explored;
@@ -109,7 +75,7 @@ export class Parchment {
   }
 
   /** Redraw when what is known, the units or the window changed. */
-  render(world: World, explored: Explored, snapshot?: ChartView) {
+  render(world: World, explored: Explored, snapshot?: ChartView, actual = explored) {
     const host = this.host;
     Object.assign(this.canvas.style, {
       left: `${host.offsetLeft}px`,
@@ -130,6 +96,10 @@ export class Parchment {
     }
     this.prepare(world);
     const now = performance.now();
+    if (this.revealed !== explored) {
+      this.drawn.version = -1;
+      this.drawn.stamp = "";
+    }
     if (
       explored.version !== this.drawn.version &&
       (this.drawn.version < 0 || now - this.drawn.at > MIN_REDO_MS)
@@ -138,10 +108,10 @@ export class Parchment {
       this.drawn.version = explored.version;
       this.drawn.at = now;
     }
-    const stamp = [width, height, this.drawn.version, snapshot?.time].join();
+    const stamp = [width, height, this.drawn.version, actual.version, snapshot?.time].join();
     if (stamp === this.drawn.stamp) return;
     this.drawn.stamp = stamp;
-    this.compose(world, explored, snapshot, dpr);
+    this.compose(world, explored, snapshot, dpr, actual);
   }
 
   /** Paint the whole map once. Call while loading, so it never stalls play. */
@@ -149,6 +119,8 @@ export class Parchment {
     if (this.world === world) return;
     this.world = world;
     this.paintLand(world);
+    const cloudScale = 640 / Math.max(world.width, world.height);
+    paintClouds(this.clouds, Math.round(world.width * cloudScale), Math.round(world.height * cloudScale));
     this.revealed = undefined;
     this.drawn.version = -1;
     this.drawn.stamp = "";
@@ -161,7 +133,7 @@ export class Parchment {
       pixelHeight = height * SCALE,
       { land } = this,
       names = Object.keys(GROUND),
-      colors = names.map((name) => GROUND[name]),
+      colors = names.map((name) => GROUND[name as keyof typeof GROUND]),
       water = names.indexOf("river"),
       bridge = names.indexOf("bridge"),
       forest = names.indexOf("forest");
@@ -231,7 +203,7 @@ export class Parchment {
     this.landPixels = data;
   }
 
-  /** Cut the painted land down to the explored area, with a ragged washed edge. */
+  /** Cut the painted land down to the explored area, with a soft cloud edge. */
   private revealExplored(explored: Explored) {
     const land = this.landPixels;
     if (!land) return;
@@ -251,12 +223,14 @@ export class Parchment {
   private revealArea(explored: Explored, land: ImageData, area: Area) {
     const { width, height } = explored,
       SCALE = chartScale(width, height);
-    // Softening reaches four cells and sampling one more; the blur needs as much again as input.
+    // Use a wider cloud transition on large maps, in world cells.
+    const radius = width * height > 1024 * 1024 ? 11 : 2;
+    const pad = radius * 2 + 1;
     const around = (pad: number) => ({
       x0: Math.max(0, area.x0 - pad), z0: Math.max(0, area.z0 - pad),
       x1: Math.min(width, area.x1 + 1 + pad), z1: Math.min(height, area.z1 + 1 + pad),
     });
-    const paint = around(5), input = around(10),
+    const paint = around(pad), input = around(pad * 2),
       span = input.x1 - input.x0,
       rows = input.z1 - input.z0,
       part = new Uint8Array(span * rows);
@@ -264,7 +238,8 @@ export class Parchment {
       const from = (input.z0 + z) * width + input.x0;
       part.set(explored.seen.subarray(from, from + span), z * span);
     }
-    const field = soften(part, span, rows),
+    const field = soften(part, span, rows, radius),
+      detail = radius > 2 ? soften(part, span, rows) : field,
       left = paint.x0 * SCALE,
       top = paint.z0 * SCALE,
       w = (paint.x1 - paint.x0) * SCALE,
@@ -290,47 +265,17 @@ export class Parchment {
           near = field[upper + x0] * (1 - tx) + field[upper + x1] * tx,
           far = field[lower + x0] * (1 - tx) + field[lower + x1] * tx,
           value = near * (1 - tz) + far * tz,
-          // The grain keeps the same size on the map at either scale.
-          rough = (noise((i * 2) / SCALE >> 2, (j * 2) / SCALE >> 2, 9) - 0.5) * 0.3;
-        out.data[(y * w + x) * 4 + 3] = 255 * smooth(0.3, 0.62, value + rough);
+          rough = (noise((i * 2) / SCALE >> 3, (j * 2) / SCALE >> 3, 9) - 0.5) * 0.18;
+        const cx = Math.floor(i / SCALE), cz = Math.floor(j / SCALE);
+        const known = explored.seen[cz * width + cx];
+        // Small newly surveyed pockets remain readable even when surrounded by clouds.
+        const local = detail[(cz - input.z0) * span + cx - input.x0];
+        const alpha = Math.max(smooth(0.39, 0.85, value + rough),
+          smooth(0.5, 0.85, local) * (1 - smooth(0.23, 0.43, value)));
+        out.data[(y * w + x) * 4 + 3] = known ? 255 * alpha : 0;
       }
     }
     ctx.putImageData(out, left, top);
-  }
-
-  private makePaper(width: number, height: number) {
-    const key = `${width}x${height}`;
-    if (key === this.paperSize) return;
-    this.paperSize = key;
-    const { paper } = this;
-    paper.width = width;
-    paper.height = height;
-    const ctx = paper.getContext("2d")!,
-      gradient = ctx.createRadialGradient(
-        width / 2,
-        height / 2,
-        Math.min(width, height) * 0.25,
-        width / 2,
-        height / 2,
-        Math.hypot(width, height) / 2,
-      );
-    gradient.addColorStop(0, PAPER[0]);
-    gradient.addColorStop(1, PAPER[1]);
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, width, height);
-    const grain = ctx.createImageData(width, height);
-    for (let i = 0; i < width * height; i++) {
-      const v = noise(i % width, (i / width) | 0, 3);
-      grain.data[i * 4] = 90;
-      grain.data[i * 4 + 1] = 62;
-      grain.data[i * 4 + 2] = 30;
-      grain.data[i * 4 + 3] = v < 0.5 ? 0 : (v - 0.5) * 44;
-    }
-    const layer = document.createElement("canvas");
-    layer.width = width;
-    layer.height = height;
-    layer.getContext("2d")!.putImageData(grain, 0, 0);
-    ctx.drawImage(layer, 0, 0);
   }
 
   private compose(
@@ -338,48 +283,33 @@ export class Parchment {
     explored: Explored,
     snapshot: ChartView | undefined,
     dpr: number,
+    actual: Explored,
   ) {
     const { canvas } = this,
       ctx = canvas.getContext("2d")!,
       w = canvas.width,
       h = canvas.height;
-    this.makePaper(w, h);
-    ctx.drawImage(this.paper, 0, 0);
+    ctx.fillStyle = "#26383c";
+    ctx.fillRect(0, 0, w, h);
     const aspect = world.width / world.height,
-      width = Math.floor(Math.min(w, h * aspect) * 0.9),
-      height = Math.floor(Math.min(h, w / aspect) * 0.9),
+      available = Math.max(1, h - 96 * dpr),
+      width = Math.floor(Math.min(w, available * aspect) * 0.98),
+      height = Math.floor(Math.min(available, w / aspect) * 0.98),
       x = Math.floor((w - width) / 2),
-      y = Math.floor((h - height) / 2);
+      y = Math.floor((available - height) / 2);
     this.frame = { x, y, width, height };
     const toPx = (at: number) => {
       const p = xy(at);
       return [x + ((p.x + 0.5) / world.width) * width, y + ((p.z + 0.5) / world.height) * height];
     };
-    // Faint graticule, so the blank parchment still reads as a chart.
-    ctx.strokeStyle = "rgba(74,56,32,.14)";
-    ctx.lineWidth = dpr;
-    ctx.beginPath();
-    for (let i = 1; i < 8; i++) {
-      ctx.moveTo(x + (width * i) / 8, y);
-      ctx.lineTo(x + (width * i) / 8, y + height);
-      ctx.moveTo(x, y + (height * i) / 8);
-      ctx.lineTo(x + width, y + (height * i) / 8);
-    }
-    ctx.stroke();
-    ctx.save();
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
-    ctx.shadowColor = "rgba(70,45,20,.4)";
-    ctx.shadowBlur = 9 * dpr;
+    ctx.drawImage(this.clouds, x, y, width, height);
     ctx.drawImage(this.shown, x, y, width, height);
-    ctx.restore();
-    // Two ruled lines frame the sheet.
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 2 * dpr;
-    ctx.strokeRect(x - 6 * dpr, y - 6 * dpr, width + 12 * dpr, height + 12 * dpr);
+    ctx.strokeStyle = "#708b8e";
     ctx.lineWidth = dpr;
-    ctx.strokeRect(x - 11 * dpr, y - 11 * dpr, width + 22 * dpr, height + 22 * dpr);
-    const known = (at: number) => explored.has(at),
+    ctx.strokeRect(x, y, width, height);
+    const known = (at: number) => actual.has(at),
       r = snapshot?.realm,
       mark = (at: number, color: string, radius: number, diamond = false) => {
         const [px, py] = toPx(at);
@@ -396,13 +326,13 @@ export class Parchment {
       };
     for (const at of world.objectives) if (known(at)) mark(at, "#e6c46a", 5, true);
     for (const town of r?.foreignTowns ?? []) mark(town.at, "#b5604e", 5, true);
-    ctx.font = `italic 600 ${Math.round(14 * dpr)}px Georgia, "Times New Roman", serif`;
+    ctx.font = `600 ${Math.round(14 * dpr)}px system-ui, sans-serif`;
     ctx.textAlign = "center";
     for (const town of r?.towns ?? []) {
       mark(town.at, "#fff6da", 6, true);
       const [px, py] = toPx(town.at);
       ctx.lineWidth = 3 * dpr;
-      ctx.strokeStyle = "rgba(234,217,173,.9)";
+      ctx.strokeStyle = "rgba(243,248,238,.95)";
       ctx.strokeText(town.name, px, py - 11 * dpr);
       ctx.fillStyle = INK;
       ctx.fillText(town.name, px, py - 11 * dpr);
@@ -412,12 +342,12 @@ export class Parchment {
     for (const unit of r?.parties ?? []) mark(unit.at, "#5f8a45", 3.5);
     // Title, how much is surveyed, and a compass rose.
     ctx.textAlign = "left";
-    ctx.fillStyle = INK;
-    ctx.font = `italic 600 ${Math.round(20 * dpr)}px Georgia, "Times New Roman", serif`;
-    ctx.fillText("The Known Lands", x + 18 * dpr, y + 34 * dpr);
-    ctx.font = `${Math.round(12 * dpr)}px Georgia, serif`;
+    ctx.fillStyle = "#e7eee7";
+    ctx.font = `600 ${Math.round(20 * dpr)}px system-ui, sans-serif`;
+    ctx.fillText("World map", 18 * dpr, 90 * dpr);
+    ctx.font = `${Math.round(12 * dpr)}px system-ui, sans-serif`;
     const share = Math.round((100 * explored.count) / (world.width * world.height));
-    ctx.fillText(`Surveyed ${share || explored.count ? Math.max(1, share) : 0}%`, x + 18 * dpr, y + 54 * dpr);
+    ctx.fillText(`Explored ${explored.count && share === 0 ? "<1" : share}%`, 18 * dpr, 112 * dpr);
     const cx = x + width - 46 * dpr,
       cy = y + height - 46 * dpr,
       arm = 26 * dpr;
@@ -431,7 +361,7 @@ export class Parchment {
       ctx.fill();
     }
     ctx.textAlign = "center";
-    ctx.font = `italic 700 ${Math.round(13 * dpr)}px Georgia, serif`;
+    ctx.font = `italic 700 ${Math.round(13 * dpr)}px system-ui, sans-serif`;
     ctx.fillText("N", cx, cy - arm - 6 * dpr);
   }
 }

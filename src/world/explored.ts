@@ -85,6 +85,24 @@ export class Explored {
     return added > 0;
   }
 
+  /** Add the set pixels of a bounded rectangular mask. Used by the client terrain chart. */
+  markMask(x0: number, z0: number, width: number, mask: Uint8Array) {
+    let added = 0;
+    for (let j = 0; j < mask.length / width; j++) {
+      const z = z0 + j;
+      if (z < 0 || z >= this.height) continue;
+      for (let i = 0; i < width; i++) {
+        const x = x0 + i, at = z * this.width + x;
+        if (x < 0 || x >= this.width || !mask[j * width + i] || this.seen[at]) continue;
+        this.seen[at] = 255;
+        this.note(x, z);
+        added++;
+      }
+    }
+    this.total += added;
+    if (added) this.version++;
+  }
+
   /** Kept as a running total: the chart reads it often, and large maps have millions of cells. */
   get count() {
     return this.total;

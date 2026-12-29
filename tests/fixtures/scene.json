@@ -10,26 +10,6 @@
     "pieces": [
       {
         "kind": "flag",
-        "at": 295008,
-        "color": "#d4bc8a"
-      },
-      {
-        "kind": "flag",
-        "at": 295213,
-        "color": "#d4bc8a"
-      },
-      {
-        "kind": "flag",
-        "at": 63113,
-        "color": "#d4bc8a"
-      },
-      {
-        "kind": "flag",
-        "at": 525558,
-        "color": "#d4bc8a"
-      },
-      {
-        "kind": "flag",
         "at": 84563,
         "color": "#f3c168"
       }
@@ -72,26 +52,6 @@
       ]
     ],
     "pieces": [
-      {
-        "kind": "flag",
-        "at": 295008,
-        "color": "#d4bc8a"
-      },
-      {
-        "kind": "flag",
-        "at": 295213,
-        "color": "#d4bc8a"
-      },
-      {
-        "kind": "flag",
-        "at": 63113,
-        "color": "#d4bc8a"
-      },
-      {
-        "kind": "flag",
-        "at": 525558,
-        "color": "#d4bc8a"
-      },
       {
         "kind": "flag",
         "at": 84563,
@@ -160,26 +120,6 @@
       ]
     ],
     "pieces": [
-      {
-        "kind": "flag",
-        "at": 295008,
-        "color": "#d4bc8a"
-      },
-      {
-        "kind": "flag",
-        "at": 295213,
-        "color": "#d4bc8a"
-      },
-      {
-        "kind": "flag",
-        "at": 63113,
-        "color": "#d4bc8a"
-      },
-      {
-        "kind": "flag",
-        "at": 525558,
-        "color": "#d4bc8a"
-      },
       {
         "kind": "flag",
         "at": 84563,

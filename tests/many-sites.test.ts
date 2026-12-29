@@ -1,3 +1,4 @@
+import { Explored } from "../src/world/explored";
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { maxPlayers } from "../src/mapdefs";
@@ -110,7 +111,7 @@ function recordMinimap(t: TestContext) {
   };
   const previous = Object.getOwnPropertyDescriptor(globalThis, "document");
   Object.defineProperty(globalThis, "document", {
-    configurable: true, value: { createElement: () => ({ getContext: () => ({ fillRect: noop }) }) },
+    configurable: true, value: { createElement: () => ({ getContext: () => ({ fillRect: noop, createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData: noop }) }) },
   });
   t.after(() => {
     if (previous) Object.defineProperty(globalThis, "document", previous);
@@ -119,15 +120,17 @@ function recordMinimap(t: TestContext) {
   return { canvas, map: new Minimap(canvas as unknown as HTMLCanvasElement, noop), markers };
 }
 
-test("the minimap paints all objective markers at rectangular map coordinates", (t) => {
+test("the minimap paints only explored objective markers at rectangular map coordinates", (t) => {
   const { game, world } = create();
   claimAll(game);
   game.action("0", { op: "start" });
   const { canvas, map, markers } = recordMinimap(t);
-  map.draw(world, game.view("0"), []);
+  const explored = new Explored(world.width, world.height);
+  explored.mark([[world.objectives[0], 0]]);
+  map.draw(world, game.view("0"), [], explored);
   assert.equal(canvas.width, 144);
   assert.equal(canvas.height, 180);
-  assert.deepEqual(markers.filter(({ color }) => color === "#ebce82"), world.objectives.map((at) => {
+  assert.deepEqual(markers.filter(({ color }) => color === "#ebce82"), world.objectives.filter((at) => explored.has(at)).map((at) => {
     const { x, z } = xy(at);
     return { color: "#ebce82", x: x * (canvas.width / world.width), z: z * (canvas.height / world.height) };
   }));

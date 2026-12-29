@@ -2,6 +2,8 @@ import * as T from "three";
 import { cell, xy, type World } from "../../../src/world";
 import { mapDef } from "../../../src/mapdefs";
 import { terrainNoise as noise } from "../../../src/maps";
+import type { Explored } from "../../../src/world/explored";
+import { cloudTone } from "../../chart-colors";
 
 const smooth = (v: number) => v * v * (3 - 2 * v);
 const PATCH = 32;
@@ -135,12 +137,18 @@ export class Landscape {
   private projection = new T.Matrix4();
   private level = 0;
   private previous = "";
+  private previousSight: readonly (readonly [number, number])[] = [];
   private pigment!: T.DataTexture;
   private banks?: T.DataTexture;
   private visibility!: T.DataTexture;
   private visibleCells!: Uint8Array<ArrayBuffer>;
+  private knowledge!: T.DataTexture;
+  private cloud!: T.DataTexture;
+  private explored?: Explored;
+  private exploredVersion = -1;
   private winter = { value: 0 };
   private veil = { value: 0 };
+  private fogDistance = { value: 0 };
   constructor(
     public world: World,
     detail?: T.Texture,
@@ -181,6 +189,14 @@ export class Landscape {
     const pigment = baked?.pigment ?? new Uint8Array(width * height * 4);
     this.visibleCells = new Uint8Array(width * height);
     this.visibility = dataMap(this.visibleCells, width, height, T.RedFormat);
+    this.knowledge = dataMap(this.visibleCells, width, height, T.RedFormat);
+    const cloudWidth = Math.max(1, Math.round(192 * width / Math.max(width, height)));
+    const cloudHeight = Math.max(1, Math.round(192 * height / Math.max(width, height)));
+    const cloud = new Uint8Array(cloudWidth * cloudHeight);
+    for (let z = 0; z < cloudHeight; z++) for (let x = 0; x < cloudWidth; x++)
+      cloud[z * cloudWidth + x] = cloudTone(x / cloudWidth, z / cloudHeight);
+    this.cloud = dataMap(cloud, cloudWidth, cloudHeight, T.RedFormat);
+    this.cloud.wrapS = this.cloud.wrapT = T.MirroredRepeatWrapping;
     const relief = mapDef(world.template).look.reliefScale;
 
     const grass = relief ? [158, 160, 86] : tropical ? [104, 128, 75] : [128, 139, 91];
@@ -252,8 +268,11 @@ export class Landscape {
         riverWash: { value: relief ? 1 : 0 },
         groundDetail: { value: detail },
         groundSight: { value: this.visibility },
+        groundKnown: { value: this.knowledge },
+        cloudField: { value: this.cloud },
         winter: this.winter,
         veil: this.veil,
+        fogDistance: this.fogDistance,
         worldSize: { value: new T.Vector2(width, height) },
       });
       shader.vertexShader =
@@ -264,9 +283,11 @@ export class Landscape {
         );
       shader.fragmentShader =
         `varying vec2 landUV; varying float altitude;
-        uniform sampler2D groundColor,groundDetail,groundSight,banks;
+        // groundKnown is persistent discovery; groundSight is the current sight mask.
+        // cloudField is terrain-independent noise, shared with the world chart.
+        uniform sampler2D groundColor,groundDetail,groundSight,groundKnown,cloudField,banks;
         uniform vec2 worldSize;
-        uniform float winter,veil,riverWash;
+        uniform float winter,veil,riverWash,fogDistance;
 ` +
         shader.fragmentShader.replace(
           "#include <color_fragment>",
@@ -293,8 +314,38 @@ export class Landscape {
             surface = mix(surface,current*(1.+ripple)+vec3(.012)*smoothstep(.72,1.,flow),channel);
           }
           float frost = winter*smoothstep(.1,.9,land.a)*clamp(.19+altitude/(max(worldSize.x, worldSize.y)/384.)*.035,0.,.83);
-          float light = mix(1.,.47+.53*texture2D(groundSight,landUV).r,veil);
-          diffuseColor.rgb = mix(surface,vec3(.7,.77,.80),frost)*light;`,
+          diffuseColor.rgb = mix(surface,vec3(.7,.77,.80),frost);`,
+        ).replace(
+          "#include <opaque_fragment>",
+          `if (veil > .5) {
+            // groundKnown is a continuous, locally feathered survey mask.
+            float known = texture2D(groundKnown,landUV).r;
+            float clear = smoothstep(.05,.95,known);
+            vec2 sightStep = 1.5/worldSize;
+            float visible = (texture2D(groundSight,landUV).r*2.
+              + texture2D(groundSight,landUV+vec2(sightStep.x,0.)).r
+              + texture2D(groundSight,landUV-vec2(sightStep.x,0.)).r
+              + texture2D(groundSight,landUV+vec2(0.,sightStep.y)).r
+              + texture2D(groundSight,landUV-vec2(0.,sightStep.y)).r)/6.;
+            float luma = dot(outgoingLight,vec3(.2126,.7152,.0722));
+            vec3 remembered = mix(vec3(luma),outgoingLight,.78)*.76;
+            vec3 surveyed = mix(remembered,outgoingLight,smoothstep(.05,.95,visible));
+            // Filter static relief colours before blending a thin layer of pale haze.
+            float blurLevel = mix(2.5,4.2,smoothstep(45.,500.,fogDistance));
+            vec3 blurred = textureLod(groundColor,landUV,blurLevel).rgb;
+            float terrainLuma = dot(blurred,vec3(.2126,.7152,.0722));
+            vec3 filtered = mix(vec3(terrainLuma),blurred,.72);
+            // Preserve real rendered ground and relief under the haze, with softened fine detail.
+            vec3 distant = mix(filtered,mix(vec3(luma),outgoingLight,.78),.58);
+            float globalCloud = texture2D(cloudField,landUV).r;
+            float broad = mix(texture2D(cloudField,landUV*3.5).r,globalCloud,smoothstep(220.,620.,fogDistance));
+            float local = texture2D(cloudField,landUV*18.).r;
+            float density = mix(broad*.4+local*.6,broad,smoothstep(75.,270.,fogDistance));
+            float haze = .24 + .07*smoothstep(.70,.95,density);
+            vec3 mist = mix(distant,vec3(.92,.94,.95),haze);
+            outgoingLight = mix(mist,surveyed,clear);
+          }
+          #include <opaque_fragment>`,
         );
     };
     let patchIndex = 0;
@@ -360,6 +411,7 @@ export class Landscape {
       }
   }
   detail(distance: number, camera?: T.Camera) {
+    this.fogDistance.value = distance;
     if (camera && this.regions.size) {
       camera.updateMatrixWorld();
       this.projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
@@ -375,6 +427,12 @@ export class Landscape {
   }
   get sightTexture() {
     return this.visibility;
+  }
+  get groundTexture() {
+    return this.pigment;
+  }
+  get knownTexture() {
+    return this.knowledge;
   }
   get fogStrength() {
     return this.veil;
@@ -458,31 +516,40 @@ export class Landscape {
     }
     return cell(this.clampX(Math.round(u)), this.clampZ(Math.round(v)));
   }
-  fog(sight?: readonly (readonly [number, number])[], winter = false) {
+  fog(sight?: readonly (readonly [number, number])[], winter = false, explored?: Explored, smoothCoverage?: Uint8Array) {
     this.winter.value = Number(winter);
-    this.veil.value = sight?.length ? 1 : 0;
+    const veil = Number(sight !== undefined);
+    const changedVeil = this.veil.value !== veil;
+    this.veil.value = veil;
+    const knowledgeChanged = this.explored !== explored || this.exploredVersion !== (explored?.version ?? -1);
+    if (knowledgeChanged) {
+      this.explored = explored;
+      this.exploredVersion = explored?.version ?? -1;
+      this.knowledge.image.data = smoothCoverage ?? explored?.seen ?? this.visibleCells;
+      this.knowledge.needsUpdate = true;
+    }
     const key = sight?.join(";") ?? "";
-    if (key === this.previous) return false;
+    if (key === this.previous) return changedVeil || knowledgeChanged;
     this.previous = key;
-    this.visibleCells.fill(0);
+    // Clear only the old sight diamonds and draw the new ones. The resident
+    // exploration buffer is shared, so no full-map CPU scan runs per snapshot.
+    this.paintSight(this.previousSight, 0);
+    this.paintSight(sight ?? [], 255);
+    this.previousSight = sight ?? [];
+    this.visibility.needsUpdate = true;
+    if (!explored) this.knowledge.needsUpdate = true;
+    return true;
+  }
+  private paintSight(sources: readonly (readonly [number, number])[], value: number) {
     const { width, height } = this.world;
-    for (const [at, radius] of sight ?? []) {
+    for (const [at, radius] of sources) {
       const { x, z } = xy(at);
-      for (
-        let j = Math.max(0, z - radius);
-        j <= Math.min(height - 1, z + radius);
-        j++
-      ) {
+      for (let j = Math.max(0, z - radius); j <= Math.min(height - 1, z + radius); j++) {
         const span = radius - Math.abs(j - z);
-        this.visibleCells.fill(
-          255,
-          j * width + Math.max(0, x - span),
-          j * width + Math.min(width - 1, x + span) + 1,
-        );
+        this.visibleCells.fill(value, j * width + Math.max(0, x - span),
+          j * width + Math.min(width - 1, x + span) + 1);
       }
     }
-    this.visibility.needsUpdate = true;
-    return true;
   }
   dispose() {
     for (const patch of this.patches)
@@ -491,6 +558,8 @@ export class Landscape {
     this.pigment.dispose();
     this.banks?.dispose();
     this.visibility.dispose();
+    this.knowledge.dispose();
+    this.cloud.dispose();
     this.material.dispose();
   }
 }

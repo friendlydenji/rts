@@ -72,5 +72,10 @@ test("redrawing only newly explored areas matches redrawing the whole chart", ()
   all.mark(sights);
   whole.revealExplored(all);
   assert.deepEqual(stepped.shown.pixels(), whole.shown.pixels());
+  const pixels: Uint8ClampedArray = whole.shown.pixels();
+  for (let y = 0; y < height * scale; y++) for (let x = 0; x < width * scale; x++) {
+    if (!all.has(cell(Math.floor(x / scale), Math.floor(y / scale))))
+      assert.equal(pixels[(y * width * scale + x) * 4 + 3], 0, "unknown land remains fully covered");
+  }
   delete (globalThis as any).document;
 });

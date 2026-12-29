@@ -70,7 +70,7 @@ export class Session {
     } : undefined);
     const motion = this.motion.sync(snapshot, this.port.modelsReady(), this.styledCivilians);
     this.moving = new Set(motion.poses.map(({ id }) => id));
-    const scene = deriveScene(world, snapshot, { selection: this.selection(), preview: this.preview });
+    const scene = deriveScene(world, snapshot, { selection: this.selection(), preview: this.preview, explored: this.port.chartExplored() });
     this.port.apply({ ...scene, towns: realm?.towns.map(({ at, region, radius }) => ({ at, region, radius })) });
     if (changedMap || motion.changed) this.port.setPoses(motion.poses);
     this.port.setPickTargets(this.targets());
@@ -191,6 +191,8 @@ export class Session {
 
   setQuality(tier: Quality) { this.port.setQuality(tier); }
   stats() { return this.port.stats(); }
+  chartExplored() { return this.port.chartExplored(); }
+  chartCoverage() { return this.port.chartCoverage(); }
   chartCorners() { return this.port.chartCorners(); }
   panTo(at: number) { this.port.panTo(at); }
   focus(at: number) { this.port.focus(at); }

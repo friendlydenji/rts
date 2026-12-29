@@ -425,17 +425,18 @@ button[aria-pressed="true"] { background: #dcc08b; color: #271e15; border-color:
 #rail .entry small { color:#4c3a28; }
 #rail details { margin-block: 14px; }
 #minimap {
-  position: absolute; left: 16px; bottom: 16px; width: min(16vw,180px); height: auto;
+  position: absolute; left: 16px; bottom: 16px; width: min(19vw,240px); height: auto;
   border: 3px solid #c7a674; outline: 1px solid #362819; box-shadow: 0 4px 15px #14121092; cursor: crosshair;
 }
 body[data-screen="battlefield"] #map, body[data-screen="realm"] #map { inset:0; }
 body[data-screen="battlefield"] #rail { display:none; }
 body[data-screen="battlefield"] #rts-command {
-  left: calc(min(16vw,180px) + 32px); bottom:16px; right:16px;
-  max-width: calc(100% - min(16vw,180px) - 48px); max-height:46vh;
+  left: calc(min(19vw,240px) + 32px); bottom:16px; right:16px;
+  max-width: calc(100% - min(19vw,240px) - 48px); max-height:46vh;
   background:#302a20f2; border-color:#967848;
 }
 body[data-screen="battlefield"] #maptools { bottom:auto; top:16px; left:16px; right:auto; }
+body[data-screen="battlefield"] #atlas { background:#282d27c4; padding:6px 10px; border-radius:4px; }
 body[data-screen="battlefield"] #maptools span { display:none; }
 body[data-screen="realm"] #rail { inset:16px; width:auto; }
 body[data-screen="realm"] :is(#atlas,#maptools,#rts-command), body[data-screen="realm"] #map { visibility:hidden; }

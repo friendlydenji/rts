@@ -3,6 +3,7 @@ import { Vegetation } from "../web/render/three/vegetation";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Landscape } from "../web/render/three/landscape";
+import { Explored } from "../src/world/explored";
 import { cell, makeWorld, STRIDE, TEMPLATES, Tiles, xy, type World } from "../src/world";
 test("every founding site, farm, crossing and navigation location remains selectable on the continuous landscape", () => {
   for (const name of TEMPLATES) {
@@ -90,6 +91,30 @@ test("rectangular patches and sight stop at the playable edges", () => {
   } finally {
     land.dispose();
   }
+});
+
+test("3D fog distinguishes remembered terrain from current sight and clears for a lobby", () => {
+  const width = 32, height = 40;
+  const land = new Landscape({ width, height, seed: 42, template: "River Basin", climateType: "Temperate",
+    tiles: new Tiles(STRIDE * height), sites: [], objectives: [], capital: -1 });
+  const explored = new Explored(width, height);
+  const first = cell(4, 4), next = cell(24, 25);
+  try {
+    explored.mark([[first, 2]]);
+    land.fog([[first, 2]], false, explored);
+    assert.equal(land.fogStrength.value, 1);
+    assert.equal(land.knownTexture.image.data[4 * width + 4], 255);
+    explored.mark([[next, 2]]);
+    land.fog([[next, 2]], false, explored);
+    assert.equal(land.knownTexture.image.data[4 * width + 4], 255);
+    assert.equal(land.sightTexture.image.data[4 * width + 4], 0);
+    assert.equal(land.knownTexture.image.data[25 * width + 24], 255);
+    assert.equal(land.knownTexture.image.data[0], 0);
+    assert.equal(land.fog([], false, explored), true);
+    assert.equal(land.fogStrength.value, 1);
+    land.fog();
+    assert.equal(land.fogStrength.value, 0);
+  } finally { land.dispose(); }
 });
 
 test("panning across a large map reveals the destination and preserves terrain picking", () => {

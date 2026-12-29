@@ -119,6 +119,9 @@ export class RecordingPort implements RenderPort {
     return this.pickResult;
   }
 
+  chartExplored() { return undefined; }
+  chartCoverage() { return undefined; }
+
   chartCorners() {
     this.calls.push(["chartCorners"]);
     return this.corners;
