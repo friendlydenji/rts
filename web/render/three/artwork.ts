@@ -28,6 +28,8 @@ const samurai = {
 type Profile = {
   troops: Readonly<Partial<Record<Role, Cast>>>;
   villagers: readonly ActorAsset[];
+  /** A file of static building models, which are not actors. */
+  buildings?: string;
 };
 const legacy: Profile = {
   troops: {
@@ -47,9 +49,13 @@ const profiles = new Map<string, Profile>([
   ["akitsu", {
     troops: { swordsman: { asset: samurai }, rider: { asset: samurai }, archer: { asset: samurai } },
     villagers: [akitsuCivilian("Akitsu_Farmer"), akitsuCivilian("Akitsu_Porter")],
+    buildings: "/models/Akitsu_Buildings.glb",
   }],
 ]);
 const fallback: Profile = { troops: {}, villagers: [] };
+
+/** The file of building models a map's artwork profile draws its town with, if it has one. */
+export const buildingFile = (id: string) => profiles.get(id)?.buildings;
 
 /** Model files required by one map's artwork profile. */
 export function artworkFiles(id: string) {

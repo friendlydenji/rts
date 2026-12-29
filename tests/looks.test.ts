@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { BUILDINGS, type Building } from "../src/world";
 import {
-  cartLook, cityLook, districtParts, figure, flagParts, horseLook, hutParts, vesselHull, wallTile,
+  BUILDING_MODELS, CITY_HOME_YAW, WALL_MODEL, wallYaw, cartLook, cityLook, districtParts, figure, flagParts, horseLook, hutParts, vesselHull, wallTile,
 } from "../web/core/looks";
 
 test("a figure keeps its parts, colors and shared look", () => {
@@ -80,4 +80,27 @@ test("legacy cities keep their roads, houses, fields and wall colors", () => {
   assert.equal(perimeter.length, 130);
   assert.equal(perimeter.filter((color) => color === "#c1b5a0").length, 66);
   assert.equal(perimeter.filter((color) => color === "#80786b").length, 64);
+});
+
+test("every kind of building has a model, and the walls have their own", () => {
+  for (const kind of BUILDINGS) assert.ok(kind === "Walls" ? WALL_MODEL : BUILDING_MODELS[kind], kind);
+  assert.equal(BUILDING_MODELS.House, BUILDING_MODELS.Housing);
+});
+
+test("the homes of a city are marked so they can be drawn as models", () => {
+  for (const population of [0, 60, 400]) {
+    const homes = cityLook(population, true).filter((feature) => feature.kind === "model" && feature.home);
+    assert.equal(homes.length, Math.min(24, 8 + Math.floor(population / 12)));
+  }
+  assert.ok(Math.abs(CITY_HOME_YAW - Math.PI / 2) < 1e-12);
+});
+
+test("a wall tile lies along the line through its neighbours", () => {
+  const point = (x: number, z: number) => ({ x, z });
+  // The model's long side runs along x; a turn of yaw sends x to (cos, -sin).
+  const along = (yaw: number) => [Math.cos(yaw), -Math.sin(yaw)];
+  assert.deepEqual(along(wallYaw(point(0, 0), point(5, 0))).map((v) => +v.toFixed(6)), [1, 0]);
+  assert.deepEqual(along(wallYaw(point(3, 1), point(3, 6))).map((v) => +v.toFixed(6)), [0, 1]);
+  assert.deepEqual(along(wallYaw(point(0, 0), point(4, 4))).map((v) => +v.toFixed(6)), [0.707107, 0.707107]);
+  assert.equal(wallYaw(point(2, 2), point(2, 2)), 0);
 });

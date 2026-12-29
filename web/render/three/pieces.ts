@@ -2,9 +2,16 @@ import * as T from "three";
 import type { Landscape } from "./landscape";
 import { cropGeometry, seedbedMaterial } from "./vegetation";
 import { box as barGeometry, geometryFor, paint } from "./shapes";
-import { cityLook, constructionParts, districtParts, figure as figureModel, flagParts, hutParts, type Part, wallTile } from "../../core/looks";
+import { BUILDING_MODELS, BUILDING_SCALE, CITY_HOME_SCALE, CITY_HOME_YAW, WALL_MODEL, WALL_SCALE, cityLook, constructionParts, districtParts, figure as figureModel, flagParts, hutParts, type Part, wallTile, wallYaw } from "../../core/looks";
+import { BuildingModels } from "./buildings";
 import { xy } from "../../../src/world";
 import type { ScenePiece } from "../port";
+
+/** A little brightness difference between neighbouring copies of a model, fixed by where it stands. */
+const shadeAt = (x: number, z: number) => {
+  const noise = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453;
+  return 0.9 + (noise - Math.floor(noise)) * 0.1;
+};
 
 /** Builds the static pieces of a town: houses, walls, fields and flags. */
 export class Pieces {
@@ -13,6 +20,8 @@ export class Pieces {
     vertexColors: true,
     side: T.DoubleSide,
   });
+  /** Real models for a map's buildings, once loaded. Empty means the primitive shapes are used. */
+  readonly models = new BuildingModels();
   private materials = new Map<string, T.Material>();
   private crops = new Map<number, T.BufferGeometry>();
   private soil = seedbedMaterial();
@@ -62,6 +71,7 @@ export class Pieces {
         this.field(x, z, 2, false, 1.35, 1.14);
       } else {
         const at = this.landscape.point(x, z);
+        if (feature.home && this.models.place(BUILDING_MODELS.House, at, CITY_HOME_YAW, shadeAt(x, z), CITY_HOME_SCALE)) continue;
         this.model(parent, at, feature.parts, feature.raise);
       }
     }
@@ -80,6 +90,8 @@ export class Pieces {
   }
 
   hut(parent: T.Object3D, pos: T.Vector3, color: string, kind: string) {
+    const name = BUILDING_MODELS[kind];
+    if (name && this.models.place(name, pos, 0, shadeAt(pos.x, pos.z), BUILDING_SCALE)) return;
     this.model(parent, pos, hutParts(color, kind));
   }
 
@@ -114,6 +126,7 @@ export class Pieces {
 
   /** One draw call for all seedbeds and one per growth stage for the crops. */
   flush(parent: T.Object3D) {
+    this.models.flush(parent);
     const queue = this.fieldQueue;
     this.fieldQueue = [];
     if (!queue.length) return;
@@ -189,10 +202,16 @@ export class Pieces {
           const progress = piece.progress ?? Number(piece.complete);
           if (piece.building === "Walls") {
             const built = Math.floor(piece.cells.length * progress);
-            for (const [index, tile] of piece.cells.entries())
-              this.model(parent, pos(tile), [wallTile(index < built)]);
+            for (const [index, tile] of piece.cells.entries()) {
+              const at = pos(tile),
+                turn = wallYaw(xy(piece.cells[index - 1] ?? tile), xy(piece.cells[index + 1] ?? tile));
+              if (index < built && this.models.place(WALL_MODEL, at, turn, shadeAt(at.x, at.z), WALL_SCALE)) continue;
+              this.model(parent, at, [wallTile(index < built)]);
+            }
           } else if (piece.complete) {
-            this.model(parent, pos(piece.at), districtParts(piece.building, true));
+            const at = pos(piece.at), name = BUILDING_MODELS[piece.building];
+            if (!(name && this.models.place(name, at, 0, shadeAt(at.x, at.z), BUILDING_SCALE)))
+              this.model(parent, at, districtParts(piece.building, true));
           } else {
             const point = pos(piece.at);
             this.model(parent, point, constructionParts(piece.building, progress));

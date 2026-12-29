@@ -6,7 +6,8 @@ import { Vegetation, cropGeometry, fullVegetationRange, seedbedMaterial } from "
 import { Landscape } from "./landscape";
 import { buildCrowd, FIGURE_SCALE, type Crowd } from "./crowd";
 import { makeActor, type ActorModel } from "./actors";
-import { Artwork, visualVariant } from "./artwork";
+import { Artwork, buildingFile, visualVariant } from "./artwork";
+import { loadBuildingModels } from "./buildings";
 import { loadBakedScene } from "./baked-scene";
 import { bakePoses, restorePoses } from "./baked-poses";
 import { VillagerLayer } from "./villagers";
@@ -125,6 +126,7 @@ export class ThreeRenderer implements RenderPort {
   private rings = new Map<string, T.Line>();
   private trails = new Map<string, T.Line>();
   private shadowAt = 0;
+  private lastScene?: SceneState;
   private wasMoving = false;
   private commandPosition = new T.Vector3();
   private key = "";
@@ -428,6 +430,15 @@ export class ThreeRenderer implements RenderPort {
       this.concealmentDirty = true;
       this.movers.clear();
       this.villagers.use([]);
+      this.build.models.use(new Map());
+      const buildings = buildingFile(profile);
+      if (buildings)
+        loadBuildingModels(buildings).then((models) => {
+          if (this.artwork.id !== profile) return;
+          this.build.models.use(models);
+          this.pieceKey = "";
+          if (this.lastScene) this.drawScene(this.lastScene);
+        }, (error) => console.warn(`Could not load building models ${buildings}.`, error));
       void this.artwork.select(profile).then((current) => {
         if (!current) return;
         this.villagers.use(this.artwork.villagers.map(({ model, gear }) => {
@@ -1042,6 +1053,7 @@ export class ThreeRenderer implements RenderPort {
 
   apply(scene: SceneState) {
     const started = performance.now();
+    this.lastScene = scene;
     try {
       this.drawScene(scene);
       this.setSelection(scene.selection);

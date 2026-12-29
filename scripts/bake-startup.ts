@@ -8,7 +8,7 @@ import { mapDef } from "../src/mapdefs";
 import { Landscape } from "../web/render/three/landscape";
 import { Vegetation } from "../web/render/three/vegetation";
 import { Texture } from "three";
-import { artworkFiles } from "../web/render/three/artwork";
+import { artworkFiles, buildingFile } from "../web/render/three/artwork";
 
 // The bake reads skinned vertices and material names. Textures are loaded from
 // the original GLBs by the browser, so the build needs only a placeholder bitmap.
@@ -22,7 +22,10 @@ Object.assign(globalThis, {
 
 const profiles = new Map<string, Awaited<ReturnType<typeof bakeCivilianAssets>>>();
 for (const spec of builtMaps) await bakeMap(spec);
-const installedModels = new Set(builtMaps.flatMap(spec => [...artworkFiles(mapDef(spec.template).look.artProfile ?? "legacy")]));
+const installedModels = new Set(builtMaps.flatMap(spec => {
+  const profile = mapDef(spec.template).look.artProfile ?? "legacy", buildings = buildingFile(profile);
+  return [...artworkFiles(profile), ...(buildings ? [buildings] : [])];
+}));
 for (const file of await readdir("dist/models"))
   if (file.endsWith(".glb") && !installedModels.has("/models/" + file))
     await unlink("dist/models/" + file);

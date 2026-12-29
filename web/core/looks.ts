@@ -134,7 +134,7 @@ export function wallTile(complete: boolean) {
 }
 
 type CityFeature =
-  | { kind: "model"; x: number; z: number; parts: readonly Part[]; raise?: number }
+  | { kind: "model"; x: number; z: number; parts: readonly Part[]; raise?: number; home?: true }
   | { kind: "field"; x: number; z: number };
 
 export function cityLook(population: number, walls: boolean) {
@@ -159,6 +159,7 @@ export function cityLook(population: number, walls: boolean) {
       x: -2 - (i % 4) * 1.35,
       z: -5.6 + Math.floor(i / 4) * 2.28,
       parts: hutParts(i % 3 === 0 ? "#774334" : "#ad664c", "House"),
+      home: true,
     });
   }
   for (const x of [2.2, 4, 5.8])
@@ -251,4 +252,45 @@ export function cartLook(variant: number, load: number) {
   if (load > 0.5) cargo.push(mountPart("box", 0x8f6c3b, [0.3, 1.5, 1.0], [0.6, 0.5, 0.6]));
   if (load > 0.8) cargo.push(mountPart("sphere", 0xcbbd9c, [-0.1, 1.75, 0.4], [0.7, 0.45, 0.55]));
   return { body, wheels, cargo, puller: horseLook(variant, false), pullerOffset: 3.3 };
+}
+
+/** The buildings a map's artwork can draw as models. Each is a node in the profile's building file. */
+export type BuildingModel =
+  | "minka" | "kura" | "heisha" | "kajiya" | "kobo" | "funaya"
+  | "umaya" | "mon" | "yagura" | "nouko" | "dobei";
+
+/** Which model stands for each kind of building. "House" is a home in a town's houses or its city. */
+export const BUILDING_MODELS: Readonly<Record<string, BuildingModel>> = {
+  House: "minka",
+  Housing: "minka",
+  Granary: "kura",
+  Barracks: "heisha",
+  Smithy: "kajiya",
+  Workshop: "kobo",
+  Boatyard: "funaya",
+  Stable: "umaya",
+  Gate: "mon",
+  Watchtower: "yagura",
+  "Field depot": "nouko",
+};
+
+/** The model for one finished stretch of wall. Its long side runs along x. */
+export const WALL_MODEL: BuildingModel = "dobei";
+
+/** How much larger than the model files buildings are drawn, so they tower over the people beside them. */
+export const BUILDING_SCALE = 1.4;
+/** Homes in a city stand closer together, and walls run edge to edge. */
+export const CITY_HOME_SCALE = 1.2;
+export const WALL_SCALE = 1.15;
+
+/** Homes in a city face the road that runs through its middle. */
+export const CITY_HOME_YAW = Math.PI / 2;
+
+/** The turn that lays a wall tile along the line through its neighbours in the wall. */
+export function wallYaw(
+  before: Readonly<{ x: number; z: number }>,
+  after: Readonly<{ x: number; z: number }>,
+) {
+  const dx = after.x - before.x, dz = after.z - before.z;
+  return dx || dz ? Math.atan2(-dz, dx) : 0;
 }
