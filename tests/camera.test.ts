@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cameraRange, mapLimit, nearLimit, overview, translate } from "../web/core/camera";
+import { cameraRange, mapLimit, nearLimit, overview, translate, distanceForHeight, pitchForDistance, zoomDirection, focusOffset, strategyFov, overviewPitch } from "../web/core/camera";
 
 const map = { width: 384, height: 256, elevation: 18, fov: 36, aspect: 1.6 };
 const target = { x: 180, y: 4, z: -120 };
@@ -30,7 +30,7 @@ test("near and far zoom limits respond to the camera projection and map extent",
 test("overview recenters the map, keeps a usable angle and repairs a level view", () => {
   const down = overview(map, { target, position });
   assert.deepEqual(down.target, { x: 0, y: 0, z: 0 });
-  close(down.position.y / down.position.x, 36 / 30);
+  close(Math.atan2(down.position.y, Math.hypot(down.position.x, down.position.z)) * 180 / Math.PI, overviewPitch);
   close(down.position.z / down.position.x, 32 / 30);
   const repaired = overview(map, { target, position: { ...position, y: target.y } });
   assert.ok(repaired.position.y > 0);
@@ -51,4 +51,24 @@ test("overview fits the actual rectangle and expands the projection range for la
   assert.ok(distance >= mapLimit(large, direction));
   assert.ok(far >= distance + Math.hypot(large.width, large.height));
   assert.equal(cameraRange(map).far, 3500);
+});
+
+
+test("strategy zoom gradually tilts from character view to terrain overview while retaining yaw", () => {
+  for (const [height, pitch] of [[6, 30], [15, 46], [44, 60]]) {
+    close(pitchForDistance(distanceForHeight(height)), pitch);
+    const direction = zoomDirection({ x: 3, y: 2, z: 4 }, distanceForHeight(height), strategyFov);
+    close(Math.hypot(direction.x, direction.y, direction.z), 1);
+    close(direction.x / direction.z, 3 / 4);
+    close(Math.atan2(direction.y, Math.hypot(direction.x, direction.z)) * 180 / Math.PI, pitch);
+  }
+  let last = 0;
+  for (let height = 1; height <= 60; height += .25) {
+    const pitch = pitchForDistance(distanceForHeight(height));
+    assert.ok(pitch >= last && pitch <= 60);
+    last = pitch;
+  }
+  const center = focusOffset();
+  close(Math.hypot(center.x, center.y, center.z), distanceForHeight(15));
+  close(center.x, 0);
 });

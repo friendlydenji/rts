@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import { cameraRange, mapLimit, nearLimit, overview, translate } from "../../core/camera";
+import { cameraRange, mapLimit, nearLimit, overview, translate, strategyFov, focusOffset, zoomDirection } from "../../core/camera";
 import { townsAt } from "../../core/pick";
 import type { GroundPoint, ScreenPoint } from "../../core/types";
 import { Vegetation, cropGeometry, fullVegetationRange, seedbedMaterial } from "./vegetation";
@@ -44,7 +44,7 @@ type Mover = {
 };
 export class ThreeRenderer implements RenderPort {
   scene = new T.Scene();
-  private viewCamera = new T.PerspectiveCamera(36, 1, 0.1, 3500);
+  private viewCamera = new T.PerspectiveCamera(strategyFov, 1, 0.1, 3500);
   renderer: T.WebGLRenderer;
   controls: OrbitControls;
   ground = new T.Group();
@@ -223,7 +223,7 @@ export class ThreeRenderer implements RenderPort {
       MIDDLE: null as unknown as T.MOUSE,
       RIGHT: null as unknown as T.MOUSE,
     };
-    this.viewCamera.position.set(25, 32, 35);
+    this.viewCamera.position.copy(focusOffset());
     this.controls.target.set(0, 0, 0);
     const canvas = this.renderer.domElement;
     this.gestures = new Gestures({
@@ -682,7 +682,8 @@ export class ThreeRenderer implements RenderPort {
       target = f.from.clone().lerp(f.to, eased),
       distance = f.fromDistance * Math.pow(f.toDistance / f.fromDistance, eased);
     this.controls.target.copy(target);
-    this.viewCamera.position.copy(target).addScaledVector(f.direction, distance);
+    this.viewCamera.position.copy(target).addScaledVector(new T.Vector3().copy(zoomDirection(f.direction, distance, this.viewCamera.fov)), distance);
+    this.viewCamera.lookAt(target);
     this.dirty = true;
     if (t >= 1) this.flight = undefined;
   }
@@ -1383,7 +1384,8 @@ export class ThreeRenderer implements RenderPort {
   focus(at: number) {
     const p = this.pos(at);
     this.controls.target.copy(p);
-    this.viewCamera.position.copy(p).add(new T.Vector3(15, 21, 22));
+    this.viewCamera.position.copy(p).add(focusOffset(this.viewCamera.fov));
+    this.viewCamera.lookAt(p);
     this.renderer.shadowMap.needsUpdate = true;
     this.sunlight.target.position.copy(p);
     this.sunlight.position.copy(p).add(new T.Vector3(-12, 21, 8));

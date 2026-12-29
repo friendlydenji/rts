@@ -12,6 +12,42 @@ function normalized(v: Vec3): Vec3 {
   return { x: v.x * scale, y: v.y * scale, z: v.z * scale };
 }
 
+// Perspective strategy camera. Height is the vertical span at the focus plane.
+export const strategyFov = 30;
+export const focusHeight = 15;
+export const overviewPitch = 60;
+
+export function distanceForHeight(height: number, fov = strategyFov) {
+  return height / (2 * Math.tan(fov * degrees / 2));
+}
+
+export function pitchForDistance(distance: number, fov = strategyFov) {
+  const height = distance * 2 * Math.tan(fov * degrees / 2);
+  const blend = (a: number, b: number) => {
+    const t = Math.max(0, Math.min(1, (height - a) / (b - a)));
+    return t * t * (3 - 2 * t);
+  };
+  return 30 + 16 * blend(6, 15) + 14 * blend(15, 44);
+}
+
+/** Preserve azimuth while setting the elevation angle of the orbit. */
+export function directionAtPitch(direction: Vec3, pitch: number): Vec3 {
+  const yaw = Math.hypot(direction.x, direction.z) > 1e-8
+    ? Math.atan2(direction.x, direction.z) : 0;
+  const angle = pitch * degrees;
+  return { x: Math.sin(yaw) * Math.cos(angle), y: Math.sin(angle), z: Math.cos(yaw) * Math.cos(angle) };
+}
+
+export function zoomDirection(direction: Vec3, distance: number, fov = strategyFov) {
+  return directionAtPitch(direction, pitchForDistance(distance, fov));
+}
+
+export function focusOffset(fov = strategyFov, direction: Vec3 = { x: 0, y: 0, z: 1 }) {
+  const distance = distanceForHeight(focusHeight, fov);
+  const orbit = zoomDirection(direction, distance, fov);
+  return { x: orbit.x * distance, y: orbit.y * distance, z: orbit.z * distance };
+}
+
 export function nearLimit(fov: number) {
   return 2.1 / (2 * Math.tan(fov * degrees / 2) * 0.65);
 }
@@ -56,6 +92,7 @@ export function overview(map: Framing, camera: CameraState): CameraState {
   });
   if (!Number.isFinite(direction.x) || direction.y < 0.1)
     direction = normalized({ x: 0.55, y: 0.65, z: 0.55 });
+  direction = directionAtPitch(direction, overviewPitch);
   const distance = mapLimit(map, direction);
   return {
     position: { x: direction.x * distance, y: direction.y * distance, z: direction.z * distance },

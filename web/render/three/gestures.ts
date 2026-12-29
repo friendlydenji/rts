@@ -1,4 +1,5 @@
 import * as T from "three";
+import { zoomDirection } from "../../core/camera";
 import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
 /** What the gesture handlers need from the board. */
@@ -118,25 +119,23 @@ export class Gestures {
           .clone()
           .sub(host.controls.target)
           .normalize();
-        const old = host.controls.getDistance(),
-          limit = host.mapLimit(angle);
-        const delta =
-          e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 180 : 1);
-        const distance = T.MathUtils.clamp(
-          old * Math.exp(delta * 0.0015),
-          host.nearLimit(),
-          limit,
-        );
-        host.camera.position
-          .copy(host.controls.target)
-          .addScaledVector(angle, distance);
+        const old = host.controls.getDistance();
+        const oldLimit = host.mapLimit(angle);
+        const delta = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 180 : 1);
+        const requested = Math.max(host.nearLimit(), old * Math.exp(delta * 0.0015));
+        const direction = new T.Vector3().copy(zoomDirection(angle, requested, host.camera.fov));
+        const limit = host.mapLimit(direction);
+        const distance = Math.min(requested, limit);
+        host.camera.position.copy(host.controls.target).addScaledVector(direction, distance);
+        // The anchor ray must use the new tilt in this same event.
+        host.camera.lookAt(host.controls.target);
         const blend = T.MathUtils.smoothstep(distance / limit, 0.67, 1);
         if (anchor && distance < limit) {
           const next = host.planeAt(e.clientX, e.clientY, anchor.y);
           if (next) host.translate(anchor.sub(next).multiplyScalar(1 - blend));
         }
         if (distance > old && blend > 0) {
-          const oldBlend = T.MathUtils.smoothstep(old / limit, 0.67, 1);
+          const oldBlend = T.MathUtils.smoothstep(old / oldLimit, 0.67, 1);
           host.translate(
             host.controls.target
               .clone()

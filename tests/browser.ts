@@ -1,5 +1,6 @@
 import { chromium, firefox, webkit } from "playwright-core";
-import { PerspectiveCamera, Vector3 } from "three";
+import { PerspectiveCamera } from "three";
+import { strategyFov, focusOffset } from "../web/core/camera";
 import { akitsu } from "../src/mapdefs/akitsu";
 import { makeWorld, xy } from "../src/world";
 import { Landscape } from "../web/render/three/landscape";
@@ -84,8 +85,8 @@ async function checkCampaign() {
   const { x, z } = xy(terrain.sites[0].at),
     target = landscape.point(x, z);
   const box = (await a.locator("#map canvas").boundingBox())!;
-  const camera = new PerspectiveCamera(36, box.width / box.height, 0.1, 3500);
-  camera.position.copy(target).add(new Vector3(15, 21, 22));
+  const camera = new PerspectiveCamera(strategyFov, box.width / box.height, 0.1, 3500);
+  camera.position.copy(target).add(focusOffset());
   camera.lookAt(target);
   camera.updateMatrixWorld();
   const screen = (dx: number, dz: number) => {
@@ -158,9 +159,9 @@ async function checkCampaign() {
   await b.locator("#home").click();
   const birch = xy(terrain.sites[1].at);
   const bCanvas = (await b.locator("#map canvas").boundingBox())!;
-  const bCamera = new PerspectiveCamera(36, bCanvas.width / bCanvas.height, 0.1, 3500);
+  const bCamera = new PerspectiveCamera(strategyFov, bCanvas.width / bCanvas.height, 0.1, 3500);
   const home = landscape.point(birch.x, birch.z);
-  bCamera.position.copy(home).add(new Vector3(15, 21, 22));
+  bCamera.position.copy(home).add(focusOffset());
   bCamera.lookAt(home);
   bCamera.updateMatrixWorld();
   const birchScreen = (dx: number) => {
