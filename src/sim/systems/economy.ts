@@ -13,6 +13,8 @@ import {
   type Weather,
 } from "../../world";
 import {
+  type Crop,
+  type HarvestLoad,
   GameState,
   efficiency,
   stockAdd,
@@ -23,6 +25,7 @@ import {
 import { rationUnits } from "./demography";
 import { territoryChanged } from "./territory";
 import { cutTarget, FOREST, forestryOn } from "./forestry";
+import { assignSource, dropOff, gatherAt, partyEffort } from "./gathering";
 import { damaged, destroyed, jobs, mendTarget } from "./works";
 
 const cropWeather: Partial<Record<Weather, number>> = {
@@ -67,6 +70,20 @@ export function economy(game: GameState, p: Realm) {
   const guns = gunsEnabled(game.world);
   const workshop = guns ? p.workshop : "carts";
   for (const v of p.people) {
+    if (v.harvestLoad) {
+      const load = v.harvestLoad;
+      if (moved(v, dropOff(game, p, "food"))) {
+        p.stock.food += load.food;
+        p.stock[load.kind] += load.seed;
+        v.harvestLoad = undefined;
+      }
+      continue;
+    }
+    if (v.gathering?.load && !["Forager", "Fisher", "Water carrier", "Woodcutter", "Mason"].includes(v.job)) {
+      gatherAt(game, p, v, v.gathering, 0, cap);
+      if (!v.gathering.load) v.gathering = undefined;
+      continue;
+    }
     if (v.job === "Idle" || (!guns && v.job === "Gunner")) continue;
     const strength = ageStrength(year - v.cohort.born);
     if (!strength) continue;
@@ -81,59 +98,45 @@ export function economy(game: GameState, p: Realm) {
         v.job,
       )
     ) {
-      if (v.job === "Fisher")
-        gather(
-          v,
-          site.water,
-          "food",
-          3.5 * e * (weather === "Storm" || weather === "Blizzard" ? 0.35 : 1),
-        );
-      if (v.job === "Forager") gather(v, site.forage, "food", 3 * e);
-      if (v.job === "Water carrier")
-        gather(
-          v,
-          site.water,
-          "water",
-          4 * e * (weather === "Drought" ? 0.6 : 1),
-        );
-      if (v.job === "Woodcutter") {
-        if (!forestryOn(game)) gather(v, site.wood, "wood", 2 * e);
-        else {
-          const tree = cutTarget(game, p, v);
-          if (tree === undefined) working = false;
-          else gather(v, tree, "wood", FOREST.load * e);
+      if (game.opts.fieldStart) {
+        if (!v.gathering || (!v.gathering.node && !v.gathering.load && !v.gathering.depleted)) assignSource(game, p, v);
+        working = v.gathering ? gatherAt(game, p, v, v.gathering, e, cap) : false;
+      } else {
+        if (v.job === "Fisher")
+          gather(
+            v,
+            site.water,
+            "food",
+            3.5 * e * (weather === "Storm" || weather === "Blizzard" ? 0.35 : 1),
+          );
+        if (v.job === "Forager") gather(v, site.forage, "food", 3 * e);
+        if (v.job === "Water carrier")
+          gather(
+            v,
+            site.water,
+            "water",
+            4 * e * (weather === "Drought" ? 0.6 : 1),
+          );
+        if (v.job === "Woodcutter") {
+          if (!forestryOn(game)) gather(v, site.wood, "wood", 2 * e);
+          else {
+            const tree = cutTarget(game, p, v);
+            if (tree === undefined) working = false;
+            else gather(v, tree, "wood", FOREST.load * e);
+          }
         }
+        if (v.job === "Mason") gather(v, site.stone, "stone", 1.5 * e);
       }
-      if (v.job === "Mason") gather(v, site.stone, "stone", 1.5 * e);
     } else if (v.job === "Farmer") {
-      if (farm && moved(v, farm.at))
-        farm.growth += e * 0.005 * (cropWeather[weather] ?? 1);
+      const field = v.farming === undefined ? farm : p.crops.find(crop => crop.at === v.farming);
+      if (field && moved(v, field.at)) working = tend(field, v, e, weather);
       else working = false;
     } else if (v.job === "Builder") {
       // Builders spread over the jobs in turn. Each adds its efficiency to the labor done.
-      const job = tasks.length ? tasks[builders++ % tasks.length] : undefined;
+      const job = v.building === undefined ? (tasks.length ? tasks[builders++ % tasks.length] : undefined)
+        : tasks.find(task => task.work.at === v.building);
       if (job && moved(v, job.at)) {
-        const { work } = job;
-        if (job.repair) working = mend(game, p, work, e) > 0;
-        else {
-          const [wood, stone] = buildingCost(work),
-            step = Math.min(
-              1 - work.progress,
-              e / laborOf(work),
-              wood ? p.stock.wood / wood : Infinity,
-              stone ? p.stock.stone / stone : Infinity,
-            );
-          p.stock.wood = Math.max(0, p.stock.wood - step * wood);
-          p.stock.stone = Math.max(0, p.stock.stone - step * stone);
-          work.progress += step;
-          if (work.progress >= 0.999999) {
-            work.progress = 1;
-            if (work.kind === "Walls" || work.kind === "Gate")
-              territoryChanged(game);
-            game.note(p, work.kind + " is ready.", work.at);
-          }
-          working = step > 0;
-        }
+        working = job.repair ? mend(game, p, job.work, e) > 0 : construct(game, p, job.work, e);
       } else working = false;
     } else {
       const facility: Partial<Record<Job, Building>> = {
@@ -188,22 +191,50 @@ export function economy(game: GameState, p: Realm) {
       }
     }
   }
-  if (farm && farm.growth >= 1) {
-    const yieldCount = Math.floor(
-      farm.quantity *
-        4 *
-        game.world.tiles.fertility[farm.at] *
-        (farm.kind === "rye" ? 1.2 : 1),
-    );
-    const food = Math.floor((yieldCount * p.harvest) / 100);
+  if (game.opts.fieldStart)
+    for (const party of game.parties) {
+      if (party.town !== home || party.owner !== p.id) continue;
+      if (party.harvestLoad) {
+        const destination = dropOff(game, p, "food");
+        if (party.at === destination) {
+          p.stock.food += party.harvestLoad.food;
+          p.stock[party.harvestLoad.kind] += party.harvestLoad.seed;
+          party.harvestLoad = undefined;
+        } else moveWorker(game, party, destination);
+      } else if (party.farming !== undefined) {
+        const field = p.crops.find(crop => crop.at === party.farming);
+        if (!field) {
+          party.farming = undefined;
+          party.destination = undefined;
+        } else if (party.at !== field.at) moveWorker(game, party, field.at);
+        else tend(field, party, partyEffort(game, party.people, "Farmer"), weather);
+      } else if (party.building !== undefined) {
+        const job = tasks.find(task => !task.repair && task.work.at === party.building);
+        if (!job || job.work.progress >= 1) {
+          party.building = undefined;
+          party.destination = undefined;
+        } else if (party.at !== job.at) moveWorker(game, party, job.at);
+        else construct(game, p, job.work, partyEffort(game, party.people, "Builder"));
+      }
+      if (party.harvestLoad || party.farming !== undefined || party.building !== undefined)
+        for (const member of party.people) member.at = party.at;
+    }
+  if (game.opts.fieldStart) {
+    for (const field of p.crops) if (field.growth >= 1 && field.harvestedFood === undefined) {
+      const quantity = harvestQuantity(game, field);
+      field.harvestedFood = Math.floor((quantity * p.harvest) / 100);
+      field.harvestedSeed = quantity - field.harvestedFood;
+      game.note(p, "Harvest ready to be carried to storage.", field.at);
+    }
+    p.crops = p.crops.filter(field => field.harvestedFood !== 0 || field.harvestedSeed !== 0);
+  }
+  if (!game.opts.fieldStart && farm && farm.growth >= 1) {
+    const quantity = harvestQuantity(game, farm);
+    const food = Math.floor((quantity * p.harvest) / 100);
     p.stock.food += food;
-    p.stock[farm.kind] += yieldCount - food;
+    p.stock[farm.kind] += quantity - food;
     p.crops.shift();
-    game.note(
-      p,
-      `Harvest: ${food} food, ${yieldCount - food} seed retained.`,
-      farm.at,
-    );
+    game.note(p, `Harvest: ${food} food, ${quantity - food} seed retained.`, farm.at);
   }
   if (game.time % 10 === 0) {
     const ration = rationUnits(game, p.people) * 0.105,
@@ -218,6 +249,47 @@ export function economy(game: GameState, p: Realm) {
     }
   }
 }
+function harvestQuantity(game: GameState, field: Crop) {
+  return Math.floor(field.quantity * 4 * game.world.tiles.fertility[field.at] * (field.kind === "rye" ? 1.2 : 1));
+}
+
+function tend(field: Crop, worker: { harvestLoad?: HarvestLoad }, effort: number, weather: Weather) {
+  if (effort <= 0) return false;
+  if (field.harvestedFood === undefined) {
+    field.growth += effort * 0.005 * (cropWeather[weather] ?? 1);
+    return true;
+  }
+  const seeds = field.harvestedSeed ?? 0;
+  const total = field.harvestedFood + seeds;
+  if (total <= 0) return false;
+  const fraction = Math.min(1, (4 * effort) / total);
+  const food = field.harvestedFood * fraction;
+  const seed = seeds * fraction;
+  worker.harvestLoad = { kind: field.kind, food, seed };
+  field.harvestedFood -= food;
+  field.harvestedSeed = seeds - seed;
+  return true;
+}
+
+function construct(game: GameState, p: Realm, work: Works, effort: number) {
+  const [wood, stone] = buildingCost(work);
+  const step = Math.min(
+    1 - work.progress,
+    effort / laborOf(work),
+    wood ? p.stock.wood / wood : Infinity,
+    stone ? p.stock.stone / stone : Infinity,
+  );
+  p.stock.wood = Math.max(0, p.stock.wood - step * wood);
+  p.stock.stone = Math.max(0, p.stock.stone - step * stone);
+  work.progress += step;
+  if (step > 0 && work.progress >= 0.999999) {
+    work.progress = 1;
+    if (work.kind === "Walls" || work.kind === "Gate") territoryChanged(game);
+    game.note(p, work.kind + " is ready.", work.at);
+  }
+  return step > 0;
+}
+
 /** One builder's second of repair on the wall or gate cell that most needs it. Returns the share of a cell mended. */
 function mend(game: GameState, p: Realm, work: Works, e: number) {
   const target = mendTarget(game, work);
@@ -248,7 +320,7 @@ function mend(game: GameState, p: Realm, work: Works, e: number) {
   return share;
 }
 
-export function moveWorker(game: GameState, v: Person, to: number) {
+export function moveWorker(game: GameState, v: { at: number }, to: number) {
   if (
     dist(v.at, to) === 1 &&
     !game.barriers.has(to) &&

@@ -20,6 +20,12 @@ try {
   await page.locator('[data-site="0"]').click();
   await page.locator('[data-action="claim"]').click();
   await page.locator('[data-action="start"]').click();
+  const camp = page.getByRole("button", { name: "Place starting tent" });
+  await camp.waitFor();
+  const founders = await page.locator("#rts-command").getAttribute("data-founders-at");
+  assert.ok(founders);
+  await page.evaluate(at => (window as any).marchwater.send({ op: "placeCamp", at }), Number(founders));
+  await page.getByText("Starting tent receives all supplies").waitFor();
   await page.locator("#home").click();
 
   const worst = { calls: 0, triangles: 0 };

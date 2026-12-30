@@ -6,7 +6,7 @@ import { Motion } from "./motion";
 import { boxUnits, primaryPick, secondaryPick } from "./pick";
 import { deriveScene } from "./scene";
 import type { Quality } from "./quality";
-import { deriveSelection } from "./selection";
+import { canSelectParty, deriveSelection } from "./selection";
 
 export class Session {
   private snapshot?: Snapshot;
@@ -23,10 +23,11 @@ export class Session {
   private weatherFog = false;
   private forestKey = "";
   selectedUnits: string[] = [];
-  onPrimary?: (ground: number, unit: string | undefined, shift: boolean, town?: number) => void;
-  onSecondary?: (ground: number | undefined, enemy?: string) => void;
+  onPrimary?: (ground: number, unit: string | undefined, shift: boolean, town?: number, resource?: string) => void;
+  onSecondary?: (ground: number | undefined, enemy?: string, resource?: string) => void;
   onBox?: (units: string[], towns: number[], shift: boolean) => void;
   onHover?: (ground: number | undefined) => void;
+  onResourceHover?: (resource?: string) => void;
   onFormation?: (from: number, to: number) => void;
   onCameraDraw?: () => void;
 
@@ -52,7 +53,7 @@ export class Session {
     if (realm) {
       this.selectedUnits = this.selectedUnits.filter((id) =>
         realm.parties.some((party) => party.id === id &&
-          (party.insideTown === undefined || party.leavesTown || party.kind === "Civilians")) ||
+          (canSelectParty(party, true) || party.leavesTown)) ||
         realm.civilians.some((person) => "civil:" + person.id === id) ||
         realm.residentGroups.some((group) => group.id === id),
       );
@@ -129,13 +130,13 @@ export class Session {
       case "primary": {
         const raw = event.pick ?? this.port.pick(event.point.x, event.point.y);
         const pick = primaryPick(raw, realm);
-        if (pick) this.onPrimary?.(pick.ground, pick.unit, event.shift, pick.town);
+        if (pick) this.onPrimary?.(pick.ground, pick.unit, event.shift, pick.town, raw.resource);
         break;
       }
       case "secondary": {
         const raw = event.pick ?? this.port.pick(event.point.x, event.point.y);
         const pick = secondaryPick(raw, realm);
-        this.onSecondary?.(pick.ground, pick.enemy);
+        this.onSecondary?.(pick.ground, pick.enemy, raw.resource);
         break;
       }
       case "formation":
@@ -147,8 +148,10 @@ export class Session {
         break;
       }
       case "hover":
-        if (this.placing)
+        if (this.placing) {
+          this.onResourceHover?.();
           this.onHover?.(event.pick ? event.pick.ground : event.point ? this.port.pick(event.point.x, event.point.y).ground : undefined);
+        } else this.onResourceHover?.(event.pick?.resource);
         break;
       case "camera":
         this.updateWeather(event.state);

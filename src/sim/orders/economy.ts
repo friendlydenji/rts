@@ -45,6 +45,11 @@ export const economyOrders = {
       v.startingSkill[to] ??= v.trade === to ? 10 : v.trade === "Idle" ? 8 : 5;
       v.job = to;
       v.load = 0;
+      if (game.opts.fieldStart) {
+        v.building = undefined;
+        v.farming = undefined;
+        v.gathering = v.gathering?.load ? { node: "", load: v.gathering.load } : undefined;
+      }
     }
     return;
   },

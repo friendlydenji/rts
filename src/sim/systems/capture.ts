@@ -13,7 +13,7 @@ import { territoryChanged } from "./territory";
 export function capture(game: GameState) {
   const points = [
     ...game.world.objectives,
-    ...game.towns().map((p) => game.home(p)),
+    ...game.towns().filter(p => p.campPlaced !== false).map(p => game.home(p)),
   ];
   for (const point of points) {
     const present = game.parties.filter(

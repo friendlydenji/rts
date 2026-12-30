@@ -2,7 +2,7 @@ import * as T from "three";
 import type { Landscape } from "./landscape";
 import { cropGeometry, seedbedMaterial } from "./vegetation";
 import { box as barGeometry, geometryFor, paint } from "./shapes";
-import { BUILDING_MODELS, BUILDING_SCALE, CITY_HOME_SCALE, CITY_HOME_YAW, WALL_MODEL, WALL_SCALE, cityLook, constructionParts, districtParts, figure as figureModel, flagParts, hutParts, type Part, wallTile, wallYaw } from "../../core/looks";
+import { BUILDING_MODELS, BUILDING_SCALE, CITY_HOME_SCALE, CITY_HOME_YAW, WALL_MODEL, WALL_SCALE, cityLook, constructionParts, districtParts, figure as figureModel, flagParts, hutParts, tentParts, type Part, wallTile, wallYaw } from "../../core/looks";
 import { BuildingModels } from "./buildings";
 import { xy } from "../../../src/world";
 import type { ScenePiece } from "../port";
@@ -90,6 +90,10 @@ export class Pieces {
   }
 
   hut(parent: T.Object3D, pos: T.Vector3, color: string, kind: string) {
+    if (kind === "Starting tent") {
+      this.model(parent, pos, tentParts(color));
+      return;
+    }
     const name = BUILDING_MODELS[kind];
     if (name && this.models.place(name, pos, 0, shadeAt(pos.x, pos.z), BUILDING_SCALE)) return;
     this.model(parent, pos, hutParts(color, kind));
@@ -191,6 +195,9 @@ export class Pieces {
       switch (piece.kind) {
         case "flag":
           this.flag(parent, pos(piece.at), piece.color);
+          break;
+        case "tent":
+          this.hut(parent, pos(piece.at), piece.color, "Starting tent");
           break;
         case "city":
           this.city(parent, piece.at, true, piece.fortified, piece.population);

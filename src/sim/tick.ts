@@ -4,6 +4,8 @@ import { GameState } from "./state";
 import { capture, victory } from "./systems/capture";
 import { ageCensus, demography } from "./systems/demography";
 import { economy } from "./systems/economy";
+import { advanceResources } from "./systems/resources";
+import { gatherParties } from "./systems/gathering";
 import { forestry, forestryOn } from "./systems/forestry";
 import { march } from "./systems/march";
 import { visitors } from "./systems/visitors";
@@ -14,14 +16,18 @@ export function tick(game: GameState) {
   if (!game.active || game.ended) return;
   game.time++;
   if (game.time % YEAR === 0) ageCensus(game);
-  if (forestryOn(game)) forestry(game);
-  for (const p of game.towns())
-    if (!p.out) {
-      economy(game, p);
-    }
+  if (game.opts.fieldStart) advanceResources(game);
+  else if (forestryOn(game)) forestry(game);
+  for (const p of game.towns()) {
+    if (p.campPlaced === false) {
+      const next = p.campPath?.shift();
+      if (next !== undefined) for (const founder of p.people) founder.at = next;
+    } else if (!p.out) economy(game, p);
+  }
+  if (game.opts.fieldStart) gatherParties(game);
   march(game);
-  for (const realm of game.towns()) demography(game, realm);
-  for (const realm of game.towns()) visitors(game, realm);
+  for (const realm of game.towns()) if (realm.campPlaced !== false) demography(game, realm);
+  for (const realm of game.towns()) if (realm.campPlaced !== false) visitors(game, realm);
   capture(game);
   victory(game);
   for (const p of game.players.values()) {

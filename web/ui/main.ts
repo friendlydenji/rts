@@ -8,6 +8,7 @@ import { qualityFromParam } from "../core/quality";
 import { Session } from "../core/session";
 import { MapCommands } from "./commands";
 import { YEAR, seasonAt, MAP_SIZES, climate } from "../../src/world";
+import { RESOURCE_LABEL } from "../../src/world/resources";
 import { mapDef, mapTitle } from "../../src/mapdefs";
 import { mapDimensions } from "../../src/world/transfer";
 import type { Snapshot, Action } from "../../src/sim";
@@ -48,6 +49,7 @@ function pick(at: number) {
   render();
 }
 let commands: MapCommands | undefined;
+let hoveredResource: string | undefined;
 let screen: "battlefield" | "realm" = "battlefield";
 let setup: "create" | "join" | "solo" = "create";
 const mapChart = new Minimap(el<HTMLCanvasElement>("#minimap"), (at) =>
@@ -73,7 +75,9 @@ el("#guide").onclick = () => el<HTMLDialogElement>("#manual").showModal();
 el("#closeguide").onclick = () => el<HTMLDialogElement>("#manual").close();
 el("#home").onclick = () => {
   if (!world) return;
-  const at = s?.realm?.town ?? (world.capital >= 0 ? world.capital : world.sites[0]?.at);
+  const realm = s?.realm;
+  const founders = realm?.towns.find(town => town.at === realm.town)?.foundersAt;
+  const at = founders ?? realm?.town ?? (world.capital >= 0 ? world.capital : world.sites[0]?.at);
   if (at !== undefined) session?.focus(at);
   else session?.overview();
 };
@@ -111,8 +115,10 @@ function attach(r: Room) {
         selected = -1;
       }
       world = map.world;
+      const beganFieldStart = v.opts.fieldStart && v.active && !s?.active;
       s = v;
       render();
+      if (beganFieldStart && v.realm) session?.focus(v.realm.town);
     } catch (error) {
       if (request !== revision || r !== room) return;
       await r.leave();
@@ -156,6 +162,7 @@ async function connect(op: string) {
               minutes: num("minutes"),
               solo: val("roomType") === "solo",
               mode: val("mode"),
+              fieldStart: !new URLSearchParams(location.search).has("legacyStart"),
             })
           : await client.joinById(val("code").trim(), { name }),
       );
@@ -185,6 +192,17 @@ function campaignPanel(v: Snapshot) {
   unit = state.unit;
   return html;
 }
+
+function showResourceHover() {
+  const output = el("#resource-hover");
+  const node = s?.realm?.resourceNodes?.find(resource => resource.id === hoveredResource);
+  output.hidden = !node || screen !== "battlefield" || Boolean(s?.ended);
+  if (!node || output.hidden) return;
+  const remaining = node.remaining <= 0 ? (node.kind === "water" ? "Dry" : "Depleted")
+    : `${Math.ceil(node.remaining * node.capacity)} / ${node.capacity} available`;
+  const label = `${RESOURCE_LABEL[node.kind]} · ${remaining}`;
+  if (output.textContent !== label) output.textContent = label;
+}
 let signature = "";
 let lastPanel = "";
 function render(refreshSetup = false) {
@@ -202,10 +220,13 @@ function render(refreshSetup = false) {
   el("#minimap").hidden = !live || screen !== "battlefield";
   const stock = el("#campaign-stock");
   stock.hidden = !live;
-  const town = s?.realm?.towns.find((t) => t.at === s?.realm?.town);
-  stock.textContent = town
-    ? `${town.name} · ${town.population} residents · ${Math.floor(town.food)} food · ${Math.floor(town.water)} water`
-    : "";
+  const realm = s?.realm;
+  if (live && realm) {
+    const goods = (["food", "water", "wood", "stone"] as const)
+      .map(good => `<span><b>${Math.floor(realm.stock[good])}</b> ${good}</span>`).join(" · ");
+    const markup = goods + ` · ${realm.population} residents`;
+    if (stock.innerHTML !== markup) stock.innerHTML = markup;
+  }
   const preserve = sig === signature;
   const existing = preserve
     ? Array.from(
@@ -309,6 +330,7 @@ function render(refreshSetup = false) {
   }
   session?.update(world, s, selected);
   commands?.update(s, world);
+  showResourceHover();
   drawChart();
 }
 el("#panel").addEventListener("change", (e) => {
@@ -529,18 +551,23 @@ export async function startClient(createRenderer: (element: HTMLElement) => Rend
   if (session) {
     enableFrameMeter();
     session.onCameraDraw = drawChart;
-    session.onPrimary = (at, id, shift) => {
-      if (!commands?.left(at, id, shift)) pick(at);
+    session.onPrimary = (at, id, shift, town, resource) => {
+      if (!commands?.left(at, id, shift, town, resource)) pick(at);
     };
-    session.onSecondary = (at, enemy) => {
+    session.onSecondary = (at, enemy, resource) => {
       const commander = s?.realm?.command;
       if (commander && at !== undefined)
         send({ op: "order", id: commander, mission: "Engage", at });
-      else commands?.right(at, enemy);
+      else commands?.right(at, enemy, resource);
     };
     session.onBox = (ids, _towns, shift) => commands?.box(ids, shift);
     session.onFormation = (from, to) => commands?.dragFormation(from, to);
     session.onHover = (at) => commands?.hover(at);
+    session.onResourceHover = (resource) => {
+      if (hoveredResource === resource) return;
+      hoveredResource = resource;
+      showResourceHover();
+    };
   }
   render();
 

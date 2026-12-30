@@ -4,6 +4,7 @@ import type { CellId, UnitId } from "./types";
 type Realm = NonNullable<Snapshot["realm"]>;
 type Party = Pick<Realm["parties"][number], "id" | "at" | "path" | "kind"> & {
   insideTown?: CellId;
+  fieldWorking?: boolean;
 };
 type Units = {
   parties: readonly Party[];
@@ -14,9 +15,9 @@ type Target = { id: UnitId; at: CellId; path?: readonly CellId[] };
 type Selection = { units: readonly UnitId[]; town?: CellId; destination?: CellId };
 
 export function canSelectParty(
-  party: Pick<Party, "insideTown" | "kind">, includeTownCivilians: boolean,
+  party: Pick<Party, "insideTown" | "kind" | "fieldWorking">, includeTownCivilians: boolean,
 ) {
-  return party.insideTown === undefined || (includeTownCivilians && party.kind === "Civilians");
+  return party.insideTown === undefined || party.fieldWorking || (includeTownCivilians && party.kind === "Civilians");
 }
 
 export function ownUnitTargets(realm: Units, includeTownCivilians: boolean): Target[] {
@@ -29,7 +30,7 @@ export function ownUnitTargets(realm: Units, includeTownCivilians: boolean): Tar
 }
 
 export function deriveSelection(
-  realm: (Units & Pick<Realm, "residentGroups">) | null | undefined,
+  realm: (Units & { residentGroups: readonly Pick<Realm["residentGroups"][number], "id" | "at">[] }) | null | undefined,
   selection: Selection,
   followsPose: (id: UnitId) => boolean,
 ) {

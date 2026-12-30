@@ -1,3 +1,5 @@
+import { interruptFieldWork } from "../systems/gathering";
+import { RESOURCE_GOOD } from "../../world/resources";
 import { gunsEnabled, jobsOn } from "../../mapdefs";
 import { marchPath } from "../systems/knowledge";
 import {
@@ -267,12 +269,12 @@ export function moveGroup(game: GameState, p: Realm, c: Action, at: number) {
                 w.kind === "Boatyard" && w.progress === 1 && w.port === army.at,
             )),
       );
-    if (ownTown && army.kind !== "Civilians") {
+    if (ownTown && army.kind !== "Civilians" && !game.opts.fieldStart) {
       failures.push(army.name + ": use March from the town.");
       continue;
     }
     const sea = army.kind === "Vessel";
-    const combat = army.kind === "Army" || sea;
+    const combat = army.kind === "Army" || sea || (game.opts.fieldStart && army.kind === "Civilians");
     const dest =
       enemy && combat
         ? enemy.at
@@ -306,6 +308,7 @@ export function moveGroup(game: GameState, p: Realm, c: Action, at: number) {
       failures.push(army.name + ": no traversable route.");
       continue;
     }
+    interruptFieldWork(army);
     army.path = path;
     army.pathSurvey = undefined;
     army.destination = dest;
@@ -319,7 +322,14 @@ export function moveGroup(game: GameState, p: Realm, c: Action, at: number) {
   const replacements: Record<string, string> = {};
   for (const [town, sites] of selectedCivilians)
     for (const [start, people] of sites) {
-      const path = marchPath(game, town, start, at, false);
+      const attack = Boolean(game.opts.fieldStart && (enemy || engageTown));
+      const destination = attack ? enemy?.at ?? game.home(enemyTown!) : at;
+      let path = marchPath(game, town, start, destination, false);
+      if (attack && !path?.length)
+        for (const adjacent of neighbors(destination)) {
+          path = marchPath(game, town, start, adjacent, false);
+          if (path?.length) break;
+        }
       if (!path?.length) {
         failures.push("Civilians: no traversable route.");
         continue;
@@ -334,9 +344,10 @@ export function moveGroup(game: GameState, p: Realm, c: Action, at: number) {
         people,
         stock: emptyStock(),
         path,
-        mission: "March",
+        mission: attack ? "Engage" : "March",
         target: "",
-        destination: at,
+        enemy: attack ? enemy?.id : undefined,
+        destination,
         next: 0,
         hull: 100,
         exhaustion: 0,
@@ -346,6 +357,16 @@ export function moveGroup(game: GameState, p: Realm, c: Action, at: number) {
       town.people = town.people.filter((v) => !sent.has(v));
       for (const person of people) {
         person.load = 0;
+        const gathered = person.gathering?.load;
+        if (gathered) party.stock[RESOURCE_GOOD[gathered.kind]] += gathered.amount;
+        if (person.harvestLoad) {
+          party.stock.food += person.harvestLoad.food;
+          party.stock[person.harvestLoad.kind] += person.harvestLoad.seed;
+        }
+        person.gathering = undefined;
+        person.building = undefined;
+        person.farming = undefined;
+        person.harvestLoad = undefined;
         replacements["civil:" + person.id] = party.id;
       }
       game.parties.push(party);

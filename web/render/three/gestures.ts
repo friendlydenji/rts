@@ -254,6 +254,13 @@ export class Gestures {
         y = e.clientY,
         at = host.at(x, y);
       if (g.button === 2) {
+        if (this.lastClick) {
+          const last = this.lastClick;
+          this.lastClick = undefined;
+          window.clearTimeout(this.clickTimer);
+          const previous = host.at(last.x, last.y);
+          if (previous !== undefined) host.left(previous, last.x, last.y, false);
+        }
         host.right(at, x, y);
         return;
       }

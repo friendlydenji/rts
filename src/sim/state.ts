@@ -22,6 +22,7 @@ import { findMapDef, MAP_IDS, mapDef, mapModes, seatLimit, validMapSize, worksho
 import { serviceSummary } from "./service-summary";
 import { port } from "./systems/territory";
 import { clearBuildArea } from "./founding";
+import type { ResourceKind } from "../world/resources";
 
 export type Person = {
   id: string;
@@ -35,14 +36,26 @@ export type Person = {
   parents: string[];
   at: number;
   load: number;
+  gathering?: Gathering;
+  building?: number;
+  farming?: number;
+  harvestLoad?: HarvestLoad;
   /** Forest cell this woodcutter works, on maps where forest wears out. */
   cut?: number;
 };
+export type Gathering = {
+  node: string;
+  load?: { kind: ResourceKind; amount: number };
+  depleted?: boolean;
+};
+export type HarvestLoad = { kind: "seeds" | "rye"; food: number; seed: number };
 export type Crop = {
   at: number;
   kind: "seeds" | "rye";
   quantity: number;
   growth: number;
+  harvestedFood?: number;
+  harvestedSeed?: number;
 };
 export type Works = Placement & {
   stock: Stock;
@@ -53,6 +66,10 @@ export type Mission = "Hold" | "March" | "Engage" | "Escort" | "Return";
 export type FormationOrder = { shape: "line" | "arc" | "column"; width: number; yaw: number };
 export type Party = {
   formation?: FormationOrder;
+  gathering?: Gathering;
+  building?: number;
+  farming?: number;
+  harvestLoad?: HarvestLoad;
   id: string;
   name: string;
   kind: "Army" | "Convoy" | "Vessel" | "Civilians";
@@ -102,6 +119,8 @@ export type Realm = {
   name: string;
   site: number;
   anchor?: number;
+  campPlaced?: boolean;
+  campPath?: number[];
   townName?: string;
   resources?: World["sites"][number];
   out: boolean;
@@ -138,6 +157,7 @@ export type Options = {
   minutes: number;
   solo: boolean;
   mapSize: number;
+  fieldStart?: boolean;
 };
 export type Action = { op: string; [key: string]: unknown };
 export class RuleError extends Error {}
@@ -191,6 +211,7 @@ export function roomOptions(o: Partial<Options>): Options {
     population: range(o.population ?? 24, 8, 120),
     minutes: o.minutes ?? 80,
     solo: o.solo === true,
+    ...(o.fieldStart === true && { fieldStart: true }),
     mapSize: o.mapSize ?? (authored ? def.size.width : MAP_SIZES[0]),
     seed: range(o.seed ?? randomInt(1000000), 0, 2147483647),
   };
@@ -373,12 +394,16 @@ export class GameState {
         return founder;
       });
       p.stock.seeds = this.opts.population;
-      clearBuildArea(this, at);
-      this.owners.set(at, p.id);
+      if (this.opts.fieldStart) p.campPlaced = false;
+      else {
+        clearBuildArea(this, at);
+        this.owners.set(at, p.id);
+      }
       this.villages.set(at, p);
       this.note(
         p,
-        "Your people have arrived. Assign water carriers and foragers, then sow a field.",
+        this.opts.fieldStart ? "Your founders have arrived. Move them and place a starting tent."
+          : "Your people have arrived. Assign water carriers and foragers, then sow a field.",
       );
     }
   }

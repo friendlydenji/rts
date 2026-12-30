@@ -10,10 +10,18 @@ export type SightSource = readonly [at: CellId, radius: number];
 
 export type ScenePiece =
   | Readonly<{ kind: "flag"; at: CellId; color: string }>
+  | Readonly<{ kind: "tent"; at: CellId; color: string }>
   | Readonly<{ kind: "city"; at: CellId; fortified: boolean; population: number }>
   | Readonly<{ kind: "house"; at: GroundPoint; color: string }>
   | Readonly<{ kind: "district"; building: Building; at: CellId; complete: boolean; progress?: number; cells: readonly CellId[] }>
   | Readonly<{ kind: "field"; at: CellId; stage: 0 | 1 | 2 | 3; rye: boolean }>;
+
+export type ResourceMark = Readonly<{
+  id: string;
+  at: CellId;
+  kind: "wood" | "water" | "forage" | "fish" | "stone";
+  depleted: boolean;
+}>;
 
 export type StandingPerson = Readonly<{
   id: UnitId;
@@ -34,7 +42,7 @@ export type SelectionView = Readonly<{
 }>;
 
 export type PreviewView = Readonly<{
-  building: Building;
+  building: Building | "Starting tent";
   at: CellId;
   cells: readonly CellId[];
   allowed: boolean;
@@ -47,6 +55,7 @@ export type SceneState = Readonly<{
   season: ReturnType<typeof seasonAt>["name"];
   sight?: readonly SightSource[];
   pieces: readonly ScenePiece[];
+  resources?: readonly ResourceMark[];
   towns?: readonly Readonly<{ at: CellId; region: readonly CellId[]; radius: number }>[];
   people: readonly StandingPerson[];
   personTime?: number;
@@ -70,6 +79,7 @@ export type Pose = Readonly<GroundPoint & {
 /** Candidate lists are in hit order. The consumer decides which one the gesture means. */
 export type PickResult = Readonly<{
   ground?: CellId;
+  resource?: string;
   units: readonly Readonly<{ id: UnitId }>[];
   towns: readonly CellId[];
 }>;

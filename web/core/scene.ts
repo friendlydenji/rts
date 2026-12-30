@@ -47,7 +47,8 @@ export function deriveScene(world: World, snapshot: Snapshot | undefined, view: 
   if (realm && snapshot) {
     const color = colorOf(snapshot.you);
     for (const town of realm.towns) {
-      pieces.push({ kind: "flag", at: town.at, color });
+      if (town.campPlaced === true) pieces.push({ kind: "tent", at: town.at, color });
+      else if (town.campPlaced === undefined) pieces.push({ kind: "flag", at: town.at, color });
       if (town.housing === undefined) continue;
       if (town.works.some((work) => work.kind === "Housing" && !work.cells)) {
         const fortified = town.works.some(
@@ -95,6 +96,9 @@ export function deriveScene(world: World, snapshot: Snapshot | undefined, view: 
     season: seasonAt(world, snapshot?.time ?? 0).name,
     sight: realm?.sight,
     pieces,
+    ...(realm?.resourceNodes?.length ? {
+      resources: realm.resourceNodes.map(({ id, at, kind, remaining }) => ({ id, at, kind, depleted: remaining <= 0 })),
+    } : {}),
     people,
     ...(styled && { personTime: snapshot?.time }),
     preview: view.preview,

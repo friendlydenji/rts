@@ -20,13 +20,14 @@ import { detects as noticed, hidden, spotters } from "./concealment";
 import { domain, townRadius } from "./systems/territory";
 import { cleared } from "./systems/forestry";
 import { jobs } from "./systems/works";
+import { resourceViews, type ResourceView } from "./systems/resources";
 
 export function sightSources(game: GameState, p: Realm): [number, number][] {
   const sources: [number, number][] = [];
   for (const town of game.towns(p.id)) {
     sources.push([
-      game.home(town),
-      game.regionCells.has(town) || game.built(town, "Walls")
+      town.campPlaced === false ? town.people[0]?.at ?? game.home(town) : game.home(town),
+      game.opts.fieldStart ? 22 : game.regionCells.has(town) || game.built(town, "Walls")
         ? 19
         : game.built(town, "Housing")
           ? 13
@@ -80,6 +81,23 @@ export function fighting(game: GameState, p: Realm, a: Party) {
 }
 const CONTACT_MEMORY_SECONDS = 30;
 
+const resourceMemory = new WeakMap<Realm, Map<string, ResourceView>>();
+function rememberedResources(game: GameState, realm: Realm) {
+  const towns = game.towns(realm.id);
+  const current = resourceViews(game, sightSources(game, realm), new Set([
+    ...towns.flatMap(town => town.people.flatMap(v => v.gathering?.node ? [v.gathering.node] : [])),
+    ...game.parties.flatMap(party => party.owner === realm.id && party.gathering ? [party.gathering.node] : []),
+  ]));
+  let memory = resourceMemory.get(realm);
+  if (!memory) {
+    memory = new Map();
+    resourceMemory.set(realm, memory);
+  }
+  for (const node of current) memory.set(node.id, node);
+  const home = realm.campPlaced === false ? realm.people[0]?.at ?? game.home(realm) : game.home(realm);
+  return [...memory.values()].sort((a, b) => dist(a.at, home) - dist(b.at, home)).slice(0, 750);
+}
+
 export function view(
   game: GameState,
   id: string,
@@ -131,6 +149,7 @@ export function view(
         name: a.name,
         at: a.at,
         kind: a.kind,
+        fieldWorking: Boolean(a.gathering || a.building !== undefined || a.farming !== undefined || a.harvestLoad),
         people: a.people.length,
         stock: a.stock,
         capacity: game.capacity(a),
@@ -248,6 +267,8 @@ export function view(
       town: game.home(p),
       towns: game.towns(id).map((t) => ({
         at: game.home(t),
+        campPlaced: t.campPlaced,
+        foundersAt: t.campPlaced === false ? t.people[0]?.at : undefined,
         name: t.townName ?? game.world.sites[t.site]?.name ?? "Fortress",
         population: t.people.length,
         garrison:
@@ -275,10 +296,10 @@ export function view(
       })),
       residentGroups: game.towns(id).flatMap((town) => {
         const home = game.home(town);
-        const cells = new Set<number>();
+        const cells = new Map<number, number>();
         for (const person of town.people)
-          if (game.adult(person) && domain(game, town, person.at)) cells.add(person.at);
-        return [...cells].map((at) => ({id: `residents:${home}:${at}`, at}));
+          if (game.adult(person) && domain(game, town, person.at)) cells.set(person.at, (cells.get(person.at) ?? 0) + 1);
+        return [...cells].map(([at, count]) => ({id: `residents:${home}:${at}`, at, count}));
       }),
       civilians: game.towns(id).flatMap((t) =>
         t.people
@@ -290,6 +311,7 @@ export function view(
             town: game.home(t),
           })),
       ),
+      resourceNodes: game.opts.fieldStart ? rememberedResources(game, realm) : [],
       stock: p.stock,
       population: p.people.length,
       children,

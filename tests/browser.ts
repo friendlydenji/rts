@@ -5,7 +5,8 @@ import { akitsu } from "../src/mapdefs/akitsu";
 import { makeWorld, xy } from "../src/world";
 import { Landscape } from "../web/render/three/landscape";
 import assert from "node:assert/strict";
-const url = process.env.GAME_URL ?? "http://127.0.0.1:2574";
+const url = new URL(process.env.GAME_URL ?? "http://127.0.0.1:2574");
+url.searchParams.set("legacyStart", "");
 const engine = process.env.BROWSER ?? "firefox";
 if (engine !== "chromium" && engine !== "firefox" && engine !== "webkit")
   throw new Error("BROWSER must be chromium, firefox or webkit.");
@@ -31,7 +32,7 @@ async function checkCampaign() {
     page.on("pageerror", (e) => errors.push(e.message));
     page.setDefaultTimeout(Number(process.env.CHECK_TIMEOUT ?? 22000));
   }
-  await a.goto(url);
+  await a.goto(url.href);
   await a.locator("#map canvas").waitFor();
   await a.locator("#atlas h2").filter({ hasText: "Akitsu Isles · 1536 × 2304" }).waitFor();
   assert.deepEqual(await a.locator("#template option").evaluateAll(options => options.map(option => (option as HTMLOptionElement).value)), [akitsu.id]);
@@ -45,7 +46,7 @@ async function checkCampaign() {
   const code = await a.locator(".code").innerText();
   if (process.env.LOBBY_PREVIEW)
     await a.screenshot({ path: process.env.LOBBY_PREVIEW });
-  await b.goto(url);
+  await b.goto(url.href);
   await b.locator("#lord").fill("Birch");
   await b.getByRole("button", { name: "Join by code" }).click();
   await b.locator("#code").fill(code);
@@ -189,7 +190,7 @@ async function checkCampaign() {
     viewport: { width: 1100, height: 760 },
   });
   solo.on("pageerror", (e) => errors.push(e.message));
-  await solo.goto(url);
+  await solo.goto(url.href);
   await solo
     .getByRole("button", { name: "Solo Dev Test", exact: true })
     .click();
@@ -237,7 +238,7 @@ async function checkRecipeRoom() {
     for (const page of [host, guest]) {
       page.on("pageerror", (error) => errors.push(error.message));
       page.setDefaultTimeout(Number(process.env.CHECK_TIMEOUT ?? 22000));
-      await page.goto(url);
+      await page.goto(url.href);
       await page.locator("#map canvas").waitFor();
     }
 

@@ -23,6 +23,7 @@ import type {
 import { figure as figureModel, vesselHull } from "../../core/looks";
 import { Gestures } from "./gestures";
 import { Pieces } from "./pieces";
+import { ResourceMarks } from "./resource-marks";
 import { UnitLayer, type UnitSpec } from "./units";
 import * as T from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -50,6 +51,7 @@ export class ThreeRenderer implements RenderPort {
   controls: OrbitControls;
   ground = new T.Group();
   pieces = new T.Group();
+  private readonly resourceMarks = new ResourceMarks();
   movers = new T.Group();
   private units!: UnitLayer;
   private readonly artwork = new Artwork();
@@ -197,6 +199,7 @@ export class ThreeRenderer implements RenderPort {
       sun,
       this.ground,
       this.pieces,
+      this.resourceMarks.group,
       this.movers,
       this.units.group,
       this.villagers.group,
@@ -259,8 +262,12 @@ export class ThreeRenderer implements RenderPort {
       right: (at, x, y) => {
         this.emit({ kind: "secondary", point: { x, y }, pick: this.pickAt(x, y, at) });
       },
-      hovering: () => this.interaction.placing,
-      hover: (at, point) => this.emit({ kind: "hover", point, pick: { ground: at, units: [], towns: [] } }),
+      hovering: () => this.interaction.placing || (this.interaction.playing && this.chartOpacity < .95),
+      hover: (at, point) => this.emit({ kind: "hover", point, pick: {
+        ground: at,
+        resource: point && !this.interaction.placing ? this.pickResource(point.x, point.y) : undefined,
+        units: [], towns: [],
+      } }),
       redraw: () => (this.dirty = true),
       chartOpen: () => this.chartOpacity >= 0.95,
       chartClick: (x, y) => {
@@ -354,6 +361,7 @@ export class ThreeRenderer implements RenderPort {
         if (!hidden) {
           const shadows = this.renderer.shadowMap;
           const requested = shadows.needsUpdate;
+          this.resourceMarks.pixelRatio(this.renderer.getPixelRatio());
           this.renderer.render(this.scene, this.viewCamera);
           if (requested && !shadows.needsUpdate) this.counters.shadowUpdates++;
         }
@@ -419,6 +427,7 @@ export class ThreeRenderer implements RenderPort {
     this.landscape?.dispose();
     this.woodland?.dispose();
     this.markerKey = this.pieceKey = this.selectionKey = "";
+    this.resourceMarks.clear();
     this.units.clear();
     this.villagers.clear();
     this.scenePeople = [];
@@ -872,7 +881,12 @@ export class ThreeRenderer implements RenderPort {
       if (projected.visible && distance < 14) hits.push({ id, distance });
     }
     hits.sort((a, b) => a.distance - b.distance);
-    return { ground, units: hits.map(({ id }) => ({ id })), towns: townsAt(this.sceneTowns, ground) };
+    const resource = this.pickResource(x, y);
+    return { ground, ...(resource && { resource }), units: hits.map(({ id }) => ({ id })), towns: townsAt(this.sceneTowns, ground) };
+  }
+
+  private pickResource(x: number, y: number) {
+    return this.resourceMarks.pick(x, y, this.viewCamera.position, (point) => this.projectPoint(point));
   }
 
   pickBox(from: ScreenPoint, to: ScreenPoint): PickResult {
@@ -1050,6 +1064,7 @@ export class ThreeRenderer implements RenderPort {
     this.scenePeople = scene.people;
     this.personTime = scene.personTime;
     this.sceneTowns = scene.towns ?? [];
+    if (this.resourceMarks.update(scene.resources ?? [], (at) => this.pos(at))) this.dirty = true;
     const winter = scene.season === "Winter";
     const sightChanged = this.landscape.fog(scene.sight, winter, this.chart ? this.survey?.mask : undefined, this.chart ? this.survey?.field : undefined);
     if (this.winter !== winter || sightChanged) this.dirty = true;

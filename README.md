@@ -17,9 +17,9 @@ Open [the game on this computer](http://127.0.0.1:2574). To host on your LAN, st
 ## Start a campaign
 
 1. Enter a name, choose starting population and victory condition. The available map is Akitsu Isles, with fixed dimensions and up to eight seats. Development mode also permits a custom seed. Select **Create room**, then share the room code with players using **Join room**.
-2. Each player selects a distinct site and clicks **Claim selected land**. The host clicks **Begin campaign**.
-3. In **Realm → People**, assign water carriers and foragers (or fishers) first, followed by woodcutters, masons, builders, and farmers. In **Realm → Production**, select open ground near the settlement, sow seed, and set how much of the harvest to eat. Farmers must reach the field to grow the crop.
-4. In **Battlefield**, click the settlement and choose **Build**. Place a smithy to make arms and barracks to train recruits. Choose **March**, select people and supplies, then right-click a reachable destination.
+2. Each player claims a distinct arrival site. After the host selects **Begin campaign**, right-click to move the founders. Choose **Place starting tent** and click open land near the group.
+3. Select workers or formations and right-click a resource marker. Send groups to fresh water, wild food or fish, wood, and stone. Deliveries go to the tent at first. Scout for stone and reassign groups when their source is empty. Use **Realm → Production** to sow a field, then right-click the field with units selected to work it.
+4. In **Battlefield**, click the settlement and choose **Build**. Select adults and right-click the construction site. A completed Granary receives food and crop deliveries. Place a smithy to make arms and barracks to train recruits. Choose **March**, select people and supplies, then right-click a reachable destination.
 
 For a one-player session, select **Solo Dev Test** before creating the room. Claim land and begin as usual. **Advance 1 year** and **Advance 5 years** run the simulation with the current assignments and supplies.
 
@@ -31,7 +31,8 @@ After an unexpected disconnection, open the same server in the original tab and 
 | --- | --- |
 | Inspect or select | Left-click a town, formation, or piece of terrain. |
 | Select several formations | Drag with the left button. The box prioritizes your mobile units over towns. Shift-click to add or remove a formation. Drag around residents to select them, then right-click to move them directly. |
-| Move or engage | With a formation selected, right-click terrain to move or a visible enemy to engage. |
+| Move or engage | With units selected, right-click terrain to move or a visible enemy to engage. |
+| Gather or work | Right-click a resource marker, unfinished construction, or sown field with units selected. |
 | Detach a wing | Select one army, choose **Split**, then give the selected wing a destination. |
 | Place a building | Select a town, choose **Build**, then a building card. Move the preview and left-click to place. For a wall, click the start and end. Right-click or press **Esc** to cancel. |
 | Pan | Click once, then hold the second left press and drag. Middle-drag also pans. |
@@ -62,6 +63,7 @@ With the built server running, run the multiplayer and browser checks from anoth
 ```sh
 npm run check:rooms
 npm run check:browser
+node --import tsx tests/field-browser.ts
 npm run check:zoom
 npm run check:render
 npm run check:perf

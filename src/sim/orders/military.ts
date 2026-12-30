@@ -1,3 +1,4 @@
+import { interruptFieldWork } from "../systems/gathering";
 import { marchPath } from "../systems/knowledge";
 import { proportional } from "../../population";
 import { GOODS, dist, emptyStock, xy } from "../../world";
@@ -65,6 +66,7 @@ export const militaryOrders = {
     }
     const path = mission === "Hold" ? [] : marchPath(game, p, a.at, dest, a.kind === "Vessel");
     need(path, "No traversable route.");
+    interruptFieldWork(a);
     a.marchGroup = undefined;
     a.enemy = undefined;
     a.destination = dest;

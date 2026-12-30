@@ -388,6 +388,21 @@ label[hidden] {
 #rts-command > span { display: inline-block; margin: 0 8px; color: var(--muted); }
 #rts-command > button { margin: 4px; }
 #rts-command label { margin: 0 0 7px; }
+#rts-command .work-count { display: inline-flex; align-items: center; gap: 7px; margin: 2px 8px; }
+#work-count { width: 4rem; }
+.resource-inspection { margin: 7px 4px 0; }
+#resource-hover {
+  position: absolute;
+  top: 83px;
+  right: 26px;
+  pointer-events: none;
+  padding: 5px 9px;
+  background: #302a20f2;
+  color: var(--paper);
+  border: 1px solid #967848;
+  border-radius: 3px;
+  font-size: 13px;
+}
 .build-cards, .rts-fields { display: grid; gap: 6px; grid-template-columns: repeat(4, minmax(0,1fr)); }
 .build-card { display: grid; gap: 3px; justify-items: center; min-width: 0; text-align: center; }
 .build-card img { width: min(100%, 84px); aspect-ratio: 104 / 70; object-fit: contain; }

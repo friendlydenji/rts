@@ -6,7 +6,7 @@ import { canSelectParty } from "./selection";
 
 type Realm = NonNullable<Snapshot["realm"]>;
 type PickRealm = {
-  parties: readonly (Pick<Realm["parties"][number], "id" | "kind"> & { insideTown?: CellId })[];
+  parties: readonly (Pick<Realm["parties"][number], "id" | "kind"> & { insideTown?: CellId; fieldWorking?: boolean })[];
   civilians: readonly Pick<Realm["civilians"][number], "id">[];
   residentGroups: readonly Pick<Realm["residentGroups"][number], "id">[];
   contacts: readonly Pick<Realm["contacts"][number], "key" | "live">[];

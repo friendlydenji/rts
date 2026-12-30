@@ -70,6 +70,17 @@ export function flagParts(c: string, off = 0): Part[] {
     part("box", c, 0.17 + off, 1.22, 0, 0.38, 0.25, 0.035),
   ];
 }
+
+export function tentParts(color: string): Part[] {
+  return [
+    part("box", "#877356", 0, 0.04, 0, 1.72, 0.08, 1.89),
+    part("box", "#ddc69d", -.42, .59, 0, 1.40, .07, 1.84, { rz: .92 }),
+    part("box", "#e8d6b4", .42, .59, 0, 1.40, .07, 1.84, { rz: -.92 }),
+    part("box", "#3b2d22", 0, .31, -.65, .65, .62, .035),
+    part("box", "#5e4430", 0, .52, .78, .065, 1.04, .065),
+    part("box", color, 0, .82, -.94, .31, .15, .035),
+  ];
+}
 // Models are shared so that a unit keeps the same array while its look is the
 // same, which lets the unit layer tell a move from a change of look.
 const models = new Map<string, readonly Part[]>();

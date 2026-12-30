@@ -5,7 +5,7 @@ import { roomOptions, RuleError } from "../sim/state";
 import { defaultMap, isPlayableMap, seatLimit } from "../mapdefs";
 import { loadMap, roomTerrain } from "./maps";
 
-const publicOrders = new Set(["claim", "start", "surrender", "advance"]);
+const publicOrders = new Set(["claim", "start", "placeCamp", "surrender", "advance"]);
 // A seat gets at most one view per interval. A request after a quiet interval is
 // answered at once; a burst is combined into the next scheduled delivery.
 const VIEW_INTERVAL_MS = 100;

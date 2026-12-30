@@ -4,11 +4,12 @@ import type { Pose } from "../render/port";
 import { arrange, convoyLoad, isCrowd, layout, signature, type Troops } from "./formation";
 import { Glide, traveled, type Pt } from "./glide";
 import { colors } from "./looks";
+import { canSelectParty } from "./selection";
 
 type Realm = NonNullable<Snapshot["realm"]>;
 type Party = Pick<Realm["parties"][number],
   "id" | "at" | "path" | "kind" | "people" | "types" | "stock" | "capacity"
-> & { insideTown?: number; formation?: Realm["parties"][number]["formation"]; hidden?: boolean };
+> & { insideTown?: number; formation?: Realm["parties"][number]["formation"]; hidden?: boolean; fieldWorking?: boolean };
 type Contact = Pick<Realm["contacts"][number], "key" | "at" | "live" | "types">;
 type MotionSnapshot = Pick<Snapshot, "time" | "you"> & {
   members: readonly Pick<Snapshot["members"][number], "id">[];
@@ -46,7 +47,7 @@ function partyOffsets(parties: readonly Party[]) {
   const groups = new Map<number, string[]>();
   const offsets = new Map<string, Pt>();
   for (const party of parties) {
-    if (party.insideTown !== undefined && party.kind !== "Civilians") continue;
+    if (!canSelectParty(party, true)) continue;
     const group = groups.get(party.at) ?? [];
     group.push(party.id);
     groups.set(party.at, group);
@@ -104,7 +105,7 @@ export class Motion {
     if (realm && snapshot) {
       const color = colors[snapshot.members.findIndex((member) => member.id === snapshot.you)];
       for (const party of realm.parties) {
-        if (party.insideTown !== undefined && party.kind !== "Civilians") continue;
+        if (!canSelectParty(party, true)) continue;
         wanted.set(party.id, {
           at: party.at, path: party.path, color, scale: 1, flag: true, own: true, live: true,
           offset: this.offsets.get(party.id) ?? centered,

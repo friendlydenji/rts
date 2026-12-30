@@ -21,7 +21,8 @@ function blow(game: GameState, a: Party, carry: number, surprise: boolean) {
   const power = combatPower(game, a.people) * (a.exhaustion > 30 ? 0.5 : 1);
   const strength =
     a.people.reduce((sum, person) => sum + ageStrength(game.year - person.cohort.born), 0) / a.people.length;
-  return Math.max(strength, power / 6) * (surprise ? CONCEALMENT.strike : 1) + carry;
+  const training = a.kind === "Civilians" ? 0.45 : 1;
+  return Math.max(strength, power / 6) * training * (surprise ? CONCEALMENT.strike : 1) + carry;
 }
 
 /** Every hidden enemy in reach strikes the instant `mover` arrives, before the six-second combat round. */
@@ -181,10 +182,12 @@ export function march(game: GameState) {
         game.note(p, `${a.name} arrived.`, a.at);
     }
     if (game.time % 10 === 0) {
-      const n = rationUnits(game, a.people) * 0.12,
-        short = a.stock.food < n || a.stock.water < n * 1.3;
-      a.stock.food = Math.max(0, a.stock.food - n);
-      a.stock.water = Math.max(0, a.stock.water - n * 1.3);
+      const n = rationUnits(game, a.people) * 0.12;
+      const workTown = (a.gathering || a.building !== undefined || a.farming !== undefined || a.harvestLoad) && a.town !== undefined ? game.villages.get(a.town) : undefined;
+      const supplies = workTown?.id === a.owner && !workTown.out ? workTown.stock : a.stock;
+      const short = supplies.food < n || supplies.water < n * 1.3;
+      supplies.food = Math.max(0, supplies.food - n);
+      supplies.water = Math.max(0, supplies.water - n * 1.3);
       a.exhaustion = short ? a.exhaustion + 10 : Math.max(0, a.exhaustion - 10);
       if (a.exhaustion >= 100) {
         dropUnsuppliedMember(a);
@@ -249,7 +252,7 @@ export function march(game: GameState) {
   }
   const losses = new Map<Party, number>();
   for (const a of game.parties) {
-    if (a.kind === "Convoy" || a.kind === "Civilians") continue;
+    if (a.kind === "Convoy" || (a.kind === "Civilians" && !(game.opts.fieldStart && a.mission === "Engage"))) continue;
     const far = ranged(game, a);
     const b = game.parties.find(
       (v) =>

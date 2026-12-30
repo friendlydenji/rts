@@ -1,3 +1,4 @@
+import { gatheringOrders } from "./gathering";
 import { survey } from "../systems/knowledge";
 import { freeStart, holdName, judge, resourcesAt } from "../founding";
 import { xy } from "../../world";
@@ -14,6 +15,7 @@ const handlers = new Map<string, OrderHandler>(
     ...settlementOrders,
     ...economyOrders,
     ...campaignOrders,
+    ...gatheringOrders,
   }),
 );
 export function action(
@@ -60,6 +62,8 @@ export function action(
     game.active && !game.ended && !realm.out,
     "Your realm cannot issue orders.",
   );
+  need(p.campPlaced !== false || ["campMove", "placeCamp", "surrender", "advance"].includes(c.op),
+    "Place your starting tent first.");
   const at = () => {
     const position = range(c.at, 0, game.world.tiles.length - 1);
     const { x, z } = xy(position);

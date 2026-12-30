@@ -1,6 +1,8 @@
 import { goodsOn, jobsOn, mapDef } from "../../src/mapdefs";
 import { selectUnits } from "../core/pick";
+import { canSelectParty } from "../core/selection";
 import type { Action, Snapshot } from "../../src/sim";
+import { RESOURCE_LABEL } from "../../src/world/resources";
 import {
   buildingCost,
   checkPlacement,
@@ -33,6 +35,7 @@ type Result = {
   replacements?: Record<string, string>;
 };
 type Mode =
+  | "camp"
   | "march"
   | "destination"
   | "catalog"
@@ -135,6 +138,9 @@ export class MapCommands {
   private snapshot?: Snapshot;
   private map!: World;
   private lastMarkup = "";
+  private count?: number;
+  private inspectedResource?: string;
+  private inspectedGranary?: number;
   private images = new Map(
     BUILDINGS.map((kind) => [kind, buildingImage(kind)]),
   );
@@ -165,7 +171,11 @@ export class MapCommands {
       }
       this.updateMarchSummary();
     });
-    panel.addEventListener("input", () => this.updateMarchSummary());
+    panel.addEventListener("input", (event) => {
+      const field = event.target as HTMLInputElement;
+      if (field.id === "work-count" && field.validity.valid) this.count = field.valueAsNumber;
+      this.updateMarchSummary();
+    });
   }
   update(snapshot: Snapshot | undefined, map: World) {
     this.snapshot = snapshot;
@@ -200,14 +210,40 @@ export class MapCommands {
     this.mode = "sow";
     this.render();
   }
-  openBuild() {
-    this.handle("build");
+  openBuild(kind?: Building) {
+    if (this.activeTown?.campPlaced === false) return;
+    if (kind) this.handle("buildkind", kind);
+    else this.handle("build");
   }
+
+  private get activeTown() {
+    return this.snapshot?.realm?.towns.find((town) => town.at === this.town);
+  }
+
+  private get selectedAdults() {
+    const realm = this.snapshot?.realm;
+    return this.ids.reduce((count, id) => {
+      if (id.startsWith("civil:")) return count + 1;
+      return count + (realm?.residentGroups.find(group => group.id === id)?.count ?? 0);
+    }, 0);
+  }
+
+  private workCount() {
+    const adults = this.selectedAdults;
+    return adults > 1 ? Math.min(adults, this.count ?? 4) : undefined;
+  }
+
+  private resource(id?: string, at?: number) {
+    const nodes = this.snapshot?.realm?.resourceNodes;
+    return id ? nodes?.find(node => node.id === id) : nodes?.find(node => node.at === at);
+  }
+
   private render() {
     const r = this.snapshot?.realm;
     if (!r) return;
     this.session.setForming(this.mode === "formation");
     this.session.setPlacing([
+      "camp",
       "destination",
       "building",
       "found",
@@ -229,7 +265,12 @@ export class MapCommands {
     );
     const field = (id: string, title: string, n: number, max = 999) =>
       `<label>${title}<input id="${id}" type="number" min="0" max="${max}" value="${n}"></label>`;
-    if (this.mode === "formation") {
+    if (this.mode === "camp") {
+      controls = '<strong>Starting tent</strong><span id="map-placement" role="status">Click open ground within three tiles of your founders.</span>';
+    } else if (town?.campPlaced === false) {
+      controls = '<strong>Founders</strong><span>Right-click open ground to move your founders. Scout for water, food, wood and scarce stone.</span>' +
+        this.button("camp", "Place starting tent");
+    } else if (this.mode === "formation") {
       controls = '<strong>Formation</strong><span>Hold the left mouse button and drag to set the front and facing.</span>' +
         (["line", "arc", "column"] as const).map(shape =>
           `<button data-map-action="shape" data-value="${shape}" aria-pressed="${shape === this.formation}">${shape[0].toUpperCase() + shape.slice(1)}</button>`).join("");
@@ -270,10 +311,17 @@ export class MapCommands {
     else if (this.ids.length) {
       const chosen = parties;
       const guerrilla = chosen.length > 0 && chosen.every((p) => p.guerrilla);
+      const adults = this.selectedAdults;
+      const groups = chosen.length;
+      const selected = [adults ? `${adults} residents` : "", groups ? `${groups} ${groups === 1 ? "formation" : "formations"}` : ""].filter(Boolean).join(" + ");
       controls =
-        `<b>${this.ids.length} ${this.ids.length === 1 ? "formation" : "formations"} selected</b>` +
+        `<b>${selected} selected</b>` +
+        (this.snapshot?.opts.fieldStart
+          ? '<span>Right-click a resource, field or construction site to work.</span>' +
+            (adults > 1 ? `<label class="work-count">Residents to send <input id="work-count" type="number" min="1" max="${adults}" value="${this.workCount()}" required></label>` : "")
+          : "") +
         (active
-          ? `<span>${this.escape(active.name)} · ${active.people} adults · ${this.escape(active.mission)} · ${active.hidden ? "hidden" : active.guerrilla ? "guerrilla" : "normal march"} · ${Math.floor(active.stock.food)} food · ${Math.floor(active.stock.water)} water</span>`
+          ? `<span>${this.escape(active.name)} · ${active.people} adults · ${this.escape(active.fieldWorking ? "Working" : active.mission)} · ${active.hidden ? "hidden" : active.guerrilla ? "guerrilla" : "normal march"} · ${Math.floor(active.stock.food)} food · ${Math.floor(active.stock.water)} water</span>`
           : "") +
         (chosen.length > 0 && mapDef(this.map.template).rules.guerrilla
           ? this.button("stance", guerrilla ? "Normal march" : "Guerrilla march", guerrilla ? "normal" : "guerrilla")
@@ -307,12 +355,24 @@ export class MapCommands {
     } else if (town) {
       controls =
         `<strong>${this.escape(town.name)}</strong><span>${town.population} residents · ${town.garrison} garrison · ${Math.floor(town.food)} food · ${Math.floor(town.water)} water</span>` +
+        (town.campPlaced === true ? `<span>${town.works.some(w => w.kind === "Granary" && w.progress === 1) ? "Granary receives food · Tent receives water, wood and stone" : "Starting tent receives all supplies"}</span>` : "") +
         this.button("march", "March") +
         this.button("build", "Build") +
         this.button("manage", "Manage town") +
         arriving
           .map((p) => this.button("arrival", p.name + " cargo", p.id))
           .join("");
+    }
+    const resource = this.resource(this.inspectedResource);
+    if (!this.mode && resource) {
+      const amount = resource.remaining <= 0 ? (resource.kind === "water" ? "Dry" : "Depleted")
+        : `${Math.ceil(resource.remaining * resource.capacity)} / ${resource.capacity} available`;
+      controls += `<p class="resource-inspection"><strong>${RESOURCE_LABEL[resource.kind]}</strong> · ${amount}</p>`;
+    }
+    if (!this.mode && this.inspectedGranary !== undefined && town?.works.some(work =>
+      work.at === this.inspectedGranary && work.kind === "Granary" && work.progress === 1,
+    )) {
+      controls += `<p class="resource-inspection"><strong>Granary</strong> · Food drop-off · ${Math.floor(town.food)} food in town stock</p>`;
     }
     const work = town?.works.find(work => work.progress < 1);
     if (work) {
@@ -322,6 +382,7 @@ export class MapCommands {
     if (r.command) controls += this.button("release", "Return to strategy");
     if (this.mode) controls += this.button("cancel", "Cancel");
     this.panel.dataset.mode = this.mode ?? "";
+    this.panel.dataset.foundersAt = town?.foundersAt === undefined ? "" : String(town.foundersAt);
     this.panel.setAttribute("aria-busy", String(this.pending));
     if (
       controls !== this.lastMarkup &&
@@ -443,15 +504,18 @@ export class MapCommands {
     this.mode = op === "build" ? "catalog" : (op as Mode);
     this.render();
   }
-  chooseTown(at: number) {
+  chooseTown(at: number, granary?: number) {
     this.ids = [];
+    this.count = undefined;
+    this.inspectedResource = undefined;
+    this.inspectedGranary = granary;
     this.town = at;
     this.point = undefined;
     this.session.select([], at);
     this.selectTown(at);
     this.render();
   }
-  left(at: number, id: string | undefined, shift: boolean) {
+  left(at: number, id: string | undefined, shift: boolean, town?: number, resource?: string) {
     if (
       !this.snapshot?.realm ||
       this.snapshot.ended ||
@@ -459,6 +523,16 @@ export class MapCommands {
     )
       return false;
     if (this.pending) return true;
+    if (this.mode === "camp") {
+      if (!this.campAllowed(at)) {
+        this.report("Choose open ground within three tiles of your founders.");
+        return true;
+      }
+      this.pending = true;
+      this.render();
+      this.send({ op: "placeCamp", at, town: this.town });
+      return true;
+    }
     if (this.mode === "sow" && this.sowOrder) {
       this.send({ ...this.sowOrder, at });
       this.cancel();
@@ -515,11 +589,31 @@ export class MapCommands {
       this.setUnits([id], shift);
       return true;
     }
+    const node = this.resource(resource);
+    if (node && this.activeTown?.campPlaced !== false) {
+      this.inspectedGranary = undefined;
+      this.inspectedResource = node.id;
+      this.render();
+      return true;
+    }
+    if (this.snapshot.opts.fieldStart) {
+      for (const owner of this.snapshot.realm.towns) {
+        const granary = owner.works.find(work => work.kind === "Granary" && work.progress === 1 &&
+          (work.at === at || (work.cells ?? footprint(work.kind, work.at)).includes(at)));
+        if (!granary) continue;
+        this.chooseTown(owner.at, granary.at);
+        return true;
+      }
+    }
+    if (town !== undefined && this.snapshot.opts.fieldStart) {
+      this.chooseTown(town);
+      return false;
+    }
 
     this.setUnits([], false);
     return false;
   }
-  right(at: number | undefined, enemy?: string) {
+  right(at: number | undefined, enemy?: string, resource?: string) {
     if (this.pending) return;
     if (this.mode === "march" || this.mode === "destination") {
       if (at === undefined) return;
@@ -536,13 +630,49 @@ export class MapCommands {
       this.cancel();
       return;
     }
-    if (at === undefined || !this.ids.length) return;
+    if (this.activeTown?.campPlaced === false) {
+      if (at !== undefined) {
+        this.session.select(this.ids, undefined, at);
+        this.send({ op: "campMove", at, town: this.town });
+      }
+      return;
+    }
+    if (!this.ids.length) return;
+    const direct = this.snapshot?.opts.fieldStart && at !== undefined && !enemy;
+    const towns = this.snapshot?.realm?.towns ?? [];
+    const work = direct && towns.flatMap(town => town.works).find(work =>
+      work.progress < 1 && (work.at === at || (work.cells ?? footprint(work.kind, work.at)).includes(at)),
+    );
+    const crop = direct && towns.some(town => town.crops.some(field => field.at === at));
+    const node = this.resource(resource, direct && !work && !crop ? at : undefined);
+    if (node) {
+      this.inspectedGranary = undefined;
+      this.inspectedResource = node.id;
+      this.point = node.at;
+      this.session.select(this.ids, undefined, node.at);
+      this.send({ op: "gather", ids: this.ids, node: node.id, n: this.workCount() });
+      this.render();
+      return;
+    }
+    if (at === undefined) return;
+    if (work) {
+      this.point = work.at;
+      this.session.select(this.ids, undefined, work.at);
+      this.send({ op: "workSite", ids: this.ids, at: work.at, n: this.workCount() });
+      return;
+    }
+    if (crop) {
+      this.point = at;
+      this.session.select(this.ids, undefined, at);
+      this.send({ op: "workField", ids: this.ids, at, n: this.workCount() });
+      return;
+    }
     this.point = at;
     this.session.select(this.ids, undefined, at);
     const available = this.ids.filter(
       (id) => {
         const party = this.snapshot?.realm?.parties.find((p) => p.id === id);
-        return party?.insideTown === undefined || party.kind === "Civilians";
+        return !party || canSelectParty(party, true);
       },
     );
     if (available.length)
@@ -562,6 +692,9 @@ export class MapCommands {
   get selectedFormation() { return this.ids.length === 1 ? this.ids[0] : undefined; }
   setUnits(ids: string[], shift: boolean) {
     this.cancel();
+    this.count = undefined;
+    this.inspectedResource = undefined;
+    this.inspectedGranary = undefined;
     this.ids = selectUnits(this.ids, ids, shift);
     const realm = this.snapshot?.realm;
     const source = this.ids[0];
@@ -639,9 +772,23 @@ export class MapCommands {
       ? result
       : { ...result, reason: "Builders cannot reach this site." };
   }
+  private campAllowed(at: number) {
+    const town = this.activeTown;
+    const founder = town?.foundersAt;
+    const ground = this.map.tiles.ground(at);
+    return town && founder !== undefined && dist(founder, at) <= 3 && this.map.tiles.depth[at] === 0 && land(this.map, at) &&
+      (ground === "meadow" || ground === "field") && (town.at === at || !this.occupied().has(at));
+  }
+
   hover(at: number | undefined, force = false) {
     if (!force && this.hoverAt === at) return;
     this.hoverAt = at;
+    if (this.mode === "camp") {
+      this.session.showPreview(at === undefined ? undefined : {
+        building: "Starting tent", at, cells: [at], allowed: Boolean(this.campAllowed(at)),
+      });
+      return;
+    }
     if (this.mode !== "building" || !this.building) {
       return;
     }
@@ -717,8 +864,10 @@ export class MapCommands {
       this.session.select(this.ids, undefined, this.point);
     }
     if (result.town !== undefined) {
+      const placedCamp = this.mode === "camp";
       this.cancel();
       this.chooseTown(result.town);
+      if (placedCamp) this.session.focus(result.town);
     }
     if (this.mode === "formation") this.mode = undefined;
     if (result.placed) {
