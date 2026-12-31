@@ -4,6 +4,7 @@ import {
 import { MATCH_MINUTES, MAP_SIZES } from "../../src/world";
 import type { World } from "../../src/world";
 import type { Snapshot } from "../../src/sim";
+import { constructionStatus } from "../core/onboarding";
 import {
   button,
   clock,
@@ -101,9 +102,11 @@ export function lobby(v: Snapshot, ui: PanelState) {
   return (
     '<div class="eyebrow">' +
     (v.opts.solo ? "Solo Dev Test" : "Campaign lobby") +
-    "</div><h2>Choose your land</h2>" +
+    (v.opts.fieldStart ? "</div><h2>Choose your arrival point</h2>" : "</div><h2>Choose your land</h2>") +
     (mapDef(world.template).rules.freeStart
-      ? "<p>Click open ground to place your fortress, or pick a landmark. It needs water and forest nearby, open ground around it, and 150 cells between lords.</p>" +
+      ? (v.opts.fieldStart
+          ? "<p>Pick a landmark or claim open ground near water and forest. Once your founders arrive, you can move and place their starting tent.</p>"
+          : "<p>Click open ground to place your fortress, or pick a landmark. It needs water and forest nearby, open ground around it, and 150 cells between lords.</p>") +
         (ui.landAt !== undefined ? "<p><strong>Spot chosen.</strong> Claim it to see what lies around it.</p>" : "") +
         (me.at !== undefined && me.reach
           ? `<p><strong>${h(me.hold ?? "Your fortress")}</strong>: water ${near(me.reach[0])}, forest ${near(me.reach[1])}, stone ${near(me.reach[2])}.${me.reach[2] < 0 ? " No stone near: walls will need convoys." : ""}</p>`
@@ -283,12 +286,10 @@ export function campaign(v: Snapshot, ui: PanelState) {
           ) + button("workshop", "Set production")
         : "") +
       entries(
-        r.works.map(
-          (w) =>
-            h(w.kind) +
-            " · " +
-            Math.floor(w.progress * 100) +
-            "%" +
+        r.works.map((w) => {
+          const status = constructionStatus(w, r);
+          return h(w.kind) + " · " + status.percent + "% · " + h(status.text) +
+            (status.blocked ? " " + button("workforce", "Assign work") : "") +
             (w.damage && Object.keys(w.damage).length
               ? " · " + Object.keys(w.damage).length + (w.mend ? " cells under repair" : " cells damaged")
               : "") +
@@ -297,8 +298,8 @@ export function campaign(v: Snapshot, ui: PanelState) {
                 Math.floor(w.stock.food) +
                 " / water " +
                 Math.floor(w.stock.water)
-              : ""),
-        ),
+              : "");
+        }),
       ) +
       (r.works.some((w) => w.damage && Object.keys(w.damage).length && !w.mend)
         ? button("repair", "Repair walls")

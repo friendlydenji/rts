@@ -1,5 +1,6 @@
 import { goodsOn, jobsOn, mapDef } from "../../src/mapdefs";
 import { selectUnits } from "../core/pick";
+import { constructionStatus } from "../core/onboarding";
 import { canSelectParty } from "../core/selection";
 import type { Action, Snapshot } from "../../src/sim";
 import { RESOURCE_LABEL } from "../../src/world/resources";
@@ -152,6 +153,7 @@ export class MapCommands {
     private report: (message: string) => void,
     private escape: (value: unknown) => string,
     private manage: (at: number) => void,
+    private assignWork: () => void,
   ) {
     panel.addEventListener("click", (e) => {
       const b = (e.target as HTMLElement).closest<HTMLButtonElement>(
@@ -376,8 +378,9 @@ export class MapCommands {
     }
     const work = town?.works.find(work => work.progress < 1);
     if (work) {
-      const progress = Math.floor(work.progress * 100);
-      controls += `<label class="construction-progress">${this.escape(work.kind)} · ${progress}% <progress value="${progress}" max="100"></progress></label>`;
+      const status = constructionStatus(work, town?.at === r.town ? r : undefined);
+      controls += `<div class="construction-progress"><label>${this.escape(work.kind)} · ${status.percent}% <progress value="${status.percent}" max="100"></progress></label><span>${this.escape(status.text)}</span>` +
+        (status.blocked ? this.button("workforce", "Assign work") : "") + "</div>";
     }
     if (r.command) controls += this.button("release", "Return to strategy");
     if (this.mode) controls += this.button("cancel", "Cancel");
@@ -434,6 +437,10 @@ export class MapCommands {
       };
   }
   private handle(op: string, value?: string) {
+    if (op === "workforce") {
+      this.assignWork();
+      return;
+    }
     const id = ["load", "unload", "settle"].includes(op)
       ? (this.cargoId ?? this.ids[0])
       : this.ids[0];

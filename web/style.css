@@ -428,7 +428,33 @@ main { height: calc(100dvh - 62px); }
 header nav, .setup-tabs { display: flex; gap: 5px; }
 .setup-tabs { margin: 16px 0; flex-wrap: wrap; }
 button[aria-pressed="true"] { background: #dcc08b; color: #271e15; border-color: #f2d59a; }
-#campaign-stock { font-variant-numeric: tabular-nums; font-size: 14px; }
+#campaign-stock {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+}
+#campaign-stock span, #campaign-stock button { white-space: nowrap; }
+#campaign-stock b { color: var(--gold); }
+#first-steps {
+  position: absolute;
+  top: 60px;
+  left: 16px;
+  max-width: min(290px, 45vw);
+  padding: 8px 12px;
+  color: var(--paper);
+  background: #302a20f2;
+  border: 1px solid #967848;
+  border-radius: 4px;
+  font-size: 14px;
+}
+#first-steps summary { cursor: pointer; font-weight: 700; }
+#first-steps ul { list-style: none; margin: 8px 0; padding: 0; }
+#first-steps li { margin: 3px 0; }
+#first-steps li span { display: inline-block; width: 1.2em; color: var(--gold); }
+.starter-actions { display: flex; flex-wrap: wrap; gap: 4px; }
 #rail {
   background: linear-gradient(132deg,#dec8a0,#b89a68);
   color: #2f271e;
@@ -472,5 +498,6 @@ body[data-screen="realm"] :is(#atlas,#maptools,#rts-command), body[data-screen="
 /* The explored-land chart covers the map only on the battlefield. */
 body[data-screen="realm"] #parchment { visibility: hidden !important; }
 
-#rts-command .construction-progress { display: inline-flex; align-items: center; gap: .45rem; margin: .45rem; }
+#rts-command .construction-progress { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; margin: .45rem; }
+#rts-command .construction-progress label { margin: 0; }
 #rts-command progress { width: 6rem; accent-color: #dfb773; }

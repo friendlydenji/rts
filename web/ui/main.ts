@@ -5,6 +5,7 @@ import { loadMap } from "./map-loader";
 import { Client, type Room } from "colyseus.js";
 import type { RenderPort } from "../render/port";
 import { qualityFromParam } from "../core/quality";
+import { adultsIn, firstSteps, starterOrders } from "../core/onboarding";
 import { Session } from "../core/session";
 import { MapCommands } from "./commands";
 import { YEAR, seasonAt, MAP_SIZES, climate } from "../../src/world";
@@ -63,6 +64,26 @@ function showScreen(next: typeof screen) {
   screen = next;
   render();
 }
+function showAssignments() {
+  tab = "People";
+  showScreen("realm");
+}
+el("#campaign-stock").addEventListener("click", (event) => {
+  if ((event.target as HTMLElement).closest("[data-action='workforce']")) showAssignments();
+});
+el("#first-steps").addEventListener("click", (event) => {
+  const action = (event.target as HTMLElement).closest<HTMLButtonElement>("button");
+  const realm = s?.realm;
+  if (!action || !realm) return;
+  if (action.dataset.action === "starter-jobs") {
+    action.disabled = true;
+    for (const order of starterOrders(realm)) send(order);
+  } else if (action.dataset.action === "first-granary") {
+    commands?.chooseTown(realm.town);
+    commands?.openBuild("Granary");
+    session?.focus(realm.town);
+  }
+});
 el("#battlefield").onclick = () => showScreen("battlefield");
 el("#realm-view").onclick = () => showScreen("realm");
 window.addEventListener("keydown", (e) => {
@@ -222,10 +243,26 @@ function render(refreshSetup = false) {
   stock.hidden = !live;
   const realm = s?.realm;
   if (live && realm) {
-    const goods = (["food", "water", "wood", "stone"] as const)
-      .map(good => `<span><b>${Math.floor(realm.stock[good])}</b> ${good}</span>`).join(" · ");
-    const markup = goods + ` · ${realm.population} residents`;
+    const resources = (["food", "water", "wood", "stone"] as const)
+      .map(good => `<span><b>${Math.floor(realm.stock[good])}</b> ${good}</span>`).join("");
+    const markup = resources + `<span><b>${realm.population}</b> residents</span>` +
+      button("workforce", `${adultsIn(realm.workforce, "Idle")} idle · Assign work`);
     if (stock.innerHTML !== markup) stock.innerHTML = markup;
+  }
+  const steps = live && realm ? firstSteps(realm) : [];
+  const granary = realm?.works.find(work => work.kind === "Granary");
+  const checklist = el("#first-steps");
+  const needsTent = realm?.towns.find(town => town.at === realm.town)?.campPlaced === false;
+  checklist.hidden = !live || screen !== "battlefield" || needsTent || granary?.progress === 1;
+  if (!checklist.hidden && realm) {
+    const done = steps.filter(step => step.done).length;
+    el("#first-steps summary").textContent = `First steps · ${done} / ${steps.length}`;
+    const markup = '<ul>' + steps.map(step => `<li><span aria-label="${step.done ? "Done" : "To do"}">${step.done ? "✓" : "○"}</span> ${step.label}</li>`).join("") +
+      '</ul><div class="starter-actions">' +
+      (starterOrders(realm).length ? button("starter-jobs", "Assign suggested jobs") : "") +
+      (!granary && commands ? button("first-granary", "Place granary") : "") + "</div>";
+    const content = el("#first-steps-content");
+    if (content.innerHTML !== markup) content.innerHTML = markup;
   }
   const preserve = sig === signature;
   const existing = preserve
@@ -419,6 +456,10 @@ el("#panel").addEventListener("click", async (e) => {
     return;
   }
   const op = b.dataset.action!;
+  if (op === "workforce") {
+    showAssignments();
+    return;
+  }
   if ((op === "nextPage" || op === "prevPage") && s?.realm) {
     room?.send("register", s.realm.page + (op === "nextPage" ? 1 : -1));
     return;
@@ -546,6 +587,7 @@ export async function startClient(createRenderer: (element: HTMLElement) => Rend
         toast,
         h,
         () => showScreen("realm"),
+        showAssignments,
       )
     : undefined;
   if (session) {

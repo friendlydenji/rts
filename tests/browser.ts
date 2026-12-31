@@ -104,7 +104,7 @@ async function checkCampaign() {
   await a.mouse.click(...screen(6, -2));
   await a.getByText("Construction queued.").waitFor();
   await a.locator("#realm-view").click();
-  await a.locator("#panel").getByText("Granary · 0%", { exact: true }).waitFor();
+  await a.locator("#panel").getByText("Granary · 0% · No builders assigned · Out of wood and stone").waitFor();
   await a.locator("#battlefield").click();
   await a.locator('[data-map-action="cancel"]').click();
   await a.locator('[data-map-action="march"]').click();
@@ -178,7 +178,6 @@ async function checkCampaign() {
   await b.mouse.click(...birchScreen(8), {button: "right"});
   await b.getByText("Movement order accepted.").waitFor();
   await b.locator("#realm-view").click();
-  landscape.dispose();
   await b.locator('[data-tab="Reports"]').click();
   b.on("dialog", (d) => d.accept());
   await b.locator('[data-action="surrender"]').click();
@@ -187,7 +186,7 @@ async function checkCampaign() {
   await a.close();
   await b.close();
   const solo = await browser.newPage({
-    viewport: { width: 1100, height: 760 },
+    viewport: { width: 1280, height: 720 },
   });
   solo.on("pageerror", (e) => errors.push(e.message));
   await solo.goto(url.href);
@@ -200,14 +199,33 @@ async function checkCampaign() {
   await solo.locator('[data-action="claim"]').click();
   await solo.getByText("Settler · Kumagaya", { exact: true }).waitFor();
   await solo.locator('[data-action="start"]').click();
+  const first = solo.locator("#first-steps");
+  await first.getByText("First steps · 0 / 4").waitFor();
+  if (process.env.FIRST_STEPS_PREVIEW)
+    await solo.screenshot({ path: process.env.FIRST_STEPS_PREVIEW });
+  await solo.locator("#campaign-stock").getByRole("button", { name: "24 idle · Assign work" }).click();
+  await solo.getByText("Work assignments").waitFor();
+  await solo.locator("#battlefield").click();
+  await first.getByRole("button", { name: "Assign suggested jobs" }).click();
+  await first.getByRole("button", { name: "Assign suggested jobs" }).waitFor({ state: "detached" });
+  await first.getByRole("button", { name: "Place granary" }).click();
+  const cursor = await solo.locator("#map canvas").boundingBox();
+  assert.ok(cursor);
+  const soloCamera = new PerspectiveCamera(strategyFov, cursor.width / cursor.height, 0.1, 3500);
+  soloCamera.position.copy(target).add(focusOffset());
+  soloCamera.lookAt(target);
+  soloCamera.updateMatrixWorld();
+  const spot = landscape.point(x + 6, z - 2).project(soloCamera);
+  const granaryPoint = [cursor.x + (spot.x + 1) * cursor.width / 2, cursor.y + (1 - spot.y) * cursor.height / 2] as const;
+  await solo.mouse.move(...granaryPoint);
+  await solo.locator("#map-placement").filter({ hasText: "6 wood" }).waitFor();
+  await solo.mouse.click(...granaryPoint);
+  await solo.getByText("Construction queued.").waitFor();
   await solo.locator("#realm-view").click();
-  for (const job of ["Forager", "Water carrier"]) {
-    await solo.locator("#to").selectOption(job);
-    await solo.locator("#count").fill("4");
-    await solo.locator('[data-action="assign"]').click();
+  for (const [job, count] of [["Forager", 4], ["Water carrier", 4], ["Builder", 2]]) {
     await solo
       .locator(".entry")
-      .filter({ hasText: job + " · 4" })
+      .filter({ hasText: job + " · " + count })
       .first()
       .waitFor();
   }
@@ -221,6 +239,11 @@ async function checkCampaign() {
   await solo
     .getByText("Age 25 · 24 civilian / 0 troops", { exact: true })
     .waitFor();
+  await solo.locator('[data-tab="Production"]').click();
+  await solo.getByText("Granary · 100% · Complete").waitFor();
+  await solo.locator("#battlefield").click();
+  await first.waitFor({ state: "hidden" });
+  landscape.dispose();
   await solo.close();
   assert.deepEqual(errors, []);
   console.log(
