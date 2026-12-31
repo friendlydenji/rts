@@ -38,7 +38,12 @@ function selected(game: GameState, realm: Realm, c: Action) {
     }
   }
   const count = c.n === undefined ? people.size : range(c.n, 1, Math.max(1, people.size));
-  const workers = [...people].sort(([a], [b]) => Number(!!a.gathering) - Number(!!b.gathering)).slice(0, count);
+  const priority = (person: Person) => {
+    if (person.job === "Idle") return 0;
+    const hasFieldOrder = person.gathering || person.building !== undefined || person.farming !== undefined;
+    return hasFieldOrder ? 2 : 1;
+  };
+  const workers = [...people].sort(([a], [b]) => priority(a) - priority(b)).slice(0, count);
   return { people: workers, parties };
 }
 

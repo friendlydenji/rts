@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Game } from "../src/sim";
-import { emptyStock, dist, neighbors, route } from "../src/world";
-import { cliff } from "../src/settlement";
+import { cell, emptyStock, dist, neighbors, route, xy } from "../src/world";
+import { checkPlacement, cliff } from "../src/settlement";
+import { occupiedCells } from "../src/sim/systems/territory";
 import { economy } from "../src/sim/systems/economy";
 import { gatherAt, partyEffort } from "../src/sim/systems/gathering";
 import { resourcesNear, takeResource, resourceAmount } from "../src/sim/systems/resources";
@@ -91,4 +92,47 @@ test("founders move before building a camp, assign workers directly, and physica
   assert.ok(resourceAmount(game, forest) > 0);
   assert.equal(gatherAt(game, town, worker, worker.gathering, 1, Infinity), false);
   assert.equal(worker.gathering.depleted, true);
+});
+
+test("successive map orders split idle adults and deliver enough supplies to build a Granary", () => {
+  const game = new Game(
+    { seed: 76392, template: "akitsu", population: 24, solo: true, fieldStart: true },
+    () => 0.5,
+  );
+  const town = game.add("A", "A");
+  game.action("A", { op: "claim", site: 8 });
+  game.action("A", { op: "start" });
+  const home = game.home(town);
+  game.action("A", { op: "placeCamp", at: home });
+  const view = game.view("A").realm!;
+  const group = view.residentGroups.find(group => group.at === home);
+  assert.ok(group);
+
+  const { x, z } = xy(home);
+  const occupied = occupiedCells(game);
+  const buildingSite = [[6, 0], [-6, 0], [0, 6], [0, -6]]
+    .map(([dx, dz]) => cell(x + dx, z + dz))
+    .find(at => !checkPlacement(game.world, home, "Granary", at, undefined, occupied).reason);
+  assert.ok(buildingSite !== undefined);
+  game.action("A", { op: "place", kind: "Granary", at: buildingSite });
+  const granary = town.works[0];
+  assert.equal(granary.progress, 0);
+  const initialBuilders = town.people.slice(0, 4);
+  game.action("A", { op: "workSite", ids: [group.id], n: 4, at: buildingSite });
+  assert.ok(initialBuilders.every(person => person.job === "Builder"));
+
+  for (const [kind, count] of [["wood", 2], ["stone", 2], ["forage", 3], ["water", 3]] as const) {
+    const node = view.resourceNodes
+      .filter(node => node.kind === kind && node.remaining > 0)
+      .sort((a, b) => dist(home, a.access) - dist(home, b.access))
+      .find(node => route(game.world, home, node.access, { blocked: at => cliff(game.world, at) }));
+    assert.ok(node, `expected a reachable ${kind} point in sight`);
+    game.action("A", { op: "gather", ids: [group.id], n: count, node: node.id });
+  }
+  assert.equal(town.people.filter(person => person.job === "Builder").length, 4);
+  assert.ok(initialBuilders.every(person => person.job === "Builder"));
+  assert.equal(town.stock.stone, 0);
+  assert.equal(town.stock.wood, 0);
+  for (let tick = 0; tick < 180 && granary.progress < 1; tick++) game.tick();
+  assert.equal(granary.progress, 1);
 });
