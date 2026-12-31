@@ -60,7 +60,10 @@ export function constructionStatus(
     const missing = [];
     if (wood && realm.stock.wood <= 0) missing.push("wood");
     if (stone && realm.stock.stone <= 0) missing.push("stone");
-    if (missing.length) problems.push("Out of " + missing.join(" and "));
+    if (missing.length) {
+      const gathering = missing.every(good => adultsIn(realm.workforce, good === "wood" ? "Woodcutter" : "Mason"));
+      problems.push("Out of " + missing.join(" and ") + (gathering ? " · workers are fetching it" : ""));
+    }
   }
   return {
     percent,

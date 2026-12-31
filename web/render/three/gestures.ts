@@ -62,7 +62,6 @@ export class Gestures {
     shift: boolean;
   };
   private lastClick?: { x: number; y: number; time: number };
-  private clickTimer?: number;
   constructor(private readonly host: GestureHost) {
     const canvas = host.canvas;
     canvas.addEventListener("contextmenu", (e) => e.preventDefault());
@@ -165,7 +164,6 @@ export class Gestures {
           now - previous.time <= 300 &&
           Math.hypot(e.clientX - previous.x, e.clientY - previous.y) <= 6;
         if (double) {
-          window.clearTimeout(this.clickTimer);
           this.lastClick = undefined;
         }
         if (e.altKey && e.button === 0)
@@ -254,36 +252,16 @@ export class Gestures {
         y = e.clientY,
         at = host.at(x, y);
       if (g.button === 2) {
-        if (this.lastClick) {
-          const last = this.lastClick;
-          this.lastClick = undefined;
-          window.clearTimeout(this.clickTimer);
-          const previous = host.at(last.x, last.y);
-          if (previous !== undefined) host.left(previous, last.x, last.y, false);
-        }
+        this.lastClick = undefined;
         host.right(at, x, y);
         return;
       }
       if (at === undefined) return;
-      const click = () => {
-        this.lastClick = undefined;
-        host.left(at, x, y, g.shift);
-      };
-      if (host.placing() || host.commanding() || g.shift || !host.playing())
-        click();
-      else {
-        if (this.lastClick) {
-          window.clearTimeout(this.clickTimer);
-          host.left(
-            host.at(this.lastClick.x, this.lastClick.y) ?? at,
-            this.lastClick.x,
-            this.lastClick.y,
-            false,
-          );
-        }
-        this.lastClick = { x, y, time: performance.now() };
-        this.clickTimer = window.setTimeout(click, 300);
-      }
+      host.left(at, x, y, g.shift);
+      // Select at once; remember the press so a second one can still center or pan.
+      this.lastClick = host.placing() || host.commanding() || g.shift || !host.playing()
+        ? undefined
+        : { x, y, time: performance.now() };
     });
     canvas.addEventListener("pointercancel", () => this.cancel());
     canvas.addEventListener("lostpointercapture", () => {
@@ -302,7 +280,6 @@ export class Gestures {
       host.canvas.releasePointerCapture(drag.id);
     host.box.style.display = "none";
     this.lastClick = undefined;
-    window.clearTimeout(this.clickTimer);
     host.controls.mouseButtons.LEFT = null as unknown as T.MOUSE;
   }
 }

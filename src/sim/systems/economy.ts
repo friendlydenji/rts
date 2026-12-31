@@ -99,7 +99,9 @@ export function economy(game: GameState, p: Realm) {
       )
     ) {
       if (game.opts.fieldStart) {
-        if (!v.gathering || (!v.gathering.node && !v.gathering.load && !v.gathering.depleted)) assignSource(game, p, v);
+        // A source the game picked is replaced when it runs dry; player orders stay put.
+        const retry = v.gathering?.auto && v.gathering.depleted && !v.gathering.load && game.time % 10 === 0;
+        if (!v.gathering || retry || (!v.gathering.node && !v.gathering.load && !v.gathering.depleted)) assignSource(game, p, v);
         working = v.gathering ? gatherAt(game, p, v, v.gathering, e, cap) : false;
       } else {
         if (v.job === "Fisher")

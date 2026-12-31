@@ -43,7 +43,7 @@ export type Person = {
   /** Forest cell this woodcutter works, on maps where forest wears out. */
   cut?: number;
 };
-export type Gathering = {
+export type Gathering = { /** Source picked by the game, not the player. */ auto?: boolean;
   node: string;
   load?: { kind: ResourceKind; amount: number };
   depleted?: boolean;

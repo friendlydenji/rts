@@ -136,3 +136,14 @@ test("successive map orders split idle adults and deliver enough supplies to bui
   for (let tick = 0; tick < 180 && granary.progress < 1; tick++) game.tick();
   assert.equal(granary.progress, 1);
 });
+
+test("a worker the game assigned finds water again after the source runs dry", () => {
+  const game = new Game({ seed: 76392, template: "akitsu", population: 24, solo: true, fieldStart: true });
+  const town = game.add("A", "A");
+  game.action("A", { op: "claim", site: 0 });
+  game.action("A", { op: "start" });
+  game.action("A", { op: "placeCamp", at: game.home(town) });
+  game.action("A", { op: "assign", from: "Idle", to: "Water carrier", n: 4 });
+  for (let second = 0; second < 600; second++) game.tick();
+  assert.ok(town.stock.water > 0);
+});

@@ -155,6 +155,8 @@ export class MapCommands {
     private manage: (at: number) => void,
     private assignWork: () => void,
   ) {
+    for (const type of ["keydown", "keyup"] as const)
+      window.addEventListener(type, (e) => (this.shiftHeld = e.shiftKey));
     panel.addEventListener("click", (e) => {
       const b = (e.target as HTMLElement).closest<HTMLButtonElement>(
         "[data-map-action]",
@@ -852,6 +854,7 @@ export class MapCommands {
     this.session.showPreview();
     this.render();
   }
+  private shiftHeld = false;
   result(result: Result) {
     this.pending = false;
     if (result.rejected) {
@@ -878,10 +881,10 @@ export class MapCommands {
     }
     if (this.mode === "formation") this.mode = undefined;
     if (result.placed) {
-      this.mode = "catalog";
-      this.building = undefined;
       this.wallStart = undefined;
-      this.session.showPreview();
+      // Shift keeps the same building armed; otherwise placement closes.
+      if (this.shiftHeld) this.session.showPreview();
+      else this.cancel();
     }
     this.render();
   }

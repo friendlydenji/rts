@@ -26,7 +26,9 @@ export function assignSource(game: GameState, town: Realm, person: Person) {
     .find(site => route(game.world, person.at, site.access, {
       blocked: cell => game.barriers.has(cell) || cliff(game.world, cell),
     }));
-  person.gathering = node ? { node: node.id, load: person.gathering?.load } : { node: "", depleted: true };
+  person.gathering = node
+    ? { node: node.id, load: person.gathering?.load, auto: true }
+    : { node: "", depleted: true, auto: true, load: person.gathering?.load };
 }
 
 export function gatherAt(
@@ -36,7 +38,7 @@ export function gatherAt(
   const markEmpty = () => {
     if (task.depleted) return;
     task.depleted = true;
-    if (node) game.note(town, "Gathering point empty. Choose another resource point.", node.at);
+    if (node && !task.auto) game.note(town, "Gathering point empty. Choose another resource point.", node.at);
   };
   if (task.node && (!node || resourceAmount(game, node) <= 0)) markEmpty();
   if (task.load) {

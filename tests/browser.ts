@@ -106,7 +106,6 @@ async function checkCampaign() {
   await a.locator("#realm-view").click();
   await a.locator("#panel").getByText("Granary · 0% · No builders assigned · Out of wood and stone").waitFor();
   await a.locator("#battlefield").click();
-  await a.locator('[data-map-action="cancel"]').click();
   await a.locator('[data-map-action="march"]').click();
   await a.locator("#march-kind").selectOption("Civilians");
   await a.locator("#march-number").fill("4");
