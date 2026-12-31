@@ -8,7 +8,8 @@ import { qualityFromParam } from "../core/quality";
 import { adultsIn, firstSteps, starterOrders } from "../core/onboarding";
 import { Session } from "../core/session";
 import { MapCommands } from "./commands";
-import { YEAR, seasonAt, MAP_SIZES, climate } from "../../src/world";
+import { pressCardKey } from "./card";
+import { cell, YEAR, seasonAt, MAP_SIZES, climate } from "../../src/world";
 import { RESOURCE_LABEL } from "../../src/world/resources";
 import { mapDef, mapTitle } from "../../src/mapdefs";
 import { mapDimensions } from "../../src/world/transfer";
@@ -55,6 +56,7 @@ let screen: "battlefield" | "realm" = "battlefield";
 let setup: "create" | "join" | "solo" = "create";
 const mapChart = new Minimap(el<HTMLCanvasElement>("#minimap"), (at) =>
   session?.panTo(at),
+  el("#minimap-expand"),
 );
 function drawChart() {
   if (s?.realm && screen === "battlefield" && session)
@@ -90,6 +92,20 @@ window.addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || el<HTMLDialogElement>("#manual").open) return;
   if (screen === "realm") showScreen("battlefield");
   else commands?.cancel();
+});
+window.addEventListener("keydown", (e) => {
+  if (screen !== "battlefield" || el<HTMLDialogElement>("#manual").open) return;
+  const move = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, number[]>)[e.key];
+  if (!move) return pressCardKey(e);
+  if (!session || !s?.realm || (e.target as HTMLElement).closest?.("input, select, textarea")) return;
+  const corners = session.chartCorners();
+  if (!corners.length) return;
+  e.preventDefault();
+  const xs = corners.map(c => c.x), zs = corners.map(c => c.z);
+  const step = (Math.max(...xs) - Math.min(...xs)) * 0.12;
+  const next = (values: number[], delta: number, size: number) =>
+    Math.max(0, Math.min(size - 1, Math.round(values.reduce((a, b) => a + b, 0) / values.length + delta * step)));
+  session.panTo(cell(next(xs, move[0], world.width), next(zs, move[1], world.height)));
 });
 el("#overview").onclick = () => session?.overview();
 el("#guide").onclick = () => el<HTMLDialogElement>("#manual").showModal();

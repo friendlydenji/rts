@@ -47,7 +47,7 @@ test("primary picking distinguishes a town, open ground and a click off the map"
   assert.deepEqual(townsAt([{ ...towns[0], region: [field] }], nearHome), []);
 });
 
-test("shift-click adds or toggles a unit and box selection retains eligible residents", () => {
+test("shift-click adds or toggles a unit and a box that catches troops takes only them", () => {
   const port = new RecordingPort();
   const shiftClick = (old: string[], id: string) => {
     port.pickResult = { ground: home, units: units(id), towns: [home] };
@@ -57,5 +57,5 @@ test("shift-click adds or toggles a unit and box selection retains eligible resi
   assert.deepEqual(shiftClick(["company"], "civil:worker"), ["company", "civil:worker"]);
   assert.deepEqual(shiftClick(["company", "civil:worker"], "company"), ["civil:worker"]);
   port.pickResult = { towns: [home], units: units("company", "garrison", "settlers", "residents", "enemy") };
-  assert.deepEqual(boxUnits(port.pick(...cursor), realm), ["company", "settlers", "residents"]);
+  assert.deepEqual(boxUnits(port.pick(...cursor), realm), ["company"]);
 });

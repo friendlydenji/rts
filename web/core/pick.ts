@@ -48,7 +48,11 @@ export function secondaryPick(pick: PickResult, realm?: PickRealm | null) {
 export function boxUnits(pick: PickResult, realm?: PickRealm | null): UnitId[] {
   if (!realm) return [];
   const own = ownIds(realm, true);
-  return pick.units.filter(({ id }) => own.has(id)).map(({ id }) => id);
+  const ids = pick.units.filter(({ id }) => own.has(id)).map(({ id }) => id);
+  // As in most RTS games, a box that catches troops takes only the troops.
+  const troops = new Set(realm.parties.filter(party => party.kind === "Army" || party.kind === "Vessel").map(party => party.id));
+  const armed = ids.filter(id => troops.has(id));
+  return armed.length ? armed : ids;
 }
 
 export function selectUnits(previous: readonly UnitId[], picked: readonly UnitId[], shift: boolean) {

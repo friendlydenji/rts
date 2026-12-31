@@ -964,6 +964,8 @@ export class ThreeRenderer implements RenderPort {
   showPreview(view?: PreviewView) {
     if (this.previewView === view) return;
     this.previewView = view;
+    for (const item of this.preview.children)
+      if (item instanceof T.InstancedMesh) item.dispose();
     this.preview.clear();
     this.previewMaterials.forEach((m) => m.dispose());
     this.previewMaterials = [];
@@ -989,6 +991,8 @@ export class ThreeRenderer implements RenderPort {
     if (kind !== "Walls") {
       const start = this.preview.children.length;
       this.build.hut(this.preview, this.pos(at), "#956447", kind);
+      // Models are queued for the next world draw; keep the ghost's in the preview.
+      this.build.models.flush(this.preview);
       for (const item of this.preview.children.slice(start))
         if (item instanceof T.Mesh) {
           const material = new T.MeshStandardMaterial({

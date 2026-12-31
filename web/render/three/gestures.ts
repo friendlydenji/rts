@@ -46,7 +46,7 @@ export type GestureHost = {
 
 /**
  * Mouse and wheel handling for the map: wheel zoom toward the cursor, middle or
- * double-click-and-hold panning, a cursor held at the edge of the map pushing
+ * panning, double-click centering, a cursor held at the edge of the map pushing
  * the view, Alt-drag rotation, box selection, and left and right clicks that
  * become orders. While the parchment chart covers the map a click flies to
  * that place instead. Touch input is left to OrbitControls.
@@ -58,6 +58,7 @@ export class Gestures {
     x: number;
     y: number;
     pan: boolean;
+    center: boolean;
     moved: boolean;
     shift: boolean;
   };
@@ -173,7 +174,8 @@ export class Gestures {
           button: e.button,
           x: e.clientX,
           y: e.clientY,
-          pan: e.button === 1 || Boolean(double),
+          pan: e.button === 1,
+          center: Boolean(double),
           moved: false,
           shift: e.shiftKey,
         };
@@ -200,7 +202,7 @@ export class Gestures {
         g.x = e.clientX;
         g.y = e.clientY;
       } else if (
-        g.button === 0 &&
+        g.button !== 1 &&
         !e.altKey &&
         !host.placing() &&
         !host.commanding()
@@ -208,7 +210,7 @@ export class Gestures {
         const r = canvas.getBoundingClientRect(),
           style = host.box.style;
         style.display = "block";
-        if (host.forming()) {
+        if (host.forming() || g.button === 2) {
           const dx = e.clientX - g.x, dy = e.clientY - g.y;
           style.left = g.x - r.left + "px";
           style.top = g.y - r.top + "px";
@@ -232,15 +234,22 @@ export class Gestures {
       host.box.style.display = "none";
       const rotating = host.controls.mouseButtons.LEFT === T.MOUSE.ROTATE;
       host.controls.mouseButtons.LEFT = null as unknown as T.MOUSE;
-      if (g.pan) {
-        if (!g.moved && g.button === 0) {
-          const p = host.rayAt(e.clientX, e.clientY);
-          if (p) host.translate(p.sub(host.controls.target));
-        }
+      if (g.pan) return;
+      // A second click in place centers there; a second press that drags selects.
+      if (g.center && !g.moved) {
+        const p = host.rayAt(e.clientX, e.clientY);
+        if (p) host.translate(p.sub(host.controls.target));
         return;
       }
       if (rotating || g.button === 1) return;
-      if (g.moved) {
+      // Right-drag draws the front; a short slip still counts as a right click.
+      if (g.button === 2 && !host.placing() && !host.commanding() &&
+          Math.hypot(e.clientX - g.x, e.clientY - g.y) > 24) {
+        const from = host.at(g.x, g.y), to = host.at(e.clientX, e.clientY);
+        if (from !== undefined && to !== undefined && from !== to) host.form(from, to);
+        return;
+      }
+      if (g.moved && g.button === 0) {
         if (g.button === 0 && host.forming()) {
           const from = host.at(g.x, g.y), to = host.at(e.clientX, e.clientY);
           if (from !== undefined && to !== undefined && from !== to) host.form(from, to);

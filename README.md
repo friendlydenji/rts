@@ -18,6 +18,8 @@ Open [the game on this computer](http://127.0.0.1:2574). To host on your LAN, st
 
 1. Enter a name, choose starting population and victory condition. The available map is Akitsu Isles, with fixed dimensions and up to eight seats. Development mode also permits a custom seed. Select **Create room**, then share the room code with players using **Join room**.
 2. Each player claims a distinct arrival site. After the host selects **Begin campaign**, right-click to move the founders. Choose **Place starting tent** and click open land near the group.
+Command card: the bottom-right buttons answer to `QWER`, `ASDF`, `ZXCV` by position; arrow keys move the camera.\n\nMarch: press `W` and left-click a destination (**Customize** sets the load). Right-drag with units selected draws their front. While placing an order, left-click confirms and right-click cancels. A drag box that catches troops selects only troops.
+
 3. Select workers or formations and right-click a resource marker. Send groups to fresh water, wild food or fish, wood, and stone. Deliveries go to the tent at first. Scout for stone and reassign groups when their source is empty. Use **Realm → Production** to sow a field, then right-click the field with units selected to work it.
 4. In **Battlefield**, click the settlement and choose **Build**. Select adults and right-click the construction site. A completed Granary receives food and crop deliveries. Place a smithy to make arms and barracks to train recruits. Choose **March**, select people and supplies, then right-click a reachable destination.
 
@@ -35,7 +37,7 @@ After an unexpected disconnection, open the same server in the original tab and 
 | Gather or work | Right-click a resource marker, unfinished construction, or sown field with units selected. |
 | Detach a wing | Select one army, choose **Split**, then give the selected wing a destination. |
 | Place a building | Select a town, choose **Build**, then a building card. Move the preview and left-click to place. For a wall, click the start and end. Right-click or press **Esc** to cancel. |
-| Pan | Click once, then hold the second left press and drag. Middle-drag also pans. |
+| Pan | Middle-drag, arrow keys, or hold the cursor at a screen edge. |
 | Adjust the camera | Scroll to zoom toward the pointer. Double-click to center on the pointer. Alt-drag to orbit. **Center** returns to your town and **Whole map** fits the board. |
 | Command one formation in battle | Select **Take Command** during a major engagement or siege. Other formations continue their orders. |
 

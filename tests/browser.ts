@@ -107,11 +107,12 @@ async function checkCampaign() {
   await a.locator("#panel").getByText("Granary · 0% · No builders assigned · Out of wood and stone").waitFor();
   await a.locator("#battlefield").click();
   await a.locator('[data-map-action="march"]').click();
+  await a.locator('[data-map-action="customize"]').click();
   await a.locator("#march-kind").selectOption("Civilians");
   await a.locator("#march-number").fill("4");
   await a.mouse.click(...screen(9, 0));
   await a.locator("#march-number").waitFor();
-  await a.mouse.click(...screen(9, 0), { button: "right" });
+  await a.mouse.click(...screen(9, 0));
   await a.locator("#rts-command").getByText("1 formation selected").waitFor();
   await a.locator('[data-map-action="found"]').waitFor();
   const townPoint = screen(0, 0), formationPoint = screen(9, 0);

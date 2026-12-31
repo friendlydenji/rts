@@ -26,7 +26,8 @@
         aria-label="Interactive three-dimensional campaign map"
       ></div>
       <div id="rail"><div id="panel"></div></div>
-      <canvas id="minimap" width="240" height="240" aria-label="Campaign minimap. Click or drag to move the camera." hidden></canvas>
+      <canvas id="minimap" width="480" height="480" aria-label="Campaign minimap. Click to move the camera. Scroll to zoom, then drag to slide." hidden></canvas>
+      <button id="minimap-expand" aria-label="Enlarge minimap">⤢</button>
       <aside id="atlas"></aside>
       <details id="first-steps" open hidden>
         <summary>First steps</summary>
@@ -35,7 +36,7 @@
       <div id="maptools">
         <button id="home" title="Center map">⌖ Center</button
         ><button id="overview">Whole map</button
-        ><span>Drag to select · Cursor at a screen edge, or double-click and hold, to pan</span>
+        ><span>Drag to select · Cursor at a screen edge, middle-drag, or arrow keys to pan</span>
       </div>
       <section id="rts-command" aria-label="Map commands" hidden></section>
       <output id="resource-hover" hidden></output>

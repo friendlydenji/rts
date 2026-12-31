@@ -13,29 +13,80 @@ export class Minimap {
   constructor(
     private canvas: HTMLCanvasElement,
     move: (at: number) => void,
+    private expand?: HTMLElement,
   ) {
     this.size = canvas.width;
-    const movePointer = (event: PointerEvent) => {
+    let press: { x: number; y: number; dragged: boolean } | undefined;
+    const jump = (event: MouseEvent) => {
       if (!this.world) return;
-      const bounds = canvas.getBoundingClientRect();
       const { width, height } = this.world;
+      const p = this.point(event);
       const tile = (value: number, extent: number) =>
         Math.max(0, Math.min(extent - 1, Math.floor(value * extent)));
-      move(
-        cell(
-          tile((event.clientX - bounds.left - canvas.clientLeft) / canvas.clientWidth, width),
-          tile((event.clientY - bounds.top - canvas.clientTop) / canvas.clientHeight, height),
-        ),
-      );
+      move(cell(
+        tile((p.x + this.ox) / this.zoom / canvas.width, width),
+        tile((p.y + this.oy) / this.zoom / canvas.height, height),
+      ));
     };
     canvas.addEventListener("pointerdown", (event) => {
       if (event.button !== 0) return;
       canvas.setPointerCapture(event.pointerId);
-      movePointer(event);
+      press = { x: event.clientX, y: event.clientY, dragged: false };
     });
     canvas.addEventListener("pointermove", (event) => {
-      if (canvas.hasPointerCapture(event.pointerId)) movePointer(event);
+      if (!press || !canvas.hasPointerCapture(event.pointerId)) return;
+      const dx = event.clientX - press.x, dy = event.clientY - press.y;
+      if (!press.dragged && Math.hypot(dx, dy) < 4) return;
+      press.dragged = true;
+      // Zoomed in, a drag slides the chart; at full view it steers the camera.
+      if (this.zoom === 1) return jump(event);
+      const k = canvas.width / canvas.clientWidth;
+      this.view(this.zoom, this.ox - dx * k, this.oy - dy * k);
+      press.x = event.clientX;
+      press.y = event.clientY;
     });
+    canvas.addEventListener("pointerup", (event) => {
+      if (press && !press.dragged) jump(event);
+      press = undefined;
+    });
+    canvas.addEventListener("pointercancel", () => (press = undefined));
+    // Wheel and Ctrl+wheel both zoom the chart, not the page, around the cursor.
+    canvas.addEventListener("wheel", (event) => {
+      event.preventDefault();
+      const p = this.point(event);
+      const zoom = Math.max(1, Math.min(8, this.zoom * Math.exp(-event.deltaY * 0.0015)));
+      const by = zoom / this.zoom;
+      this.view(zoom, (this.ox + p.x) * by - p.x, (this.oy + p.y) * by - p.y);
+    }, { passive: false });
+    expand?.addEventListener("click", () => {
+      const large = canvas.classList.toggle("expanded");
+      expand.setAttribute("aria-label", large ? "Shrink minimap" : "Enlarge minimap");
+      this.anchor();
+    });
+    if (expand) window.addEventListener("resize", () => this.anchor());
+  }
+  private zoom = 1;
+  private ox = 0;
+  private oy = 0;
+  private redraw?: () => void;
+  /** Pointer position in canvas pixels, inside the border. */
+  private point(event: MouseEvent) {
+    const { canvas } = this, bounds = canvas.getBoundingClientRect();
+    return {
+      x: (event.clientX - bounds.left - canvas.clientLeft) * canvas.width / canvas.clientWidth,
+      y: (event.clientY - bounds.top - canvas.clientTop) * canvas.height / canvas.clientHeight,
+    };
+  }
+  private view(zoom: number, ox: number, oy: number) {
+    this.zoom = zoom;
+    this.ox = Math.max(0, Math.min(this.canvas.width * (zoom - 1), ox));
+    this.oy = Math.max(0, Math.min(this.canvas.height * (zoom - 1), oy));
+    this.redraw?.();
+  }
+  private anchor() {
+    if (!this.expand) return;
+    this.expand.style.left = this.canvas.offsetLeft + 3 + "px";
+    this.expand.style.top = this.canvas.offsetTop + 3 + "px";
   }
   draw(
     world: World,
@@ -44,6 +95,7 @@ export class Minimap {
     explored?: Explored,
     coverage = explored,
   ) {
+    this.redraw = () => this.draw(world, snapshot, corners, explored, coverage);
     const { canvas, terrain } = this;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
@@ -51,9 +103,11 @@ export class Minimap {
     const scale = this.size / Math.max(width, height);
     if (this.world !== world) {
       this.world = world;
+      this.zoom = 1;
+      this.ox = this.oy = 0;
       canvas.width = terrain.width = Math.max(1, Math.round(width * scale));
       canvas.height = terrain.height = Math.max(1, Math.round(height * scale));
-      canvas.style.width = width < height ? `calc(min(19vw, 240px) * ${width / height})` : "";
+      canvas.style.width = width < height ? `calc(var(--mm) * ${width / height})` : "";
       const base = terrain.getContext("2d")!;
       this.fog.width = canvas.width;
       this.fog.height = canvas.height;
@@ -73,6 +127,10 @@ export class Minimap {
       }
     }
     const scaleX = canvas.width / width, scaleZ = canvas.height / height;
+    this.anchor();
+    ctx.setTransform?.(this.zoom, 0, 0, this.zoom, -this.ox, -this.oy);
+    // Marks keep the same size on screen at any zoom.
+    const unit = canvas.width / (canvas.clientWidth || canvas.width) / this.zoom;
     ctx.drawImage(terrain, 0, 0);
     if (snapshot?.active) {
       const version = coverage?.version ?? 0;
@@ -111,8 +169,8 @@ export class Minimap {
       if (diamond) ctx.rotate(Math.PI / 4);
       ctx.fillStyle = color;
       ctx.strokeStyle = "#33271b";
-      ctx.lineWidth = 1;
-      const r = diamond ? 3 : 2.5;
+      ctx.lineWidth = unit;
+      const r = (diamond ? 3 : 2.5) * unit;
       ctx.fillRect(-r, -r, r * 2, r * 2);
       ctx.strokeRect(-r, -r, r * 2, r * 2);
       ctx.restore();
@@ -131,7 +189,7 @@ export class Minimap {
         i ? ctx.lineTo(x * scaleX, z * scaleZ) : ctx.moveTo(x * scaleX, z * scaleZ),
       );
       ctx.closePath();
-      ctx.lineWidth = 1.5;
+      ctx.lineWidth = 1.5 * unit;
       ctx.strokeStyle = "#fff8dd";
       ctx.stroke();
     }
